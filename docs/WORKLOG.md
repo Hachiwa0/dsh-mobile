@@ -1,0 +1,9 @@
+# WORKLOG
+
+日期 | 任务号 | 一行结果 | commit
+---|---|---|---
+2026-12-05 | 基线修复 | 修复 12-05 半成品遗留的 20+ 处编译错误，test+debug+release 全绿（不改行为） | 389c27a
+2026-12-05 | T0.1 | release.keystore → ~/.android-keys/dsh-mobile.jks；keystore.properties 出库；缺配置时 assembleRelease 失败 | 90e4fd8
+2026-12-05 | T0.2 | .gitignore 补 keystore/jks/ref/apk/crash 等 | 6b0e75e
+2026-12-05 | T0.3 | git init -b main；4 个提交；tag pre-cleanup-20261205；ls-files 无敏感文件 | 28e1402
+2026-12-05 | T0.4 | version.properties 单一真源（0.7.0/8）；build 脚本只读该文件 | 53e8d66

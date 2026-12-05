@@ -10,3 +10,4 @@
 2026-12-05 | T0.5 | docs/ 收敛：DESIGN.md 新建，PROTOCOL.md 汇 wire 事实，5 份旧稿入 archive，plans 归位 | d2350f7
 2026-12-05 | T1.1 | Gradle 8.9 wrapper 落地，./gradlew 构建验证通过 | a1b4bf6
 2026-12-05 | T1.2 | settings.gradle.kts 官方仓库；gradle.properties 去本机 hack；ENV.md 沉淀本机命令 | 25722c7
+2026-12-05 | T1.3/T1.4 | CI workflow + scripts；allowUnsignedRelease 逃生口验证（有配置失败/带参数成功）；lintDebug 通过 | 2d3fee8

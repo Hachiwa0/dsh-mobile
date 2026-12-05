@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- release：禁明文（只允许 https） -->
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- debug：允许私网明文（LAN 直连 DSH 模式） -->
+</network-security-config>

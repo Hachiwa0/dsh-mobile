@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- debug：允许明文（LAN/本机直连 DSH http 模式） -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

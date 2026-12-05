@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import cloud.chii.dshmobile.data.DshCookieStore
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.PairResult
 import cloud.chii.dshmobile.domain.pendingKindBySession
@@ -46,6 +47,7 @@ class AppViewModel(
     }
 
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val cookieJar = DshCookieStore(prefs) // T4.1：持久化 CookieJar（直连模式）
     private val json = Json { ignoreUnknownKeys = true }
     private val holder = GatewayHolder()
 
@@ -69,8 +71,7 @@ class AppViewModel(
     /** newChat 在途去重（审查修复 A3：retryBoot 与在途创建并发会重复建会话） */
     private var newChatInFlight = false
 
-    /** A7：会话 → 待交互 kind（"等待审批/等待回答"徽标）。 */
-    /** T3.2：待交互队列实例（原 InteractionCenter.pending），UI 直接读它。 */
+    /** A7：会话 → 待交互 kind（"等待审批/等待回答"徽标）；T3.2：待交互队列（UI 直接读）。 */
     val pendingInteractions get() = interactionStore.pending
     val pendingBySession: StateFlow<Map<String, String>> = interactionStore.pending
         .map { pendingKindBySession(it) }
@@ -87,8 +88,7 @@ class AppViewModel(
     val directory get() = sessionStore.directory
     val childRunningCounts get() = sessionStore.childRunningCounts
     val completedUnread get() = sessionStore.completedUnread
-    val searchState get() = sessionStore.searchState
-    val subagentChip get() = sessionStore.subagent.subagentChip
+    val searchState get() = sessionStore.searchState; val subagentChip get() = sessionStore.subagent.subagentChip
     val subagentSheet get() = sessionStore.subagent.subagentSheet
     val subagentViewItems get() = sessionStore.subagent.subagentViewItems
     val subagentView get() = sessionStore.subagent.subagentView
@@ -107,8 +107,7 @@ class AppViewModel(
     val catalog get() = catalogStore.catalog
     val catalogState get() = catalogStore.catalogState
     val selectingModel get() = catalogStore.selectingModel
-    val glmQuota get() = settingsStore.glmQuota
-    val glmLoading get() = settingsStore.glmLoading
+    val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading
     val glmKey get() = settingsStore.glmKey
     val permissionOptions get() = settingsStore.permissionOptions
     val permissionCurrent get() = settingsStore.permissionCurrent
@@ -152,16 +151,15 @@ class AppViewModel(
         // 冷启动先渲染本地缓存（§5.7），网络对账随后覆盖
         sessionStore.loadLocalCache()
         settingsStore.loadGlmKey()
-        if (!token.isNullOrBlank()) {
-            val savedBase = prefs.getString(K_BASE, null)
-            if (!savedBase.isNullOrBlank()) {
-                gateway = DshGateway(savedBase, token)
-                paired.value = true
-                restoreScreenAfterCache()
-                refreshSessions()
-                interactionStore.startInteractions() // S3.5：审批/追问流与会话 follow 是两条独立流（§14.1）
-                sessionStore.startWorkspaceFollow() // A3：workspace 分组流（第三条独立轻量流）
-            }
+        val savedBase = prefs.getString(K_BASE, null)
+        // 恢复：网关模式凭 dg_token，直连模式凭持久化 Cookie（T4.1）
+        if (!savedBase.isNullOrBlank() && (!token.isNullOrBlank() || cookieJar.hasCookies(savedBase))) {
+            gateway = DshGateway(savedBase, token.orEmpty(), cookieJar)
+            paired.value = true
+            restoreScreenAfterCache()
+            refreshSessions()
+            interactionStore.startInteractions() // S3.5：审批/追问流与会话 follow 是两条独立流（§14.1）
+            sessionStore.startWorkspaceFollow() // A3：workspace 分组流（第三条独立轻量流）
         }
     }
 
@@ -219,10 +217,12 @@ class AppViewModel(
                 withContext(Dispatchers.Main) { onDone(PairResult(false, "请填写 DSH 地址（示例：http://127.0.0.1:3080/?t=…）")) }
                 return@launch
             }
-            val g = DshGateway(trimmedUrl, "")
-            val res = g.pair(token.trim())
+            // T4.1 双模式：token 填了 → base+token（网关兼容）；只填完整启动 URL（含 ?t=）→ 直连
+            val g = DshGateway(trimmedUrl, "", cookieJar)
+            val res = if (token.isNotBlank()) g.pair(token.trim()) else g.pair(trimmedUrl, null)
             if (res.ok) {
-                prefs.edit().putString(K_BASE, g.baseUrl).putString(K_TOKEN, g.dgToken).apply()
+                prefs.edit().putString(K_BASE, g.baseUrl).apply()
+                if (g.dgToken.isNotBlank()) prefs.edit().putString(K_TOKEN, g.dgToken).apply() else prefs.edit().remove(K_TOKEN).apply()
                 gateway = g
                 withContext(Dispatchers.Main) { paired.value = true } // 主页由 resolveBootOpen 自动打开
                 refreshSessions()

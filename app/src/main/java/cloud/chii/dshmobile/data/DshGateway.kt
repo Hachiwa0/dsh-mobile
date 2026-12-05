@@ -9,6 +9,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,7 +20,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -32,12 +35,25 @@ class MuxStream internal constructor(val id: String, val ws: WebSocket)
 
 /**
  * 经 dsh-remote-gate 调用现有 DSH API 的客户端（协议真源：DESIGN-v0.4.md 附录 A）。
- * - 配对：GET /?t=<token> → 302 + Set-Cookie dg_token（客户端只见 dg_token，永不接触 dsh-auth-*）。
+ * - 配对（T4.1 双模式）：
+ *   - 直连：GET 启动 URL（含 ?t=，允许重定向）→ Set-Cookie dsh-auth-*（持久化 CookieJar）→ session/list 验证；
+ *   - 网关（兼容 A9）：GET /?t=<token> → Set-Cookie dg_token，之后请求带 Cookie: dg_token=…。
+ *   响应里出现 dg_token 自动走网关分支，否则有 dsh-auth-* 即直连。
  * - Unary：POST /api/<ns>/<m>，信封 {type:'client-request', rpcId, method, payload:{args}}；
  *   args 必须按 typert 描述符以参数名包装（_request / request）。
  * - mux：WSS /api/remote.mux，open{streamId,endpoint,payload:{args}} → item/error/end。
  */
-class DshGateway(@Volatile var baseUrl: String, @Volatile var dgToken: String) {
+class DshGateway(
+    baseUrl: String,
+    dgToken: String,
+    private val cookieJar: CookieJar = CookieJar.NO_COOKIES,
+) {
+
+    /** baseUrl 规范化为 origin（接受含路径/查询的输入）；规范化失败保留 trimEnd('/') 兜底。 */
+    @Volatile var baseUrl: String = Pairing.normalizeOrigin(baseUrl) ?: baseUrl.trimEnd('/')
+    @Volatile var dgToken: String = dgToken
+    /** 当前鉴权模式：构造时带 dg_token 即网关模式，否则待 pair 识别。 */
+    @Volatile var mode: GatewayMode = if (dgToken.isBlank()) GatewayMode.DIRECT else GatewayMode.GATEWAY
 
     private val json = Json
     private val http = OkHttpClient.Builder()
@@ -46,30 +62,68 @@ class DshGateway(@Volatile var baseUrl: String, @Volatile var dgToken: String) {
         .pingInterval(20, TimeUnit.SECONDS) // §5.8：WS 心跳，半开连接 20s 内暴露
         .followRedirects(false)
         .followSslRedirects(false)
+        .cookieJar(cookieJar) // 直连模式靠它自动带上 dsh-auth-*
         .build()
 
     private val base: String get() = baseUrl.trimEnd('/')
 
-    /** 配对：换 dg_token 并用 session/list 验证。 */
-    fun pair(token: String): PairResult {
-        val req = Request.Builder()
-            .url("$base/?t=" + URLEncoder.encode(token, "UTF-8"))
-            .get()
-            .build()
-        http.newCall(req).execute().use { res ->
-            val dg = res.headers("Set-Cookie").firstNotNullOfOrNull { c ->
-                Regex("dg_token=([^;\\s]+)").find(c)?.groupValues?.get(1)
+    /** 兼容旧调用：base+token 分开传。 */
+    fun pair(token: String): PairResult = pairInternal(Pairing.launchUrl(baseUrl, token))
+
+    /** 双模式配对：input 为完整启动 URL（含 ?t=…）或分开传 base+token（见上）。 */
+    fun pair(input: String, token: String?): PairResult {
+        val launch = if (!token.isNullOrBlank()) {
+            Pairing.launchUrl(Pairing.normalizeOrigin(input) ?: base, token.trim())
+        } else input.trim()
+        return pairInternal(launch)
+    }
+
+    /** GET 启动 URL（手动跟随重定向，收下 Set-Cookie）→ 识别模式 → session/list 验证。 */
+    private fun pairInternal(launchUrl: String): PairResult {
+        var url = launchUrl.toHttpUrlOrNull()
+            ?: return PairResult(false, "地址无效：请填 http(s)://host:port/… 或完整启动 URL")
+        var res: Response? = null
+        try {
+            var hops = 0
+            while (true) {
+                res?.close()
+                res = http.newCall(Request.Builder().url(url).get().build()).execute()
+                val at = res.request.url
+                cookieJar.saveFromResponse(at, Cookie.parseAll(at, res.headers))
+                if (res.code == 403) throw GatewayException("pair/403", "HTTP 403")
+                if (res.isRedirect) {
+                    if (++hops > 5) throw GatewayException("pair/redirect", "重定向过多")
+                    url = at.resolve(res.header("Location").orEmpty())
+                        ?: throw GatewayException("pair/redirect", "重定向地址无效")
+                    continue
+                }
+                // 最终响应：识别模式
+                val setCookies = res.headers("Set-Cookie")
+                when (Pairing.detectMode(setCookies)) {
+                    GatewayMode.GATEWAY -> {
+                        val dg = setCookies.firstNotNullOfOrNull { c ->
+                            Regex("dg_token=([^;\\s]+)").find(c)?.groupValues?.get(1)
+                        }
+                        if (dg.isNullOrBlank()) throw GatewayException("pair/token", "未收到 dg_token")
+                        mode = GatewayMode.GATEWAY
+                        dgToken = dg
+                    }
+                    GatewayMode.DIRECT -> mode = GatewayMode.DIRECT // Cookie 已进 CookieJar 持久化
+                    null ->
+                        if (!res.isSuccessful) throw GatewayException(null, "HTTP ${res.code}")
+                        else throw GatewayException("pair/token", "未收到任何配对 Cookie")
+                }
+                return try {
+                    rpc("session/list", buildJsonObject { putJsonObject("_request") { } })
+                    PairResult(true, if (mode == GatewayMode.DIRECT) "配对成功（直连）" else "配对成功")
+                } catch (e: Exception) {
+                    PairResult(false, PairErrorClassifier.userMessage(e))
+                }
             }
-            if (dg.isNullOrBlank()) {
-                return PairResult(false, "配对失败：HTTP ${res.code}，未收到 dg_token（检查地址与令牌）")
-            }
-            dgToken = dg
-            return try {
-                rpc("session/list", buildJsonObject { putJsonObject("_request") { } })
-                PairResult(true, "配对成功")
-            } catch (e: Exception) {
-                PairResult(false, "Cookie 已获取但验证失败：${e.message}")
-            }
+        } catch (e: Exception) {
+            return PairResult(false, PairErrorClassifier.userMessage(e))
+        } finally {
+            res?.close()
         }
     }
 
@@ -83,11 +137,11 @@ class DshGateway(@Volatile var baseUrl: String, @Volatile var dgToken: String) {
         }.toString()
         val req = Request.Builder()
             .url("$base/api/$method")
-            .header("Cookie", "dg_token=$dgToken")
+            .apply { if (mode == GatewayMode.GATEWAY) header("Cookie", "dg_token=$dgToken") } // 直连模式由 CookieJar 带 dsh-auth-*
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
         http.newCall(req).execute().use { res ->
-            if (res.code == 401) throw GatewayException("gateway/unauthorized", "网关令牌无效，请重新配对")
+            if (res.code == 401) throw GatewayException("gateway/unauthorized", "登录已失效，请重新配对")
             val text = res.body?.string().orEmpty()
             if (!res.isSuccessful) throw GatewayException(null, "HTTP ${res.code}: ${text.take(160)}")
             val obj = json.parseToJsonElement(text).jsonObject
@@ -120,7 +174,7 @@ class DshGateway(@Volatile var baseUrl: String, @Volatile var dgToken: String) {
         val streamId = "s-" + UUID.randomUUID().toString().take(8)
         val req = Request.Builder()
             .url("$wsBase/api/remote.mux")
-            .header("Cookie", "dg_token=$dgToken")
+            .apply { if (mode == GatewayMode.GATEWAY) header("Cookie", "dg_token=$dgToken") }
             .build()
         val socket = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {

@@ -46,7 +46,7 @@ fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "粘贴面板「配对」里的一次性令牌；经网关换 dg_token，本机持久保存。",
+            "粘贴 DSH 启动输出的完整 URL（http://…/?t=…，直连）；或分填地址+面板「配对」令牌（经网关）。",
             style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
             color = c.labelSecondary,
         )
@@ -92,7 +92,8 @@ fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     busy = false
                 }
             },
-            enabled = !busy && token.isNotBlank(),
+            // T4.2 自动识别：完整启动 URL（含 ?t=）可单独直连；分开填时须有令牌
+            enabled = !busy && url.isNotBlank() && (token.isNotBlank() || url.contains("t=")),
             shape = RoundedCornerShape(DshRadius.sm),
             colors = ButtonDefaults.buttonColors(
                 containerColor = c.brandPrimary,

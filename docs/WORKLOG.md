@@ -16,3 +16,5 @@
 2026-12-05 | T2.3 | README/LICENSE/CHANGELOG 落地，0.7.0 不做清单写入 README | f254d98
 2026-12-05 | T2.4 | 自适应图标/NSC/enableOnBackInvoked 落地；aapt 验证 icon 与 manifest 属性；发送热区已有 48dp | 6f4ebd2
 2026-12-05 | T3.1 | VM 1710→297 行；5 Store + Models 拆出；55 测试全绿；UI 零改动 | 1086259
+2026-12-05 | T3.2/T3.3 | 单例治理+错误收口（InteractionCenter/ImageCache/CrashHook 限额脱敏；Result 透传）；独立 worktree 验证可构建 | a346f90
+2026-12-05 | T3.4 | 背压：delta 有界 256 DROP_OLDEST，结构帧不丢；新增 DeltaBackpressureTest | f9b5bba

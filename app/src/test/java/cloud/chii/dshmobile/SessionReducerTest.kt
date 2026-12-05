@@ -793,4 +793,80 @@ class SessionReducerTest {
         assertNull(triggerLabel("runtime-context", null))
         assertNull(triggerLabel("mystery", null))
     }
+
+    // ==================== 卡1/卡2：历史分页压缩标记 + summary 晚到回填 ====================
+
+    /** 卡1：历史页 records 含 compaction/summary + compact-checkpoint → addOlder 落计数版 CompactionMarker（不再丢标记）。 */
+    @Test
+    fun `addOlder 历史页压缩标记与 summary 配对不丢`() {
+        val r = SessionReducer("s1")
+        // 快照含 seq30 的普通用户消息（建立水位 oldestSeq=30）
+        r.applyFrame(snapshot(userEvent(30, "当前消息")))
+        // 更早历史页：summary(seq10) → checkpoint(seq12)，同页按 seq 排序重放
+        r.addOlder(records(
+            """{"type":"compaction/summary","seq":10,"data":{"compactionId":"cmp-h",
+                "summary":[{"type":"text","text":"历史摘要"}],"shadowedSeqs":[1,2,3],"shadowedTokenCount":1234}}""",
+            """{"type":"user/message","seq":12,"data":{"source":{"kind":"compact-checkpoint","compactionId":"cmp-h"},
+                "content":[{"type":"text","text":"checkpoint"}]}}""",
+        ), hasMore = false)
+        val items = r.items()
+        assertEquals(2, items.size) // marker + 快照里的用户消息
+        val marker = items[0] as ChatItem.CompactionMarker
+        assertEquals("cp12", marker.key)
+        assertEquals("cmp-h", marker.compactionId)
+        assertEquals(3, marker.itemCount)
+        assertEquals(1234L, marker.tokenCount)
+        assertEquals("历史摘要", marker.summaryText)
+        // 检查点不得被渲染成用户气泡（历史页同样维持该语义）
+        assertTrue(items.none { it is ChatItem.User && it.text == "checkpoint" })
+    }
+
+    /** 卡1 跨页：checkpoint 在更早页、summary 在更晚页（已提交 items）→ 跨页配对成功。 */
+    @Test
+    fun `addOlder 跨页 summary 先于 checkpoint 仍配对`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot(userEvent(30, "当前")))
+        // 第一页更早历史：只有 checkpoint（summary 在更晚的页，尚未取到）→ 落无计数 marker
+        r.addOlder(records(
+            """{"type":"user/message","seq":12,"data":{"source":{"kind":"compact-checkpoint","compactionId":"cmp-x"},
+                "content":[{"type":"text","text":"checkpoint"}]}}""",
+        ), hasMore = true)
+        val m0 = r.items()[0] as ChatItem.CompactionMarker
+        assertEquals(null, m0.itemCount)
+        // 第二页（更早）：summary(seq10) → 回填已提交 items 里的未配对 marker
+        r.addOlder(records(
+            """{"type":"compaction/summary","seq":10,"data":{"compactionId":"cmp-x",
+                "summary":[{"type":"text","text":"跨页摘要"}],"shadowedSeqs":[1,2],"shadowedTokenCount":777}}""",
+        ), hasMore = false)
+        val m1 = r.items()[0] as ChatItem.CompactionMarker // 回填原位（不新增、不移动 marker）
+        assertEquals("cmp-x", m1.compactionId)
+        assertEquals(2, m1.itemCount)
+        assertEquals(777L, m1.tokenCount)
+        assertEquals("跨页摘要", m1.summaryText)
+    }
+
+    /** 卡2（实时）：checkpoint 先到落无计数 marker 并登记；summary 晚到原位回填计数/tokens/摘要。 */
+    @Test
+    fun `实时流 summary 晚于 checkpoint 回填 marker`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        // checkpoint 先到（无配对 summary）→ 无计数版 marker
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"user/message","seq":45,"data":{"source":{"kind":"compact-checkpoint","compactionId":"cmp-late"},
+                "content":[{"type":"text","text":"checkpoint"}]}}}""",
+        ))
+        val m0 = r.items().single() as ChatItem.CompactionMarker
+        assertEquals(null, m0.itemCount)
+        assertEquals(null, m0.tokenCount)
+        // summary 晚到 → 原位回填，不新增 marker
+        assertEquals(Publication.Immediate, r.applyFrame(frame(
+            """{"type":"event","event":{"type":"compaction/summary","seq":46,"data":{"compactionId":"cmp-late",
+                "summary":[{"type":"text","text":"晚到摘要"}],"shadowedSeqs":[1,2,3],"shadowedTokenCount":555}}}""",
+        )).publication)
+        assertEquals(1, r.items().size)
+        val m1 = r.items().single() as ChatItem.CompactionMarker
+        assertEquals(3, m1.itemCount)
+        assertEquals(555L, m1.tokenCount)
+        assertEquals("晚到摘要", m1.summaryText)
+    }
 }

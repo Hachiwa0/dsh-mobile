@@ -132,9 +132,10 @@ internal class SessionListStore(
     }
 
     // ---- 本地缓存（DataStore 换成文件版先行，几百 KB 级别）----
+    // 卡4：CacheShape.lastSessionId 已删（从未读回；旧缓存文件残留该字段由
+    // AppViewModel 的 Json { ignoreUnknownKeys = true } 容忍，反序列化不受影响）
     @kotlinx.serialization.Serializable
     private data class CacheShape(
-        val lastSessionId: String? = null,
         val sessions: List<CachedSession> = emptyList(),
     )
 
@@ -165,10 +166,9 @@ internal class SessionListStore(
         }
     }
 
-    private fun saveLocalCache(lastSessionId: String?) {
+    private fun saveLocalCache() {
         runCatching {
             val c = CacheShape(
-                lastSessionId = lastSessionId,
                 sessions = sessions.value.map {
                     CachedSession(
                         it.sessionId, it.title, it.updatedAt, it.running, it.model,
@@ -180,8 +180,6 @@ internal class SessionListStore(
                 .use { it.write(ctx.json.encodeToString(CacheShape.serializer(), c).toByteArray()) }
         }
     }
-
-    private fun lastSessionIdCached(): String? = sessions.value.firstOrNull()?.sessionId
 
     fun refreshSessions() {
         val g = ctx.holder.gateway ?: return
@@ -219,7 +217,7 @@ internal class SessionListStore(
                 sessions.value = list
                 sessionsError.value = null
                 settings.permissionCurrent.value = currentOpen?.let { permBySession[it] }
-                saveLocalCache(currentOpen)
+                saveLocalCache()
                 subagent.updateChip() // C1：chip 统计跟随 session/list 刷新
                 resolveBootOpen() // 主页=最近会话（冷启动/新配对自动打开；幂等）
             }.onFailure { e ->
@@ -445,7 +443,8 @@ internal class SessionListStore(
                 items to (v?.bool("hasMore") ?: false)
             }.getOrNull() ?: (emptyList<SearchHit>() to false) // 失败静默降级本地结果
             withContext(Dispatchers.Main) {
-                if (mySeq != searchSeq) return@withContext // 已有更新的搜索，过期响应丢弃
+                // 卡3：代际守卫（与 refreshSessions 对称）——重配对后旧网关的搜索响应不得写入 searchState
+                if (mySeq != searchSeq || ctx.holder.gateway !== g) return@withContext // 已有更新的搜索/旧网关，过期响应丢弃
                 val merged = searchSessions(
                     sessions = sessions.value,
                     workspaces = workspaceGroups.value.takeIf { workspaceLive.value },

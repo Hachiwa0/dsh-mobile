@@ -95,6 +95,12 @@ class SessionReducer(val sessionId: String) {
     )
     private val pendingCompactions = LinkedHashMap<String, PendingCompaction>()
 
+    /**
+     * 卡2：checkpoint 先到、summary 晚到时的「待回填 marker」登记表（compactionId → marker seq）。
+     * summary 到达时若存在未配对 marker，原位回填计数/tokens/摘要（事件时间顺序无关）。
+     */
+    private val markersAwaitingSummary = LinkedHashMap<String, Long>()
+
     /** B5 维持丢弃的注入类 source.kind（差异清单 §0：良性注入不渲染 trigger 行）。 */
     private val droppedSourceKinds = setOf("runtime-context", "skill-catalog", "time-context")
 
@@ -173,6 +179,7 @@ class SessionReducer(val sessionId: String) {
         turnStartAt = null; lastSeenTurn = null
         clearStats()
         pendingCompactions.clear()
+        markersAwaitingSummary.clear()
         // 乐观项随整段重置清空；重连由 VM 走新实例 + restoreOutgoings 搬运（§8.3 不丢已显示消息）
         outgoings = persistentListOf()
         draft.clear()
@@ -267,17 +274,57 @@ class SessionReducer(val sessionId: String) {
             when (ev["type"]?.jsonPrimitive?.contentOrNull) {
                 "user/message" -> {
                     val d = ev["data"].obj() ?: continue
-                    if (d["source"].obj()?.get("kind")?.jsonPrimitive?.contentOrNull != "user") continue
-                    val text = (d["content"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-                        .filterIsInstance<JsonObject>()
-                        .filter { it.str("type") == "text" }
-                        .joinToString("") { it.str("text").orEmpty() }
-                    // fix：历史页用户图片同样生成 AttachmentImage（与实时路径一致）
-                    val images = parseImageAttachments(d, seq)
-                    if (text.isEmpty() && images.isEmpty()) continue
-                    if (text.isNotEmpty()) head = head.add(ChatItem.User(key = "u$seq", text = text))
-                    images.forEach { head = head.add(it) }
-                    changed = true
+                    when (d["source"].obj()?.get("kind")?.jsonPrimitive?.contentOrNull) {
+                        "user" -> {
+                            val text = (d["content"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                                .filterIsInstance<JsonObject>()
+                                .filter { it.str("type") == "text" }
+                                .joinToString("") { it.str("text").orEmpty() }
+                            // fix：历史页用户图片同样生成 AttachmentImage（与实时路径一致）
+                            val images = parseImageAttachments(d, seq)
+                            if (text.isEmpty() && images.isEmpty()) continue
+                            if (text.isNotEmpty()) head = head.add(ChatItem.User(key = "u$seq", text = text))
+                            images.forEach { head = head.add(it) }
+                            changed = true
+                        }
+                        // 卡1：压缩检查点与实时路径一致——与 pendingCompactions/已有 summary
+                        // 按 seq 排序重放配对生成 CompactionMarker（历史页不再丢压缩标记）
+                        "compact-checkpoint" -> {
+                            val compactionId = d.str("compactionId") ?: d["source"].obj()?.str("compactionId") ?: ""
+                            val pending = pendingCompactions.remove(compactionId)
+                            head = head.add(ChatItem.CompactionMarker(
+                                key = "cp$seq",
+                                compactionId = compactionId,
+                                itemCount = pending?.itemCount,
+                                tokenCount = pending?.tokenCount,
+                                summaryText = pending?.summaryText,
+                            ))
+                            if (pending == null) markersAwaitingSummary[compactionId] = seq // 卡2
+                            changed = true
+                        }
+                        // 其余 kind（trigger/注入类）历史页维持丢弃
+                        else -> continue
+                    }
+                }
+
+                // 卡1/卡2：历史页同样折 compaction/summary——先尝试回填同页/已提交 items 里
+                // 已落的未配对 marker，否则进 pendingCompactions 等后续 checkpoint 配对
+                "compaction/summary" -> {
+                    val d = ev["data"].obj() ?: continue
+                    val compactionId = d.str("compactionId") ?: continue
+                    val pc = parsePendingCompaction(d)
+                    val hi = head.indexOfFirst { it is ChatItem.CompactionMarker && it.compactionId == compactionId }
+                    if (hi >= 0 && markersAwaitingSummary.remove(compactionId) != null) {
+                        val m = head[hi] as ChatItem.CompactionMarker
+                        head = head.set(hi, m.copy(
+                            itemCount = pc.itemCount, tokenCount = pc.tokenCount, summaryText = pc.summaryText,
+                        ))
+                        changed = true
+                    } else if (backfillMarker(compactionId, pc)) {
+                        changed = true
+                    } else {
+                        pendingCompactions[compactionId] = pc
+                    }
                 }
 
                 "assistant/message" -> {
@@ -359,6 +406,7 @@ class SessionReducer(val sessionId: String) {
         turnStartAt = null; lastSeenTurn = null
         clearStats()
         pendingCompactions.clear()
+        markersAwaitingSummary.clear()
         draft.clear()
         // 审查修复 Minor7（防御）：同实例收到第二个快照时 extraUsage 必须重算，
         // 否则基线外的 usage 双计
@@ -556,21 +604,14 @@ class SessionReducer(val sessionId: String) {
                 return ApplyResult.IMMEDIATE
             }
 
-            // ---- B4 压缩摘要（log-only）：记入待配对表，等 compact-checkpoint 配对后落 CompactionMarker ----
+            // ---- B4 压缩摘要（log-only）：记入待配对表，等 compact-checkpoint 配对后落 CompactionMarker；
+            // 卡2：若 checkpoint 先到已落无计数 marker，则原位回填（事件时间顺序无关）----
             "compaction/summary" -> {
                 val d = ev["data"].obj() ?: return ApplyResult.NONE
                 val compactionId = d.str("compactionId") ?: return ApplyResult.NONE
-                val summaryText = (d["summary"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-                    .filterIsInstance<JsonObject>()
-                    .filter { it.str("type") == "text" }
-                    .map { it.str("text").orEmpty() }
-                    .filter { it.isNotBlank() }
-                    .joinToString("\n\n")
-                pendingCompactions[compactionId] = PendingCompaction(
-                    itemCount = (d["shadowedSeqs"] as? kotlinx.serialization.json.JsonArray)?.size,
-                    tokenCount = d.long("shadowedTokenCount"),
-                    summaryText = summaryText.ifBlank { null },
-                )
+                val pc = parsePendingCompaction(d)
+                if (backfillMarker(compactionId, pc)) return ApplyResult.IMMEDIATE
+                pendingCompactions[compactionId] = pc
                 return ApplyResult.NONE
             }
 
@@ -613,7 +654,39 @@ class SessionReducer(val sessionId: String) {
             tokenCount = pending?.tokenCount,
             summaryText = pending?.summaryText,
         ))
+        // 卡2：checkpoint 先到（summary 未配对）→ 登记「待 summary 的 marker」，summary 到达时回填
+        if (pending == null) markersAwaitingSummary[compactionId] = seq
         return ApplyResult.IMMEDIATE
+    }
+
+    /** compaction/summary data → 待配对三元组（shadowedSeqs 条数/token 数/文本摘要）。 */
+    private fun parsePendingCompaction(d: JsonObject): PendingCompaction {
+        val summaryText = (d["summary"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .filterIsInstance<JsonObject>()
+            .filter { it.str("type") == "text" }
+            .map { it.str("text").orEmpty() }
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+        return PendingCompaction(
+            itemCount = (d["shadowedSeqs"] as? kotlinx.serialization.json.JsonArray)?.size,
+            tokenCount = d.long("shadowedTokenCount"),
+            summaryText = summaryText.ifBlank { null },
+        )
+    }
+
+    /**
+     * 卡2 回填：compactionId 存在未配对 marker（markersAwaitingSummary 登记）→ 在 _items 里
+     * 原位补计数/tokens/摘要并摘除登记；无登记或 marker 已不在（快照重置）返回 false。
+     */
+    private fun backfillMarker(compactionId: String, pc: PendingCompaction): Boolean {
+        val awaitingSeq = markersAwaitingSummary.remove(compactionId) ?: return false
+        val i = _items.indexOfFirst { it is ChatItem.CompactionMarker && it.key == "cp$awaitingSeq" }
+        if (i < 0) return false
+        val m = _items[i] as ChatItem.CompactionMarker
+        _items = _items.set(i, m.copy(
+            itemCount = pc.itemCount, tokenCount = pc.tokenCount, summaryText = pc.summaryText,
+        ))
+        return true
     }
 
     /**

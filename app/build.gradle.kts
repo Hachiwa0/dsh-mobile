@@ -15,8 +15,10 @@ android {
         applicationId = "cloud.chii.dshmobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.6.0"
+        // 版本单一真源：根目录 version.properties（方案 A10）
+        val ver = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+        versionCode = ver.getProperty("versionCode").toInt()
+        versionName = ver.getProperty("versionName")
     }
 
     signingConfigs {

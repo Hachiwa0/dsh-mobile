@@ -550,7 +550,12 @@ internal class ChatStore(private val ctx: StoreContext) {
      */
     suspend fun readAttachmentBitmap(att: ChatItem.AttachmentImage): Bitmap? = withContext(Dispatchers.IO) {
         val g = ctx.holder.gateway ?: return@withContext null
-        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return@withContext null
+        val sid = when (val s = ctx.screen.value) {
+            is Screen.Chat -> s.sessionId
+            // C2 收尾：只读子智能体视图同样经 gateway 读回附件（attachmentId 归属子会话）
+            is Screen.Subagent -> s.childId
+            else -> return@withContext null
+        }
         runCatching {
             val res = g.rpc(
                 "session/attachment",

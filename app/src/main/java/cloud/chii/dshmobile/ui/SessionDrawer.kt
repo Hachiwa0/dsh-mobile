@@ -482,7 +482,8 @@ private fun DrawerSessionRow(
                         color = c.done,
                     )
                 }
-                if (completed && pendingKind == null && !s.running) {
+                // 对标 Rows.tsx：completed 只在 pending/running/子智能体全空时展示
+                if (completed && pendingKind == null && !s.running && childRunning == 0) {
                     Text(
                         text = "已完成",
                         style = MaterialTheme.typography.labelSmall,

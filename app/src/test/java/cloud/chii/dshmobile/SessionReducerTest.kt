@@ -584,6 +584,87 @@ class SessionReducerTest {
         assertEquals("摘要一段\n\n摘要二段", marker.summaryText)
     }
 
+    // ==================== 回放回归（快照重放/乱序） ====================
+
+    /** 回归 a：跨页加载时 tool/result 乱序到达（call 已在当前 items）→ 原位替换不新增项；
+     *  同页 call+result 成对 → 单条 Done 行，不产生 Running 残留。 */
+    @Test
+    fun `addOlder 跨页 result 乱序到达原位替换`() {
+        val r = SessionReducer("s1")
+        // 快照已含 seq20 的 tool/call（Running）——call 行先于更早页的 result 展示
+        r.applyFrame(snapshot(
+            """{"type":"tool/call","seq":20,"data":{"turn":2,"callId":"c-cross","name":"bash","arguments":"{}","time":5000}}""",
+        ))
+        assertEquals(ToolStatus.Running, (r.items().single() as ChatItem.ToolResult).status)
+        // 更早页（seq 严格 < oldestSeq）只带 result，乱序补到 → 原位替换为 Done，不新增项
+        val res = r.addOlder(records(
+            """{"type":"tool/result","seq":19,"data":{"time":6000,"message":{"toolCallId":"c-cross","isError":false}}}""",
+        ), hasMore = true)
+        assertEquals(Publication.Immediate, res.publication)
+        val items = r.items()
+        assertEquals(1, items.size)
+        assertEquals(ToolStatus.Done, (items.single() as ChatItem.ToolResult).status)
+        // 第二页内 call+result 成对（result 紧随其后到达）→ 单条 Done，无 Running 残留
+        r.addOlder(records(
+            """{"type":"tool/call","seq":10,"data":{"turn":1,"callId":"c-page","name":"read","arguments":"{}","time":1000}}""",
+            """{"type":"tool/result","seq":11,"data":{"time":1200,"message":{"toolCallId":"c-page","isError":false}}}""",
+        ), hasMore = false)
+        val all = r.items()
+        assertEquals(2, all.size)
+        assertEquals(ToolStatus.Done, (all[0] as ChatItem.ToolResult).status)
+        assertEquals(ToolStatus.Done, (all[1] as ChatItem.ToolResult).status)
+    }
+
+    /** 回归 b：快照重放里 compaction/summary 先于 checkpoint 到达（乱序/重放序）→
+     *  CompactionMarker 仍按 compactionId 配对成功，计数/token/摘要齐全，且只落一个 marker。 */
+    @Test
+    fun `快照重放 summary 先于 checkpoint 到达仍配对成功`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot(
+            """{"type":"compaction/summary","seq":60,"data":{"compactionId":"cmp-r",
+                "summary":[{"type":"text","text":"重放摘要"}],"shadowedSeqs":[1,2,3,4],"shadowedTokenCount":8901}}""",
+            """{"type":"user/message","seq":61,"data":{"source":{"kind":"compact-checkpoint","compactionId":"cmp-r"},
+                "content":[{"type":"text","text":"checkpoint"}]}}""",
+        ))
+        val items = r.items()
+        assertEquals(1, items.size)
+        val marker = items.single() as ChatItem.CompactionMarker
+        assertEquals("cmp-r", marker.compactionId)
+        assertEquals(4, marker.itemCount) // 不丢计数
+        assertEquals(8901L, marker.tokenCount)
+        assertEquals("重放摘要", marker.summaryText)
+        // checkpoint 同 seq 重放（重连重放）→ 水位去重，不产生第二个 marker
+        assertEquals(ApplyResult.NONE, r.applyFrame(frame(
+            """{"type":"event","event":{"type":"user/message","seq":61,"data":{"source":{"kind":"compact-checkpoint","compactionId":"cmp-r"},
+                "content":[{"type":"text","text":"checkpoint"}]}}}""",
+        )))
+        assertEquals(1, r.items().size)
+    }
+
+    /** 回归 c：同 turn 重复 turn/end 幂等——折叠组不重复、不重建，items 数量不变。 */
+    @Test
+    fun `同 turn 重复 turn end 幂等`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        r.applyFrame(frame("""{"type":"event","event":{"type":"turn/start","seq":70,"data":{"turn":9,"time":0}}}"""))
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/call","seq":71,"data":{"turn":9,"callId":"c9","name":"bash","arguments":"{}"}}}""",
+        ))
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/result","seq":72,"data":{"message":{"toolCallId":"c9","isError":false}}}}""",
+        ))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"turn/end","seq":73,"data":{"turn":9,"reason":"completed","time":4000}}}"""))
+        assertEquals(1, r.items().size)
+        val group = r.items().single() as ChatItem.ProcessGroup
+        assertEquals("pg9", group.key)
+        // 同 turn、不同 seq 的重复 turn/end（重放/乱序）→ 不再折叠出第二个组，幂等
+        r.applyFrame(frame("""{"type":"event","event":{"type":"turn/end","seq":74,"data":{"turn":9,"reason":"completed","time":4500}}}"""))
+        assertEquals(1, r.items().size)
+        val again = r.items().single() as ChatItem.ProcessGroup
+        assertEquals("pg9", again.key)
+        assertEquals(1, again.items.size) // 首次折叠结果原样保留，未被二次重建
+    }
+
     // ==================== B5：trigger 行 ====================
 
     /** B5：goal/schedule/subagent(+reason) 映射文案；retry 空 content 不显示；注入类与未知 kind 维持丢弃。 */

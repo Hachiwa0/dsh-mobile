@@ -30,10 +30,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 全局 VM（T3.1 拆分后只保留：screen 导航、生命周期、Store 组装、把状态合并/转发给现有 UI；
- * 结构重构：主页=最近会话，已配对即永远停在 ChatScreen，无全屏列表页）。
- * reducer 是唯一真相源（ChatStore），flow 只在 flush 时从 reducer 读快照；
- * 对 UI 的公开 API 与拆分前完全一致（成员原样转发到各 Store）。
+ * 全局 VM（T3.1 拆分后只保留：screen 导航、生命周期、Store 组装、状态转发；reducer 唯一真相源，UI API 与拆分前一致）。
  */
 class AppViewModel(
     app: Application,

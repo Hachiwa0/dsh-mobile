@@ -73,11 +73,17 @@ class MainActivity : ComponentActivity() {
                             BackHandler { vm.closeSubagentView() }
                             val view by vm.subagentView.collectAsStateWithLifecycle()
                             val items by vm.subagentViewItems.collectAsStateWithLifecycle()
+                            // C2 收尾：只读视图接上真实图片加载（复用主会话 readAttachmentBitmap + ImageCache）
+                            val readAtt: suspend (cloud.chii.dshmobile.model.ChatItem.AttachmentImage) -> android.graphics.Bitmap? = { att ->
+                                vm.imageCache.get(att.attachmentId)
+                                    ?: vm.readAttachmentBitmap(att)?.also { vm.imageCache.put(att.attachmentId, it) }
+                            }
                             SubagentReadOnlyScreen(
                                 titleLineage = view.title ?: "子智能体",
                                 items = items,
                                 loading = view.loading,
                                 error = view.error,
+                                readAttachment = readAtt,
                                 onClose = { vm.closeSubagentView() },
                             )
                         }

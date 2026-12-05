@@ -77,6 +77,30 @@ object CrashHook {
             runCatching { files[i].delete() }
         }
     }
+
+    // ---- T3.2 导出（SessionDrawer"崩溃日志"行消费；只读/删除，不写）----
+
+    /**
+     * 列出崩溃文件（按文件名时间戳倒序 = 新→旧，最多 [MAX_FILES] 个）。
+     * 目录不存在/为空返回空列表。
+     */
+    fun listCrashFiles(context: Context): List<File> =
+        runCatching {
+            File(context.filesDir, CRASH_DIR)
+                .listFiles { f -> f.isFile && f.name.endsWith(".txt") }
+                ?.sortedByDescending { it.name }
+                ?.take(MAX_FILES)
+                .orEmpty()
+        }.getOrDefault(emptyList())
+
+    /** 读取单个崩溃文件内容（读失败返回 null）。文件内容写盘前已脱敏（见 [redact]）。 */
+    fun readCrashFile(file: File): String? = runCatching { file.readText() }.getOrNull()
+
+    /** 删除全部崩溃文件；返回是否全部删除成功（目录不存在视为成功）。 */
+    fun clearCrashFiles(context: Context): Boolean = runCatching {
+        val dir = File(context.filesDir, CRASH_DIR)
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.all { it.delete() } ?: true
+    }.getOrDefault(false)
 }
 
 /**

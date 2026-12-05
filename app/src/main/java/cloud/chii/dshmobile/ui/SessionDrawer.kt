@@ -1,11 +1,14 @@
 package cloud.chii.dshmobile.ui
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.AppViewModel
+import cloud.chii.dshmobile.CrashHook
 import cloud.chii.dshmobile.SearchView
 import cloud.chii.dshmobile.data.SessionSummary
 import cloud.chii.dshmobile.design.DshTheme
@@ -119,6 +124,10 @@ fun SessionDrawer(
     var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showPermissionSheet by remember { mutableStateOf(false) }
     var showExperimentDialog by remember { mutableStateOf(false) }
+    // T3.2：崩溃日志导出（文件列表在打开对话框时枚举一次；清空后刷新）
+    val context = LocalContext.current
+    var showCrashDialog by remember { mutableStateOf(false) }
+    var crashFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
 
     // 打开抽屉（组合建立）即加载权限目录一次（VM 幂等；失败静默）
     LaunchedEffect(Unit) { vm.loadPermissions() }
@@ -207,6 +216,16 @@ fun SessionDrawer(
                 showPermissionSheet = true
             },
         )
+        // T3.2：崩溃日志（时间倒序 ≤20 个；目录无文件显示"无崩溃记录"）
+        DrawerActionRow(
+            icon = { Icon(Icons.Outlined.BugReport, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
+            label = "崩溃日志",
+            value = crashFiles.takeIf { it.isNotEmpty() }?.let { "${it.size} 条" } ?: "无崩溃记录",
+            onClick = {
+                crashFiles = CrashHook.listCrashFiles(context)
+                showCrashDialog = true
+            },
+        )
         DrawerActionRow(
             icon = { Icon(Icons.Outlined.Science, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
             label = "实验功能",
@@ -248,6 +267,31 @@ fun SessionDrawer(
         GlmExperimentDialog(
             vm = vm,
             onDismiss = { showExperimentDialog = false },
+        )
+    }
+
+    // T3.2：崩溃日志对话框（条目点击 ACTION_SEND 分享文本；"清空"删全部）
+    if (showCrashDialog) {
+        CrashLogDialog(
+            files = crashFiles,
+            onShare = { file ->
+                val text = CrashHook.readCrashFile(file) ?: return@CrashLogDialog
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        },
+                        "分享崩溃日志",
+                    ),
+                )
+            },
+            onClear = {
+                CrashHook.clearCrashFiles(context)
+                crashFiles = CrashHook.listCrashFiles(context)
+            },
+            onDismiss = { showCrashDialog = false },
         )
     }
 }
@@ -794,6 +838,73 @@ private fun DrawerRenameDialog(initial: String, onDismiss: () -> Unit, onConfirm
 }
 
 /** GLM Key 输入对话框已移至 feature/glm/GlmExperimentDialog.kt（T5.1，决策 D-GLM）。 */
+
+// ---- T3.2：崩溃日志对话框（列表条目=文件名+大小，点击分享；"清空"删全部）----
+
+@Composable
+private fun CrashLogDialog(
+    files: List<java.io.File>,
+    onShare: (java.io.File) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = DshTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("崩溃日志", color = c.labelPrimary) },
+        text = {
+            if (files.isEmpty()) {
+                Text("无崩溃记录", style = MaterialTheme.typography.bodyMedium, color = c.labelSecondary)
+            } else {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    files.forEach { file ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onShare(file) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatCrashFileSize(file.length()),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.labelTertiary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭", color = c.brandPrimary) }
+        },
+        dismissButton = if (files.isNotEmpty()) {
+            {
+                TextButton(onClick = onClear) { Text("清空", color = c.warn) }
+            }
+        } else null,
+        containerColor = c.bgLayer,
+    )
+}
+
+/** 崩溃文件大小（B/KB/MB，一位小数省略 .0）。 */
+private fun formatCrashFileSize(bytes: Long): String = when {
+    bytes >= 1 shl 20 -> "%.1f MB".format(java.util.Locale.US, bytes / 1048576.0)
+    bytes >= 1 shl 10 -> "%.1f KB".format(java.util.Locale.US, bytes / 1024.0)
+    else -> "$bytes B"
+}
 
 // ---- 置顶图钉（core 图标集无 PushPin，Canvas 画 12dp 小钉）----
 

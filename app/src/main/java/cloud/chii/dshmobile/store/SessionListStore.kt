@@ -231,17 +231,26 @@ internal class SessionListStore(
 
     // ---- 会话管理（A6，对标 session-actions/：置顶/重命名/归档/复制）----
 
+    // 卡1：RPC 同代守卫（与 search 同款两重校验：mySeq/seq + ctx.holder.gateway !== g）——
+    // forgetPairing→重配对后，旧网关在途响应不得覆盖新状态。
+    private var pinnedSeq = 0L
+    private var archivedSeq = 0L
+    private var renameSeq = 0L
+
     /** 置顶/取消置顶：workspace/(un)pinSession {sessionId} → 回值 pinnedSessionIds 直接采用。 */
     fun setPinned(sessionId: String, pinned: Boolean) {
         val g = ctx.holder.gateway ?: return
+        val mySeq = ++pinnedSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 g.rpc(if (pinned) "workspace/pinSession" else "workspace/unpinSession",
                     buildJsonObject { putJsonObject("request") { put("sessionId", sessionId) } })
             }.onSuccess { res ->
+                if (mySeq != pinnedSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
                 val ids = res["value"].obj()?.strSet("pinnedSessionIds")
                 if (ids != null) pinnedSessionIds.value = ids
             }.onFailure { e ->
+                if (mySeq != pinnedSeq || ctx.holder.gateway !== g) return@onFailure
                 sessionsError.value = classify(e).userMessage
             }
         }
@@ -250,16 +259,19 @@ internal class SessionListStore(
     /** 归档/取消归档：workspace/(un)archiveSession {sessionId} → 回值 archivedSessionIds 采用。 */
     fun setArchived(sessionId: String, archived: Boolean) {
         val g = ctx.holder.gateway ?: return
+        val mySeq = ++archivedSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 g.rpc(if (archived) "workspace/archiveSession" else "workspace/unarchiveSession",
                     buildJsonObject { putJsonObject("request") { put("sessionId", sessionId) } })
             }.onSuccess { res ->
+                if (mySeq != archivedSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
                 val ids = res["value"].obj()?.strSet("archivedSessionIds")
                 if (ids != null) archivedSessionIds.value = ids
                 // A11：搜索命中归档行给"取消归档"入口 —— 归档集变化后重跑最近搜索刷新结果
                 lastSearchQuery?.let { withContext(Dispatchers.Main) { search(it) } }
             }.onFailure { e ->
+                if (mySeq != archivedSeq || ctx.holder.gateway !== g) return@onFailure
                 sessionsError.value = classify(e).userMessage
             }
         }
@@ -270,14 +282,17 @@ internal class SessionListStore(
         val g = ctx.holder.gateway ?: return
         val t = title.trim()
         if (t.isEmpty()) return
+        val mySeq = ++renameSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 g.rpc("session/rename", buildJsonObject {
                     putJsonObject("request") { put("sessionId", sessionId); put("title", t) }
                 })
             }.onSuccess {
+                if (mySeq != renameSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
                 refreshSessions()
             }.onFailure { e ->
+                if (mySeq != renameSeq || ctx.holder.gateway !== g) return@onFailure
                 sessionsError.value = classify(e).userMessage
             }
         }

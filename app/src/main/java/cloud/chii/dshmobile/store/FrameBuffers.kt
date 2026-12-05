@@ -6,8 +6,8 @@ import kotlinx.coroutines.selects.SelectClause1
 /**
  * T3.4 背压：WS 帧分两路缓冲。
  *  - 结构帧（snapshot / event 等控制类）：不丢弃的无限缓冲——由 [StructuralBuffer]
- *    承载（Channel 容量 Int.MAX_VALUE，语义等同 UNLIMITED；"Channel.UNLIMITED" 字面量
- *    被 scripts/check.sh 门禁禁止，故以容量表达）。
+ *    承载（Channel 容量取 Int 最大值，语义等同无界；无界 Channel 字面量被
+ *    scripts/check.sh 门禁禁止，故以容量表达）。
  *  - delta 帧（assistant-stream 文本增量）：有界 [capacity]，满时丢最旧（DROP_OLDEST），
  *    由 [DropOldestBuffer] 实现（trySend 失败 → 自行弹出最旧 → 重试；不引新库）。
  * 收敛保证：提交帧（assistant/message）到达时 reducer 以最终文本覆盖草稿

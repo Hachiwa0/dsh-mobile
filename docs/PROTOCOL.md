@@ -7,7 +7,7 @@
 ## 附录 A：经网关的 API 速查
 
 ```
-POST https://dsh.chii.cloud/api/<ns>/<method>
+POST https://<your-gateway-host>/api/<ns>/<method>
   Cookie: dg_token=<令牌>     Content-Type: application/json
   {"type":"client-request","rpcId":"<uuid>","method":"<ns>/<method>","payload":{"args":{...}}}
 ← 200 {"type":"server-response","rpcId":"<uuid>","result":{"ok":true,"value":...}}
@@ -26,7 +26,7 @@ POST https://dsh.chii.cloud/api/<ns>/<method>
   session/selectModel → {"request":{"sessionId","provider","model","reasoningEffort?"}}
     → value.selected；目录来自 session/modelCatalog：{default,routableProviders,groups:[{id,name,models:[{id,name,reasoning:{efforts:[{id,name}],defaultEffort}}]}],failures}
 
-WSS wss://dsh.chii.cloud/api/remote.mux   Cookie: dg_token=…
+WSS wss://<your-gateway-host>/api/remote.mux   Cookie: dg_token=…
   ↑ {"type":"open","streamId":"s1","endpoint":"session/follow","payload":{"args":{"address":{"kind":"session","sessionId":"…"},"assistantStream":true,"maxMessages":50}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"snapshot","cursor":123,"records":[…],"hasMore":true,"projections":{…},"header":{…}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"…","revision":1,"index":0,"time":…,"chunk":"…"}}}

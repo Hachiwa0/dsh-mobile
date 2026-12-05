@@ -4,7 +4,7 @@
 
 # DSH 安卓客户端设计评审：DESIGN v0.1
 
-> **后记**：本评审的"推荐路线 C′（伴随插件 + 原生）"已被用户决策取代——改为基于现有 `dsh.chii.cloud`/`dsh-remote-gate` 的 **Web 壳**路线，见 [DESIGN-v0.3.md](DESIGN-v0.3.md)。本文的事实核查部分（§1–§3）仍然有效。
+> **后记**：本评审的"推荐路线 C′（伴随插件 + 原生）"已被用户决策取代——改为基于现有 `<your-gateway-host>`/`dsh-remote-gate` 的 **Web 壳**路线，见 [DESIGN-v0.3.md](DESIGN-v0.3.md)。本文的事实核查部分（§1–§3）仍然有效。
 
 **评审对象**: `dsh-android/DESIGN.md`（v0.1，200 行，原文未改动）
 **DSH 版本**: `@deepseek-ai/dsh` 0.2.2-rc.5，profile `web`

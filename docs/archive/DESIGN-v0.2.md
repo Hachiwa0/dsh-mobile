@@ -4,7 +4,7 @@
 
 # DSH Mobile — 安卓客户端技术设计 v0.2
 
-> **已过时（superseded）**：用户已拍板"继承 DSH Web UI、基于 `dsh.chii.cloud`/`dsh-remote-gate` 的 Web 壳"路线，本文的伴随插件 `mobile/*` 与 Compose 聊天核心不再采用；现行设计见 [DESIGN-v0.3.md](DESIGN-v0.3.md)。§3 协议事实、§6 安全、§10 构建环境仍有效。
+> **已过时（superseded）**：用户已拍板"继承 DSH Web UI、基于 `<your-gateway-host>`/`dsh-remote-gate` 的 Web 壳"路线，本文的伴随插件 `mobile/*` 与 Compose 聊天核心不再采用；现行设计见 [DESIGN-v0.3.md](DESIGN-v0.3.md)。§3 协议事实、§6 安全、§10 构建环境仍有效。
 
 **状态**: 设计稿 v0.2（替代 v0.1；事实依据见 `DESIGN-REVIEW.md`）
 **目标平台**: Android（Kotlin + Jetpack Compose），minSdk 29 / targetSdk 35

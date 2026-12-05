@@ -7,9 +7,9 @@
 > **已过时（superseded）**：用户澄清要的是**原生界面继承 DSH 设计语言**，而非 WebView 壳；现行设计见 [DESIGN-v0.4.md](DESIGN-v0.4.md)。本文 §1（网关链路、前端现状、WebView 边界）仍有效，WebView 配置清单在 v0.4 中仅用于插件面板。
 
 **状态**: 设计稿 v0.3（替代 v0.2；事实依据见 `DESIGN-REVIEW.md` 与本文 §1）
-**方向（用户拍板）**: 继承 DSH 原生 Web UI，仅做尺寸适配；轻量；调用现有 DSH API；重点解决渲染流畅度与插件渲染；**基于已有的 `dsh.chii.cloud` 转发（`~/dsh-remote-gate`）**
+**方向（用户拍板）**: 继承 DSH 原生 Web UI，仅做尺寸适配；轻量；调用现有 DSH API；重点解决渲染流畅度与插件渲染；**基于已有的 `<your-gateway-host>` 转发（`~/dsh-remote-gate`）**
 **目标平台**: Android，minSdk 29 / targetSdk 35，**Views + Android WebView，不用 Compose**
-**对接**: `https://dsh.chii.cloud`（nginx → SSH 反向隧道 → `dsh-remote-gate` :3088 → `dsh web` 127.0.0.1:3080）
+**对接**: `https://<your-gateway-host>`（nginx → SSH 反向隧道 → `dsh-remote-gate` :3088 → `dsh web` 127.0.0.1:3080）
 **日期**: 2026-12-04
 **本轮范围**: 仅设计。不安装 SDK、不建工程、不改 DSH profile、不改网关；待拍板后动手。
 
@@ -28,7 +28,7 @@
 ### 1.1 转发链路（d1 探测 + 网关源码）
 
 ```
-手机 ──HTTPS/H2──▶ VPS <VPS-IP> nginx/1.24（Let's Encrypt，SAN=dsh.chii.cloud）
+手机 ──HTTPS/H2──▶ VPS <VPS-IP> nginx/1.24（Let's Encrypt，SAN=<your-gateway-host>）
         │  SSH 反向隧道  ssh -R 3088:127.0.0.1:3088 ubuntu@<VPS-IP>
         ▼
    ~/dsh-remote-gate/gateway.mjs :3088
@@ -79,7 +79,7 @@
 ┌─────────────────────────── Android app（单 Activity + Views，~5 MB）───────────────────────────┐
 │ MainActivity                                                                                   │
 │  ├ DshWebView（核心，常驻；跨旋转/配置变更保留实例）                                              │
-│  │   • 加载 https://dsh.chii.cloud/（经网关注入 manifest + SW；服务端 dsh-web-mobile 做窄屏适配）  │
+│  │   • 加载 https://<your-gateway-host>/（经网关注入 manifest + SW；服务端 dsh-web-mobile 做窄屏适配）  │
 │  │   • DocumentStartScript（仅网关 origin）：window.DshShell bridge、Notification/share 垫片、    │
 │  │     安全区 CSS 变量                                                                          │
 │  │   • WebChromeClient：onShowFileChooser / onCreateWindow / onShowFullScreenCustomView /        │
@@ -105,7 +105,7 @@
 
 ## 3. 配对与凭据
 
-1. 桌面打开网关控制面板（127.0.0.1:3089），首页二维码 = `https://dsh.chii.cloud/?t=<token>`。
+1. 桌面打开网关控制面板（127.0.0.1:3089），首页二维码 = `https://<your-gateway-host>/?t=<token>`。
 2. 手机：扫码 / 粘贴链接 / 手输 token + 域名（域名校验：必须是 https，允许用户改 host 以支持 lan 模式 `http://IP:3088`）。
 3. 壳在 WebView（该 profile）加载该 URL → 网关 302 → `dg_token` 入 WebView Cookie 库 → 落 `./`。
 4. 之后每次启动直接加载 `/`；收到 **401**（`onReceivedHttpError`）→ 原生遮罩"需要重新配对"。
@@ -122,7 +122,7 @@
 | JavaScript / DOM storage | 开 | — |
 | `javaScriptCanOpenWindowsAutomatically` | 关；`setSupportMultipleWindows(true)` + `onCreateWindow`：同网关 origin → 内部二级 WebView；其他 → Custom Tabs | d2 A-10 |
 | `allowFileAccess` / `allowContentAccess` | 关 | 安全 |
-| `addDocumentStartJavaScript` | 脚本只允许 `{https://dsh.chii.cloud}` origin rule（不用 `*`） | d2 B-1 |
+| `addDocumentStartJavaScript` | 脚本只允许 `{https://<your-gateway-host>}` origin rule（不用 `*`） | d2 B-1 |
 | `addJavascriptInterface` | 仅暴露 `DshShell`（`@JavascriptInterface` 方法：`share`、`notify`、`openExternal`、`copy`、`getInsets`）；在 `onPageStarted` 校验 host 后再 `removeJavascriptInterface`/重绑 | 安全 |
 | 缩放 | `useWideViewPort=false`、`loadWithOverviewMode=false`（按设备宽排版，不缩放）；`textZoom=100` 默认，设置项"跟随系统字号" | d2 B-9 |
 | 深色 | `setAlgorithmicDarkeningAllowed(false)`；主题交给 DSH 自带 `dsh-client-ui-theme` | d2 B-4 |
@@ -175,10 +175,10 @@ const r = document.documentElement; r.style.setProperty('--shell-safe-t', '<inse
 ## 7. 原生增强（均走网关现有 API，不新增 DSH 侧接口）
 
 ### 7.1 分享到 DSH（`ACTION_SEND`）
-`text/plain`、`text/x-uri` → `ShareReceiver` 选择目标会话（最近/新建）→ `POST https://dsh.chii.cloud/api/session/prompt`（Cookie `dg_token`，信封 `{type:'client-request', rpcId, method:'session/prompt', payload:{args:{requestId, sessionId, mode:'queue', content:[{type:'text', text}]}}}`）。"新建"走 `session/create`（先 `session/list` 找 `blank && cwd` 匹配项复用，镜像 Web 端 `createInWorkspace`）。WebView 若在线会直接收到事件；否则重载。
+`text/plain`、`text/x-uri` → `ShareReceiver` 选择目标会话（最近/新建）→ `POST https://<your-gateway-host>/api/session/prompt`（Cookie `dg_token`，信封 `{type:'client-request', rpcId, method:'session/prompt', payload:{args:{requestId, sessionId, mode:'queue', content:[{type:'text', text}]}}}`）。"新建"走 `session/create`（先 `session/list` 找 `blank && cwd` 匹配项复用，镜像 Web 端 `createInWorkspace`）。WebView 若在线会直接收到事件；否则重载。
 
 ### 7.2 通知（可选，默认关）
-前台服务持 `wss://dsh.chii.cloud/api/remote.mux`（Cookie `dg_token`，网关裸管道到 dsh）→ `open{streamId, endpoint:'$events'}`。`$events` 转发白名单含 `api-session/status`（网关 AGENTS.md v2 待办已查明）→ 收到后 `POST session/state` 读 `running/pendingInput` → `running` true→false 发"任务完成"，`pendingInput` 含 approval/question 发"待审批"。点通知深链进对应会话。
+前台服务持 `wss://<your-gateway-host>/api/remote.mux`（Cookie `dg_token`，网关裸管道到 dsh）→ `open{streamId, endpoint:'$events'}`。`$events` 转发白名单含 `api-session/status`（网关 AGENTS.md v2 待办已查明）→ 收到后 `POST session/state` 读 `running/pendingInput` → `running` true→false 发"任务完成"，`pendingInput` 含 approval/question 发"待审批"。点通知深链进对应会话。
 约束：需网关持有的 dsh Cookie 为 `interactions=answer`（浏览器路径 `GET /?token=` 铸造，未验证，V10）；无 GMS 不做出站推送；省电策略会杀后台，设置页给各厂商放行入口。
 
 ### 7.3 多服务器 / LAN-公网
@@ -220,7 +220,7 @@ const r = document.documentElement; r.style.setProperty('--shell-safe-t', '<inse
 
 | 阶段 | 内容 | 完成标志 |
 |---|---|---|
-| **M0 壳可用（½–1 天）** | 工程 + SDK；配对（扫码/粘贴）；WebView 配置清单（§4）；返回/键盘/安全区；文件选择；下载；新窗口；401 遮罩 | 真机对 `dsh.chii.cloud` 完成一轮流式对话、附件、返回、旋转不重载（V1–V7） |
+| **M0 壳可用（½–1 天）** | 工程 + SDK；配对（扫码/粘贴）；WebView 配置清单（§4）；返回/键盘/安全区；文件选择；下载；新窗口；401 遮罩 | 真机对 `<your-gateway-host>` 完成一轮流式对话、附件、返回、旋转不重载（V1–V7） |
 | **M1 适配与流畅度（1 天）** | Host 装 `dsh-web-mobile`（MIT）；评估 `-fix`；预热/保活；字号/深色设置；冷/热启动计时 | 抽屉/底部 sheet 可用；V8/V9/V13 |
 | M2 增强 | 分享到 DSH；通知（可选前台服务）；多 profile | V10/V11 |
 | M3 收尾 | 诊断页、HSTS 核对、LAN/公网切换、a11y | — |
@@ -267,14 +267,14 @@ const r = document.documentElement; r.style.setProperty('--shell-safe-t', '<inse
 ## 附录：经网关调用 DSH API（供通知/分享用）
 
 ```
-POST https://dsh.chii.cloud/api/<ns>/<method>
+POST https://<your-gateway-host>/api/<ns>/<method>
   Cookie: dg_token=<网关令牌>          （网关替换为自持的 dsh-auth-*；Host 重写由网关完成）
   Content-Type: application/json
   {"type":"client-request","rpcId":"<uuid>","method":"<ns>/<method>","payload":{"args":{...}}}
 ← 200 {"type":"server-response","rpcId":"<uuid>","result":{"ok":true,"value":...}}
 ← 200 {...,"result":{"ok":false,"error":{"code","message","details"}}}     ← 401 表示网关令牌失效
 
-WSS wss://dsh.chii.cloud/api/remote.mux   Cookie: dg_token=...
+WSS wss://<your-gateway-host>/api/remote.mux   Cookie: dg_token=...
   ↑ {"type":"open","streamId":"s1","endpoint":"$events","payload":{"args":{}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"ready","clientId":"…","host":{"home":"…"}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"emit","event":"api-session/status","args":[…]}}

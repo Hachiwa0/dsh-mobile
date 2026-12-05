@@ -9,7 +9,7 @@
 手机/App
   │ HTTPS(H2)  Cookie: dg_token=…
   ▼
-[VPS] nginx/1.24.0 (宿主) :443  /etc/nginx/sites-available/dsh.chii.cloud ★
+[VPS] nginx/1.24.0 (宿主) :443  /etc/nginx/sites-available/<your-gateway-host> ★
   │   proxy_pass http://127.0.0.1:18088；Host=$host；X-Forwarded-Proto=$scheme；Upgrade/Connection "upgrade"
   │   proxy_read/send_timeout 3600s；**无 client_max_body_size（默认 1 MB）**；无 HSTS/CSP
   │   TLS：Let's Encrypt（certbot.timer 在跑，剩 45 天）；options-ssl-nginx.conf = **仅 TLSv1.2**；H2 由同端口其他 vhost 的 listen http2 带动
@@ -38,10 +38,10 @@
 | 公网监听 | 22, 80, 443（nginx）, 37761（BT-Panel）, 8088（inventory）, 3306（mariadb，eth0 入站被 iptables DROP）, 20/21 等；ufw default deny incoming |
 | 回环监听 | **3088 sshd（隧道）**、18088 nginx（=dsh-edge，host 网络）、8000/8820/8821/9000/5001/6380 docker-proxy、53 |
 | sshd | `AllowTcpForwarding yes`、`GatewayPorts no`、`PasswordAuthentication yes`、`PubkeyAuthentication yes`、`MaxSessions 10`、`ClientAliveInterval 0`；`authorized_keys` 4 行 |
-| 证书 | 6 张 LE（ai/bpstore/cc/chii/qa/dsh.chii.cloud）；certbot.timer 每日两次 |
+| 证书 | 6 张 LE（ai/bpstore/cc/chii/qa/<your-gateway-host>）；certbot.timer 每日两次 |
 | dsh-edge 日志（近 3000 行） | **401×2583 全部是 `ChiiDock/1.0` 每 30 s 探测 `GET /`**（无 Cookie）；200×126；**502×122（隧道断开时段）**；499×34；403×6；**101×4（WS）**；302×2 |
 | 热点路径 | `/api/credentials/describe`、`/api/agentPresets/list`、`/api/session/modelCatalog`、`/api/dynamicCordisRunner/*`、`/api/commands/list`、`/api/remote.mux`、`/api/web/listProviders`、`/api/schedule/catalog`、`/pwa/sw.js` |
-| 验证 | `curl https://dsh.chii.cloud/` → 401（H2）；VPS 回环 `curl 127.0.0.1:3088/` → 401；error.log 近期无 dsh 相关错误 |
+| 验证 | `curl https://<your-gateway-host>/` → 401（H2）；VPS 回环 `curl 127.0.0.1:3088/` → 401；error.log 近期无 dsh 相关错误 |
 
 ## 3. 本机（WSL2 Kali 2025.3）
 
@@ -57,7 +57,7 @@
 | profile web | `cordis.yml` 空数组；`cordis.patch.yml` 配 GLM 多模型等；bundles：dsh-base、dsh-web-app、dshmarket 1.73.10、dsh-wechat、dsh-glm-*、2 个 `link:` 本地插件（workspace `dsh-plugins/`）；装在 `profiles/web/node_modules`（32 项） |
 | JDK | `/usr/lib/jvm/`：11、**21**、25（默认 25）；用 21，免 sudo |
 | Android | 无 gradle / sdkmanager / adb；`ANDROID_HOME`/`JAVA_HOME` 空；有 unzip/zip/git/curl |
-| Windows 互操作 | `powershell.exe`/`cmd.exe` 可达；**无 adb、无 usbipd** → APK 复制到 `/mnt/c/Users/ye/` 手动安装 |
+| Windows 互操作 | `powershell.exe`/`cmd.exe` 可达；**无 adb、无 usbipd** → APK 复制到 `/mnt/c/<user>/` 手动安装 |
 | 资源 | 4 核，3.8 GiB（可用 2.8），885 GB 空闲；同机跑 dsh/mihomo → Gradle 需限堆限并行 |
 
 ## 4. 对 M0 的约束与决策
@@ -71,15 +71,15 @@
     - **推论**：Gradle 守护进程握手必须 `org.gradle.jvmargs` 内带 `-Djava.net.preferIPv6Addresses=true`（守护进程才会绑 `[::1]`；fork 的守护进程不继承 `JDK_JAVA_OPTIONS`/`GRADLE_OPTS`，环境变量到不了它），客户端 shell 再补 `JDK_JAVA_OPTIONS="-Djava.net.preferIPv6Addresses=true"`。堆上限 1536m：曾试 `-Xmx2g` 导致客户端 JVM 被 OOM SIGKILL。
     - **代价**：该标志使 JVM 对 DNS 返回真 AAAA 的域名优先走 IPv6 且不回退（本机无全局 IPv6）→ `SocketException: 网络不可达`。实测：`repo.maven.apache.org` / `plugins.gradle.org` / `mirrors.cloud.tencent.com`（Cloudflare/Fastly/EdgeOne 真 AAAA）失败；`dl.google.com`、`maven.aliyun.com`（解析为 `::ffff:` v4-mapped，Java 视作 IPv4）正常。
     - **决策**：仓库全部用 v4-mapped 域名镜像——settings.gradle.kts 用 `dl.google.com/dl/android/maven2` + `maven.aliyun.com/repository/{public,gradle-plugin}`（均直连 200 验证）。此为本机权宜，非通用配置。
-5. **真机**：构建产物复制到 `/mnt/c/Users/ye/` 下，手动安装；WSL2 无 USB。
+5. **真机**：构建产物复制到 `/mnt/c/<user>/` 下，手动安装；WSL2 无 USB。
 6. **不碰 dsh 栈**：不重启 dsh/网关，不改 `config.json`、`.dsh-web-token`、`gateway.mjs`、Host/Origin 重写、按 IP 逻辑。
-7. **协议 spike 用两条入口**：本机 `http://127.0.0.1:3088`（快，开发迭代）与公网 `https://dsh.chii.cloud`（验证四跳 WS）。
+7. **协议 spike 用两条入口**：本机 `http://127.0.0.1:3088`（快，开发迭代）与公网 `https://<your-gateway-host>`（验证四跳 WS）。
 
 ## 5. 需用户批准的 VPS 改动（本轮未做）
 
 | # | 改动 | 原因 | 风险 |
 |---|---|---|---|
-| V-1 | 宿主 nginx `dsh.chii.cloud` server 块加 `client_max_body_size 128m;` 并 `nginx -t && systemctl reload nginx` | 否则经公网上传附件 >1 MB 在宿主层 413（边缘的 128m 形同虚设） | 无（只放宽体积上限；网关仍鉴权） |
+| V-1 | 宿主 nginx `<your-gateway-host>` server 块加 `client_max_body_size 128m;` 并 `nginx -t && systemctl reload nginx` | 否则经公网上传附件 >1 MB 在宿主层 413（边缘的 128m 形同虚设） | 无（只放宽体积上限；网关仍鉴权） |
 | V-2 | 同块加 `add_header Strict-Transport-Security "max-age=31536000" always;` | d1/d2 观测无 HSTS | 无；若将来换回 http 会需清 HSTS |
 | V-3（建议） | `ChiiDock/1.0` 探测改探 `/pwa/manifest.json`（免认证，200） | 现在探 `/` 永远 401，发现不了真实故障 | 无 |
 | V-4（告知） | sshd `PasswordAuthentication yes` 对全网开放 22 | 暴力破解面 | 改动本身有锁死风险，需另行评估 |

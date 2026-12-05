@@ -3,9 +3,9 @@
 # DSH Mobile — 安卓客户端技术设计 v0.4
 
 **状态**: 设计稿 v0.4（替代 v0.3；事实依据见 `DESIGN-REVIEW.md`、本文 §1）
-**方向（用户拍板）**: **原生界面继承 DSH 的设计语言**（同一套 token、同一套组件形态，只做手机尺寸适配）；轻量；**只调用现有 DSH API**；重点解决渲染流畅度与插件渲染；**基于已有的 `dsh.chii.cloud` 转发（`~/dsh-remote-gate`）**
+**方向（用户拍板）**: **原生界面继承 DSH 的设计语言**（同一套 token、同一套组件形态，只做手机尺寸适配）；轻量；**只调用现有 DSH API**；重点解决渲染流畅度与插件渲染；**基于已有的 `<your-gateway-host>` 转发（`~/dsh-remote-gate`）**
 **技术栈**: Kotlin + Jetpack Compose（Material 3 仅作骨架，token 全部换成 DSH 的）；OkHttp + kotlinx.serialization；WebView 仅用于 UI 插件面板
-**对接**: `https://dsh.chii.cloud`（nginx → SSH 反向隧道 → `dsh-remote-gate` :3088 → `dsh web` 127.0.0.1:3080，DSH 0.2.2-rc.5）
+**对接**: `https://<your-gateway-host>`（nginx → SSH 反向隧道 → `dsh-remote-gate` :3088 → `dsh web` 127.0.0.1:3080，DSH 0.2.2-rc.5）
 **日期**: 2026-12-04
 **本轮范围**: 仅设计。不安装 SDK、不建工程、不改 DSH profile、不改网关；待拍板后动手。
 
@@ -162,7 +162,7 @@ Markdown：mikepenz/multiplatform-markdown-renderer 的 Streaming 状态（只�
 ## 4. 协议层设计（全部为现有 DSH API）
 
 ### 4.1 配对与凭据
-1. 桌面网关面板（127.0.0.1:3089）二维码 = `https://dsh.chii.cloud/?t=<token>`；手机扫码 / 粘贴 / 手输（域名校验 https，允许 lan 模式 http）。
+1. 桌面网关面板（127.0.0.1:3089）二维码 = `https://<your-gateway-host>/?t=<token>`；手机扫码 / 粘贴 / 手输（域名校验 https，允许 lan 模式 http）。
 2. 校验：`GET {base}/api/session/modelCatalog`（或任一轻量 unary）带 `Cookie: dg_token=<token>` → 信封 `ok=true` 即配对成功；**401 HTML 页 = 令牌无效**（勿重试，网关 30 次/分钟限流）。
 3. 存储：令牌 Keystore AES-256-GCM + DataStore（`EncryptedSharedPreferences` 已弃用）；`allowBackup=false`。OkHttp `CookieJar` 按服务器注入；WebView 面板用 `CookieManager.setCookie(base, "dg_token=…; Path=/; Secure; HttpOnly; SameSite=Lax")` + `flush()`。
 4. 吊销 = 面板轮换令牌（全设备）；App 收 401 → 重新配对遮罩。
@@ -293,7 +293,7 @@ JDK 21（本机 `/usr/lib/jvm/java-21-openjdk-amd64`）；SDK platform-35/build-
 ## 附录 A：经网关的 API 速查
 
 ```
-POST https://dsh.chii.cloud/api/<ns>/<method>
+POST https://<your-gateway-host>/api/<ns>/<method>
   Cookie: dg_token=<令牌>     Content-Type: application/json
   {"type":"client-request","rpcId":"<uuid>","method":"<ns>/<method>","payload":{"args":{...}}}
 ← 200 {"type":"server-response","rpcId":"<uuid>","result":{"ok":true,"value":...}}
@@ -312,7 +312,7 @@ POST https://dsh.chii.cloud/api/<ns>/<method>
   session/selectModel → {"request":{"sessionId","provider","model","reasoningEffort?"}}
     → value.selected；目录来自 session/modelCatalog：{default,routableProviders,groups:[{id,name,models:[{id,name,reasoning:{efforts:[{id,name}],defaultEffort}}]}],failures}
 
-WSS wss://dsh.chii.cloud/api/remote.mux   Cookie: dg_token=…
+WSS wss://<your-gateway-host>/api/remote.mux   Cookie: dg_token=…
   ↑ {"type":"open","streamId":"s1","endpoint":"session/follow","payload":{"args":{"address":{"kind":"session","sessionId":"…"},"assistantStream":true,"maxMessages":50}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"snapshot","cursor":123,"records":[…],"hasMore":true,"projections":{…},"header":{…}}}
   ↓ {"type":"item","streamId":"s1","value":{"type":"assistant-stream","frame":{"type":"chunk","attemptId":"…","revision":1,"index":0,"time":…,"chunk":"…"}}}

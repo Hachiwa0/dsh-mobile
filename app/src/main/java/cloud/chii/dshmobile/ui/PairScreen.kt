@@ -30,7 +30,7 @@ import cloud.chii.dshmobile.design.DshTheme
 @Composable
 fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
-    var url by remember { mutableStateOf(vm.gateway?.baseUrl ?: AppViewModel.DEFAULT_BASE) }
+    var url by remember { mutableStateOf(vm.gateway?.baseUrl ?: "") }
     var token by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<PairResult?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -54,7 +54,8 @@ fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
-            label = { Text("网关地址") },
+            label = { Text("DSH 地址") },
+            placeholder = { Text("http://127.0.0.1:3080/?t=…", maxLines = 1) },
             singleLine = true,
             shape = RoundedCornerShape(DshRadius.sm),
             colors = OutlinedTextFieldDefaults.colors(

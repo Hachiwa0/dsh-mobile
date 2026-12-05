@@ -158,7 +158,6 @@ class AppViewModel(
 ) : AndroidViewModel(app) {
 
     companion object {
-        const val DEFAULT_BASE = "https://dsh.chii.cloud"
         private const val PREFS = "dsh_mobile"
         private const val K_BASE = "base_url"
         private const val K_TOKEN = "dg_token"
@@ -395,12 +394,15 @@ class AppViewModel(
         loadLocalCache()
         loadGlmKey()
         if (!token.isNullOrBlank()) {
-            gateway = DshGateway(prefs.getString(K_BASE, DEFAULT_BASE) ?: DEFAULT_BASE, token)
-            paired.value = true
-            restoreScreenAfterCache()
-            refreshSessions()
-            startInteractions() // S3.5：审批/追问流与会话 follow 是两条独立流（§14.1）
-            startWorkspaceFollow() // A3：workspace 分组流（第三条独立轻量流）
+            val savedBase = prefs.getString(K_BASE, null)
+            if (!savedBase.isNullOrBlank()) {
+                gateway = DshGateway(savedBase, token)
+                paired.value = true
+                restoreScreenAfterCache()
+                refreshSessions()
+                startInteractions() // S3.5：审批/追问流与会话 follow 是两条独立流（§14.1）
+                startWorkspaceFollow() // A3：workspace 分组流（第三条独立轻量流）
+            }
         }
     }
 
@@ -521,7 +523,12 @@ class AppViewModel(
     /** 配对并持久化；成功后进入主页（自动打开最近会话，无普通会话则 newChat 兜底）。 */
     fun pair(url: String, token: String, onDone: (PairResult) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            val g = DshGateway(url.trim().ifEmpty { DEFAULT_BASE }, "")
+            val trimmedUrl = url.trim()
+            if (trimmedUrl.isEmpty()) {
+                withContext(Dispatchers.Main) { onDone(PairResult(false, "请填写 DSH 地址（示例：http://127.0.0.1:3080/?t=…）")) }
+                return@launch
+            }
+            val g = DshGateway(trimmedUrl, "")
             val res = g.pair(token.trim())
             if (res.ok) {
                 prefs.edit().putString(K_BASE, g.baseUrl).putString(K_TOKEN, g.dgToken).apply()

@@ -1,0 +1,129 @@
+package cloud.chii.dshmobile
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.ui.ChatScreen
+import cloud.chii.dshmobile.ui.PairScreen
+import cloud.chii.dshmobile.ui.SubagentReadOnlyScreen
+
+/**
+ * 入口 Activity（结构重构：主页=最近会话，列表=半屏抽屉（对标原生侧栏））：
+ *  - 未配对 → PairScreen；
+ *  - 已配对 → 永远渲染 ChatScreen（以"当前会话"为准；冷启动 booting 期间显示极简 loading
+ *    避免白屏闪烁，VM 自动打开最近会话/兜底 newChat 后落进 Chat）；
+ *  - 全屏会话列表页已删除（Screen.List 不复存在），目录只存在于 ChatScreen 的半屏左抽屉；
+ *  - 子智能体只读视图（Screen.Subagent）覆盖在会话之上，返回即回父会话。
+ */
+class MainActivity : ComponentActivity() {
+
+    // SavedStateHandle：进程被杀后恢复 screen/sessionId（计划 §8.3）
+    private val vm: AppViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                AppViewModel(
+                    get(androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY)!!,
+                    createSavedStateHandle(),
+                )
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            DshTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = DshTheme.colors.bgBase) {
+                    val paired by vm.paired.collectAsStateWithLifecycle()
+                    val screen by vm.screen.collectAsStateWithLifecycle()
+                    val booting by vm.booting.collectAsStateWithLifecycle()
+                    val sessionsError by vm.sessionsError.collectAsStateWithLifecycle()
+
+                    when {
+                        !paired -> PairScreen(vm)
+                        screen is Screen.Subagent -> {
+                            // C1/C2 子智能体只读视图（fix-session 装配）；返回父会话不丢状态
+                            BackHandler { vm.closeSubagentView() }
+                            val view by vm.subagentView.collectAsStateWithLifecycle()
+                            val items by vm.subagentViewItems.collectAsStateWithLifecycle()
+                            SubagentReadOnlyScreen(
+                                titleLineage = view.title ?: "子智能体",
+                                items = items,
+                                loading = view.loading,
+                                error = view.error,
+                                onClose = { vm.closeSubagentView() },
+                            )
+                        }
+                        screen is Screen.Chat -> ChatScreen(vm)
+                        booting -> BootSplash()
+                        else -> BootFailed(
+                            error = sessionsError ?: "暂时无法打开会话",
+                            onRetry = { vm.retryBoot() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 冷启动极简 loading（主页=最近会话）：自动打开落地前的一帧品牌转圈，避免白屏闪烁。 */
+@Composable
+private fun BootSplash() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(28.dp),
+            strokeWidth = 2.5.dp,
+            color = DshTheme.colors.brand,
+        )
+    }
+}
+
+/** 冷启动失败兜底（网关不可达且无本地可开会话）：极简错误 + 重试，重试后重新走自动打开。 */
+@Composable
+private fun BootFailed(error: String, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = error,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = DshTheme.colors.labelSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onRetry) {
+                Text("重试", color = DshTheme.colors.brandPrimary)
+            }
+        }
+    }
+}

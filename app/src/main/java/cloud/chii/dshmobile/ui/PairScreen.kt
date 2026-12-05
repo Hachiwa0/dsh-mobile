@@ -1,0 +1,113 @@
+package cloud.chii.dshmobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.AppViewModel
+import cloud.chii.dshmobile.data.PairResult
+import cloud.chii.dshmobile.design.DshRadius
+import cloud.chii.dshmobile.design.DshTheme
+
+/** 配对页：网关地址 + 令牌 → GET /?t= 换 dg_token 并验证。 */
+@Composable
+fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
+    val c = DshTheme.colors
+    var url by remember { mutableStateOf(vm.gateway?.baseUrl ?: AppViewModel.DEFAULT_BASE) }
+    var token by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<PairResult?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "连接 DSH",
+            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            color = c.labelPrimary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "粘贴面板「配对」里的一次性令牌；经网关换 dg_token，本机持久保存。",
+            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            color = c.labelSecondary,
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = { Text("网关地址") },
+            singleLine = true,
+            shape = RoundedCornerShape(DshRadius.sm),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = c.accent,
+                unfocusedBorderColor = c.borderStrong,
+                focusedTextColor = c.labelPrimary,
+                unfocusedTextColor = c.labelPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text("配对令牌") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(DshRadius.sm),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = c.accent,
+                unfocusedBorderColor = c.borderStrong,
+                focusedTextColor = c.labelPrimary,
+                unfocusedTextColor = c.labelPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                busy = true
+                result = null
+                vm.pair(url, token) { r ->
+                    result = r
+                    busy = false
+                }
+            },
+            enabled = !busy && token.isNotBlank(),
+            shape = RoundedCornerShape(DshRadius.sm),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.brandPrimary,
+                contentColor = c.onBrandPrimary,
+            ),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+        ) {
+            Text(if (busy) "配对中…" else "配对并进入")
+        }
+        result?.let {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                it.message,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = if (it.ok) c.success else c.error,
+            )
+        }
+    }
+}

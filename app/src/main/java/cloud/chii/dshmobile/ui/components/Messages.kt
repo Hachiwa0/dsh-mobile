@@ -1,0 +1,396 @@
+package cloud.chii.dshmobile.ui.components
+
+import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.design.DshRadius
+import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.ContentBlock
+import cloud.chii.dshmobile.model.ToolStatus
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+/**
+ * 用户消息：右对齐气泡，宽 ≤ 82%（DSH MessageItem.module.css:3-21：userRow align-end，气泡 min(70.2%, 82%)）。
+ * S3 保持形态与签名不动。
+ */
+@Composable
+fun UserBubble(text: String, modifier: Modifier = Modifier) {
+    val c = DshTheme.colors
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+        Surface(
+            modifier = Modifier.widthIn(max = maxWidth * 0.82f),
+            color = c.userBubble,
+            shape = RoundedCornerShape(DshRadius.bubble), // 审查条目14：气泡圆角统一走 DshRadius.bubble（18dp）
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = c.labelPrimary,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 助手消息：平铺无气泡；reasoning 折叠为 24dp 单行（ReasoningRow.module.css），正文缩进 22dp。
+ * S3 新增：整块长按弹上下文菜单（复制全文=纯文本拼接 blocks）。
+ * 审查条目6：长按改为 pointerInput 自实现检测——旧 combinedClickable 会消费 up/事件，
+ * 子级（行内链接、工具行等 clickable）点按被拦截；现在 awaitFirstDown(requireUnconsumed=false)
+ * 全程不消费事件：子级可正常点击，父级在 longPressTimeoutMillis 内未抬起且未滚动才弹菜单。
+ */
+@Composable
+fun AssistantBlock(blocks: List<ContentBlock>, streaming: Boolean, modifier: Modifier = Modifier) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        // 审查条目6：requireUnconsumed=false 且不消费 down——子级点按不受影响
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var movedDistance = 0f
+                        // 超时返回 null → 触发长按；提前返回（抬起/滚动/子级消费）→ 不弹菜单
+                        val gestureEnded = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var ended = false
+                            while (!ended) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                ended = when {
+                                    change == null -> false
+                                    !change.pressed -> true // 抬起：普通点击（即使 up 已被子级消费）
+                                    change.isConsumed -> true // 已被子级消费：滚动/拖动 → 取消长按
+                                    else -> {
+                                        // 预判滚动：累计位移超过 touch slop 即判定滚动，取消长按
+                                        movedDistance += change.positionChange().getDistance()
+                                        movedDistance > touchSlop
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        if (gestureEnded == null) {
+                            menuOpen = true // 长按：弹菜单（不消费事件，子级行为不变）
+                            waitForUpOrCancellation() // 等抬起/取消结束本手势，防止立即重复触发
+                        }
+                    }
+                },
+        ) {
+            blocks.forEachIndexed { i, block ->
+                when (block) {
+                    is ContentBlock.Reasoning -> ReasoningDisclosure(
+                        text = block.text,
+                        streaming = streaming && i == blocks.lastIndex,
+                    )
+                    is ContentBlock.Text -> MarkdownText(
+                        text = block.text,
+                        modifier = Modifier.padding(top = if (i == 0) 0.dp else 6.dp),
+                    )
+                    is ContentBlock.ToolCall -> ToolRow(
+                        name = block.name,
+                        summary = block.arguments,
+                        status = if (streaming && i == blocks.lastIndex) ToolStatus.Running else ToolStatus.Done,
+                        modifier = Modifier.padding(top = if (i == 0) 0.dp else 6.dp),
+                    )
+                }
+            }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("复制全文") },
+                onClick = {
+                    clipboard.setText(AnnotatedString(blocksPlainText(blocks)))
+                    menuOpen = false
+                    Toast.makeText(context, "已复制全文", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+}
+
+/** 「复制全文」纯文本拼接（S3）：只取 prose 块（Text/Reasoning），工具行是 UI 装饰不进剪贴板。 */
+private fun blocksPlainText(blocks: List<ContentBlock>): String =
+    blocks.mapNotNull { b ->
+        when (b) {
+            is ContentBlock.Text -> b.text
+            is ContentBlock.Reasoning -> b.text
+            is ContentBlock.ToolCall -> null
+        }
+    }.joinToString("\n\n")
+
+@Composable
+fun ReasoningDisclosure(text: String, streaming: Boolean, modifier: Modifier = Modifier) {
+    // 审查条目4：expanded 不以 text 为 key——流式中 reasoning 文本逐帧增长会重置用户展开态
+    var expanded by remember { mutableStateOf(false) }
+    val c = DshTheme.colors
+    Row(
+        modifier = modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(DshRadiusSm))
+            .clickable { expanded = !expanded }
+            .semantics { role = Role.Button },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = c.labelSecondary,
+            modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (streaming) "思考中…" else "已深度思考",
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.labelSecondary,
+        )
+    }
+    if (expanded || streaming) {
+        // 流式时右侧 48dp 渐隐（ReasoningRow.module.css:59-61）
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.labelSecondary,
+            maxLines = if (expanded) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(start = 22.dp, top = 2.dp)
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    if (streaming && !expanded) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, c.bgBase),
+                                startX = size.width - 48.dp.toPx(),
+                                endX = size.width,
+                            ),
+                        )
+                    }
+                },
+        )
+    }
+}
+
+private val DshRadiusSm = 4.dp
+
+/**
+ * 工具调用行：24dp 单行 [16 leading] title 13/24 w500 · 2×2 圆点 · 摘要截断（ToolRow.module.css:1-7 注释）。
+ * S3 新增：点按展开完整 arguments（JSON 美化：try 缩进 2 空格），展开区可复制。
+ */
+@Composable
+fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifier = Modifier) {
+    ExpandableToolRow(
+        name = name,
+        summary = summary,
+        status = status,
+        detailLabel = "arguments",
+        detailText = remember(summary) { prettyJsonArguments(summary) },
+        modifier = modifier,
+    )
+}
+
+/** 工具结果行：同形态，带 4px 圆点状态徽标（ExitCodeBadge.module.css:10-13）。 */
+@Composable
+fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
+    // S3：ToolResult 无独立 arguments，展开=完整 summary（输出文本，非 JSON 原样保留）
+    ExpandableToolRow(
+        name = item.name,
+        summary = item.summary,
+        status = item.status,
+        detailLabel = "output",
+        detailText = remember(item.summary) { prettyJsonArguments(item.summary) },
+        modifier = modifier,
+    )
+}
+
+/**
+ * 工具行公共实现：单行 + 可展开详情面板（代码底、标题栏带「复制」）。
+ * [detailText] 为展开区文本（调用方已做好 JSON 美化）。
+ */
+@Composable
+private fun ExpandableToolRow(
+    name: String,
+    summary: String,
+    status: ToolStatus,
+    detailLabel: String,
+    detailText: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = DshTheme.colors
+    val clipboard = LocalClipboardManager.current
+    // 审查条目4：expanded 不以 name/summary 为 key——流式期间 arguments 增长会重置用户展开态；
+    // 无 key remember（位置记忆），detailText 仍按 summary 缓存刷新
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .clip(RoundedCornerShape(DshRadiusSm))
+                .clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                StatusDot(status, size = if (status == ToolStatus.Running) 8.dp else 6.dp)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = c.labelPrimary,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(8.dp))
+            Dot(2.dp, c.labelTertiary)
+            Spacer(Modifier.width(2.dp))
+            Dot(2.dp, c.labelTertiary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.labelTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (expanded) {
+            // S3：展开区可复制
+            Surface(
+                color = c.codeBlockBg,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .fillMaxWidth(),
+            ) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = detailLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.labelTertiary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "复制",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.accent,
+                            modifier = Modifier.clickable {
+                                clipboard.setText(AnnotatedString(detailText))
+                            },
+                        )
+                    }
+                    Text(
+                        text = detailText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = c.labelPrimary,
+                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp).fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** JSON 美化（修改计划-v2 S3）：try 解析为 JsonElement 后按 2 空格缩进输出；失败原样返回。 */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+private val prettyJsonFormat = Json { prettyPrint = true; prettyPrintIndent = "  " }
+
+internal fun prettyJsonArguments(raw: String): String =
+    runCatching {
+        val element: JsonElement = prettyJsonFormat.parseToJsonElement(raw)
+        prettyJsonFormat.encodeToString(JsonElement.serializer(), element)
+    }.getOrDefault(raw)
+
+/**
+ * 状态点（S3）：Running 时 8dp 点 alpha 脉冲——LaunchedEffect while 循环驱动
+ * Animatable（按任务要求不使用 infiniteTransition）；非 Running 恒定不透明。
+ */
+@Composable
+private fun StatusDot(status: ToolStatus, size: Dp) {
+    val c = DshTheme.colors
+    val color = when (status) {
+        ToolStatus.Running -> c.done
+        ToolStatus.Done -> c.success
+        ToolStatus.Error -> c.error
+    }
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(status) {
+        if (status == ToolStatus.Running) {
+            while (true) {
+                alpha.animateTo(0.35f, tween(durationMillis = 650, easing = LinearEasing))
+                alpha.animateTo(1f, tween(durationMillis = 650, easing = LinearEasing))
+            }
+        } else {
+            alpha.snapTo(1f)
+        }
+    }
+    Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = alpha.value)))
+}
+
+@Composable
+private fun Dot(size: Dp, color: Color) {
+    Box(Modifier.size(size).clip(CircleShape).background(color))
+}

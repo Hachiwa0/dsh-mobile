@@ -1,0 +1,114 @@
+package cloud.chii.dshmobile.data
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * `$events` 第二条 mux 流客户端（S3.5；PLAN-05 + 修改计划-v2 §14.1/§14.7）。
+ * 线格式（DSH dsh-api-gateway/src/stream-protocol.ts 实证）：
+ *  - open: {endpoint:"$events", payload:{args:{}}}；
+ *  - item: {type:"ready",clientId,host} | {type:"emit",event,args}
+ *          | {type:"waterfall",event,eventId,agentId,request} | {type:"cancel",eventId}；
+ *  - 应答：unary `$events/result`，args 按名直传 {clientId,eventId,outcome}
+ *          （exactKeys 校验，禁止多带字段）；outcome = {kind:"result", value:…}。
+ *  - 断线重开由调用方负责（AppViewModel.startInteractions 的退避重连）。
+ */
+class InteractionsClient(private val gateway: DshGateway) {
+
+    private var stream: MuxStream? = null
+
+    /** 本次连接代际的身份（ready 帧下发）；result RPC 必须携带以关联到本条流。 */
+    @Volatile
+    var clientId: String? = null
+        private set
+
+    /**
+     * 打开（或重开）事件流。回调可能在 OkHttp 线程触发，调用方自行收敛线程。
+     * @return 流句柄（调用方可 cancel）。
+     */
+    fun open(
+        onWaterfall: (event: String, eventId: String, agentId: String?, request: JsonObject?) -> Unit,
+        onCancel: (eventId: String) -> Unit,
+        onEnd: (error: String?) -> Unit,
+    ): MuxStream {
+        close()
+        clientId = null // 新代际必须等新的 ready 帧
+        return gateway.openStream(
+            endpoint = "\$events",
+            args = buildJsonObject { }, // REMOTE_EVENT_STREAM_PAYLOAD = {args:{}}
+            onFrame = { el ->
+                val m = el as? JsonObject ?: return@openStream
+                when (m.str("type")) {
+                    "ready" -> clientId = m.str("clientId")
+                    "waterfall" -> {
+                        val eventId = m.str("eventId") ?: return@openStream
+                        val event = m.str("event") ?: return@openStream
+                        onWaterfall(event, eventId, m.str("agentId"), m["request"].obj())
+                    }
+                    "cancel" -> m.str("eventId")?.let(onCancel)
+                    // emit 等其余帧不进待交互层（§14.7：不折叠进消息流）
+                }
+            },
+            onEnd = onEnd,
+        ).also { stream = it }
+    }
+
+    /** 主动关闭（重新配对/退出时）：发 cancel（带 streamId）后关 WS。 */
+    fun close() {
+        gateway.closeStream(stream)
+        stream = null
+    }
+
+    /**
+     * 应答一次 waterfall：outcome = {kind:"result", value:…}。
+     * - 审批 value："allowed-once" | "rejected"（§14.1）；
+     * - 追问 value：{"answers":[…]}（§14.2，与 Web dsh-client-ui-user-questions 同构）。
+     * @return false = 无 clientId（尚未 ready）或 rpc 失败；调用方保留卡片可重试，不 settle。
+     */
+    fun result(eventId: String, value: JsonElement): Boolean {
+        val cid = clientId ?: return false
+        return try {
+            gateway.rpc(
+                "\$events/result",
+                buildJsonObject {
+                    put("clientId", cid)
+                    put("eventId", eventId)
+                    putJsonObject("outcome") {
+                        put("kind", "result")
+                        put("value", value)
+                    }
+                },
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 拒绝式应答（追问卡的「取消」）：outcome = {kind:"rejected", error:{name,message}}，释放 Host 端 waterfall。 */
+    fun reject(eventId: String, message: String): Boolean {
+        val cid = clientId ?: return false
+        return try {
+            gateway.rpc(
+                "\$events/result",
+                buildJsonObject {
+                    put("clientId", cid)
+                    put("eventId", eventId)
+                    putJsonObject("outcome") {
+                        put("kind", "rejected")
+                        putJsonObject("error") {
+                            put("name", "client-cancelled")
+                            put("message", message)
+                        }
+                    }
+                },
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DSH</string>
+    <!-- DSH 设计 token（light）；dark 见 values-night -->
+    <color name="dsh_bg_base">#FFFFFF</color>
+    <color name="dsh_label_primary">#0F1115</color>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 继承 DSH Web 的 base.css：系统正文栈，不由平台加粗 -->
+    <style name="Theme.DSH" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dsh_bg_base</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowAnimationStyle">@style/Animation.DSH</item>
+    </style>
+    <style name="Animation.DSH" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/dsh_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/dsh_fade_out</item>
+    </style>
+</resources>

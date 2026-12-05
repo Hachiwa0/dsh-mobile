@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+spike-ws/
+keystore.properties
+*.keystore
+*.jks
+ref/
+.DS_Store
+*.apk
+*.aab
+crash/

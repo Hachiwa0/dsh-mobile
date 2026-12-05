@@ -20,3 +20,5 @@
 2026-12-05 | T3.4 | 背压：delta 有界 256 DROP_OLDEST，结构帧不丢；新增 DeltaBackpressureTest | f9b5bba
 2026-12-05 | T4.1/T4.2 | 直连 CookieJar + 双模式配对 + 错误分型；PairingLogicTest 18 例；网关兼容保留 | 191a888
 2026-12-05 | T5.1 | GLM 移出主界面：实验开关默认关，入口在抽屉；A12 达标 | 5a5c60d
+2026-12-05 | T5.2 | 0.7.0 不做清单写入 README Roadmap | 8d58d20
+2026-12-05 | T5.3 | v0.7.0 发布：signed release SHA256=caf93de7e7b5bbd1a7072f06b7af6558d222b34ce5b1d3023ac292eaa0c68cb1（真机完整会话待验） | TAG

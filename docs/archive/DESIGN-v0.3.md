@@ -1,3 +1,7 @@
+> 已被 docs/DESIGN.md 取代（2026-12-05）。本文件仅存档，不再更新。
+
+> 已被 docs/DESIGN.md 取代（2026-12-05）。本文件仅存档，不再更新。
+
 # DSH Mobile — 安卓客户端技术设计 v0.3
 
 > **已过时（superseded）**：用户澄清要的是**原生界面继承 DSH 设计语言**，而非 WebView 壳；现行设计见 [DESIGN-v0.4.md](DESIGN-v0.4.md)。本文 §1（网关链路、前端现状、WebView 边界）仍有效，WebView 配置清单在 v0.4 中仅用于插件面板。

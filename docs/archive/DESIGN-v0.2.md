@@ -1,3 +1,7 @@
+> 已被 docs/DESIGN.md 取代（2026-12-05）。本文件仅存档，不再更新。
+
+> 已被 docs/DESIGN.md 取代（2026-12-05）。本文件仅存档，不再更新。
+
 # DSH Mobile — 安卓客户端技术设计 v0.2
 
 > **已过时（superseded）**：用户已拍板"继承 DSH Web UI、基于 `dsh.chii.cloud`/`dsh-remote-gate` 的 Web 壳"路线，本文的伴随插件 `mobile/*` 与 Compose 聊天核心不再采用；现行设计见 [DESIGN-v0.3.md](DESIGN-v0.3.md)。§3 协议事实、§6 安全、§10 构建环境仍有效。

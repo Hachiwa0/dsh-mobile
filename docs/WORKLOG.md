@@ -23,3 +23,4 @@
 2026-12-05 | T5.2 | 0.7.0 不做清单写入 README Roadmap | 8d58d20
 2026-12-05 | T5.3 | v0.7.0 发布：signed release SHA256=caf93de7e7b5bbd1a7072f06b7af6558d222b34ce5b1d3023ac292eaa0c68cb1（真机完整会话待验） | TAG
 2026-12-06 | align-polish | C2 图片加载/B4 核验/A7 优先级修正/回放回归；79 测试全绿 | 171f914
+2026-12-06 | robustness | 分页 checkpoint marker/summary 回填/search 守卫/死代码；新增 3 回归用例 | 8529d6f

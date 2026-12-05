@@ -94,11 +94,14 @@ internal class ChatStore(private val ctx: StoreContext) {
     /** 重连上限（fix：mux error 无限重连死循环）：达到后置 Offline 停止自动重连。 */
     private val maxReconnectAttempts = 6
 
-    /** WS 帧通道（fix：改 UNLIMITED，DROP_OLDEST 会丢 snapshot/提交帧；串扰由代际守卫兜底）。 */
-    private val frames = Channel<StreamFrame>(capacity = Channel.UNLIMITED)
+    // ---- T3.4 背压：帧分两路（结构帧不丢弃；delta 帧有界 256 + DROP_OLDEST）----
+    private val structuralFrames = StructuralBuffer<StreamFrame>()
+    private val deltaFrames = DropOldestBuffer<StreamFrame>(DELTA_BUFFER_CAPACITY)
 
-    /** 带代际的 WS 帧：collect 侧校验 gen 后才折叠，旧流迟到帧直接丢弃。 */
-    private class StreamFrame(val gen: Long, val json: JsonObject)
+    companion object {
+        /** delta 缓冲容量（T3.4）：满时丢最旧；提交帧以最终文本覆盖草稿兜底收敛。 */
+        private const val DELTA_BUFFER_CAPACITY = 256
+    }
 
     // ---- 帧闸门（§5.1 发布分级）----
     private var frameFlushScheduled = false
@@ -201,7 +204,12 @@ internal class ChatStore(private val ctx: StoreContext) {
                     }
                 },
                 onFrame = { el ->
-                    (el as? JsonObject)?.let { frames.trySend(StreamFrame(gen, it)) }
+                    (el as? JsonObject)?.let {
+                        val f = StreamFrame(gen, it)
+                        // T3.4 分流：assistant-stream（文本增量）走有界丢最旧；其余结构帧不丢弃
+                        if (it.str("type") == "assistant-stream") deltaFrames.send(f)
+                        else structuralFrames.send(f)
+                    }
                 },
                 onEnd = { err ->
                     ctx.scope.launch(Dispatchers.Main) { handleStreamEnd(gen, err, sessionId) }
@@ -214,10 +222,18 @@ internal class ChatStore(private val ctx: StoreContext) {
             ws = stream
             // 收敛到主线程处理，保证 reducer 单线程；帧带代际，旧流迟到帧丢弃
             collectJob = ctx.scope.launch(Dispatchers.Main) {
-                for (f in frames) {
+                while (true) {
+                    // T3.4：两路公平收取（select 无偏选择），单消费者保证 reducer 单线程
+                    val f = kotlinx.coroutines.selects.select<StreamFrame> {
+                        structuralFrames.onReceive { it }
+                        deltaFrames.onReceive { it }
+                    }
                     if (f.gen != streamGen) continue
                     val cur = reducer ?: continue
                     if (cur.sessionId != sessionId) continue
+                    // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
+                    // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
+                    if (frameClearsDraft(f.json)) drainDeltas()
                     publish(runCatching { cur.applyFrame(f.json) }
                         .onFailure { e -> chatError.value = AppError(ErrKind.Protocol, "帧解析失败：${e.message}") }
                         .getOrDefault(ApplyResult.NONE))
@@ -282,6 +298,20 @@ internal class ChatStore(private val ctx: StoreContext) {
         }
     }
 
+    /** T3.4：该结构帧是否会清空流式草稿（true → 应用前排干残留 delta）。 */
+    private fun frameClearsDraft(json: JsonObject): Boolean {
+        if (json.str("type") == "snapshot") return true
+        if (json.str("type") != "event") return false
+        val evType = (json["event"] as? JsonObject)?.str("type")
+        // assistant/message = 提交（最终文本覆盖草稿）；turn/end = 回合收束（清草稿）
+        return evType == "assistant/message" || evType == "turn/end"
+    }
+
+    /** T3.4：排干 delta 缓冲（丢弃残留增量）。 */
+    private fun drainDeltas() {
+        while (deltaFrames.tryReceive() != null) { /* 丢弃 */ }
+    }
+
     /** 关闭当前流（不发 end 处理）：取消装配协程、关 ws（发 cancel）、停 collect、排干帧通道。 */
     private fun closeChatInternal() {
         setupJob?.cancel()
@@ -290,7 +320,8 @@ internal class ChatStore(private val ctx: StoreContext) {
         ws = null
         collectJob?.cancel()
         collectJob = null
-        while (frames.tryReceive().isSuccess) { /* 排干积压 */ }
+        while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }
+        drainDeltas()
     }
 
     internal fun closeChat() {
@@ -515,7 +546,7 @@ internal class ChatStore(private val ctx: StoreContext) {
 
     /**
      * 读回一张图片（rpc "session/attachment"，PLAN-05）：value = {attachment:{…}, data:"<base64>"}；
-     * 解码后的 Bitmap 交给 UI 层的 LruImages 缓存。@return null = 加载失败（UI 显示失败态）。
+     * 解码后的 Bitmap 交给 UI 层的 ImageCache（vm.imageCache）缓存。@return null = 加载失败（UI 显示失败态）。
      */
     suspend fun readAttachmentBitmap(att: ChatItem.AttachmentImage): Bitmap? = withContext(Dispatchers.IO) {
         val g = ctx.holder.gateway ?: return@withContext null

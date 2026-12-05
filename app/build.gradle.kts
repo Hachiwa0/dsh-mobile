@@ -25,13 +25,21 @@ android {
         create("release") {
             // 签名配置只来自仓库外的 keystore.properties（已被 .gitignore）；
             // 缺失时 release 构建直接失败，不回退 debug 签名。
-            val ksProps = Properties()
+            // 唯一例外：CI 用 -PallowUnsignedRelease=true 产未签名包（不签名、不兜底）。
+            val allowUnsigned = providers.gradleProperty("allowUnsignedRelease").isPresent
             val propsFile = rootProject.file("keystore.properties")
-            require(propsFile.exists()) {
-                "keystore.properties 不存在：release 构建需要仓库外的签名配置。" +
-                    "请在本仓库根目录创建 keystore.properties（storeFile/storePassword/keyAlias/keyPassword），" +
-                    "keystore 文件本身必须放在仓库外（如 ~/.android-keys/）。"
+            if (!propsFile.exists()) {
+                if (!allowUnsigned) {
+                    throw GradleException(
+                        "keystore.properties 不存在：release 构建需要仓库外的签名配置。" +
+                            "请在本仓库根目录创建 keystore.properties（storeFile/storePassword/keyAlias/keyPassword），" +
+                            "keystore 文件本身必须放在仓库外（如 ~/.android-keys/）。" +
+                            "CI 产未签名包可用 -PallowUnsignedRelease=true。"
+                    )
+                }
+                return@create
             }
+            val ksProps = Properties()
             propsFile.inputStream().use { ksProps.load(it) }
             val ksPath = ksProps.getProperty("storeFile")
                 ?: throw GradleException("keystore.properties 缺少 storeFile")
@@ -49,7 +57,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            if (signingConfigs.getByName("release").storeFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            } // 否则保持未签名（CI -PallowUnsignedRelease=true 专用）
         }
     }
     compileOptions {

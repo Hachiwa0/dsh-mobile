@@ -398,6 +398,7 @@ private fun ComposerZone(
     val stats by vm.chatStats.collectAsStateWithLifecycle()
     val glm by vm.glmQuota.collectAsStateWithLifecycle()
     val glmLoading by vm.glmLoading.collectAsStateWithLifecycle()
+    val glmEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxWidth()) {
         // §8.2 排队条：rpc 已确认但 follow 未确认的细条提示（不用 dock 卡片）
@@ -470,6 +471,7 @@ private fun ComposerZone(
             glm = glm,
             glmLoading = glmLoading,
             onRefreshGlm = { vm.refreshGlm() },
+            glmEnabled = glmEnabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClickLabel = "用量明细") { onUsageDetails() },

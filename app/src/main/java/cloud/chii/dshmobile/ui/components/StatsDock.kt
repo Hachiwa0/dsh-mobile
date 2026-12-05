@@ -48,8 +48,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import cloud.chii.dshmobile.data.GlmQuotaView
-import cloud.chii.dshmobile.data.fmtPct
+import cloud.chii.dshmobile.feature.glm.GlmQuotaView
+import cloud.chii.dshmobile.feature.glm.fmtPct
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.design.Motion
@@ -91,6 +91,8 @@ fun StatsDock(
     glm: GlmQuotaView?,            // null 隐藏 GLM 胶囊
     glmLoading: Boolean,
     onRefreshGlm: () -> Unit,
+    // T5.1（D-GLM）：GLM 额度为实验功能，默认关闭 → 主界面不出现 GLM 入口
+    glmEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -100,7 +102,7 @@ fun StatsDock(
     ) {
         ActivityPill(stats)
         UsagePillView(usage)
-        GlmPillView(glm, glmLoading, onRefreshGlm)
+        if (glmEnabled) GlmPillView(glm, glmLoading, onRefreshGlm)
     }
 }
 

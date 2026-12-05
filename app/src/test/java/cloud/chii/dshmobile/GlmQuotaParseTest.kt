@@ -1,6 +1,6 @@
 package cloud.chii.dshmobile
 
-import cloud.chii.dshmobile.data.parseGlmQuota
+import cloud.chii.dshmobile.feature.glm.parseGlmQuota
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals

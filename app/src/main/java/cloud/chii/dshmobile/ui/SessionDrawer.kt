@@ -29,9 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -67,8 +65,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,6 +74,7 @@ import cloud.chii.dshmobile.SearchView
 import cloud.chii.dshmobile.data.SessionSummary
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.design.pressScale
+import cloud.chii.dshmobile.feature.glm.GlmExperimentDialog
 import cloud.chii.dshmobile.domain.DirectoryView
 import cloud.chii.dshmobile.domain.SessionGroup
 import cloud.chii.dshmobile.domain.displayTitle
@@ -116,12 +113,12 @@ fun SessionDrawer(
     val permissionCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
     val permissionLoading by vm.permissionLoading.collectAsStateWithLifecycle()
     val permissionError by vm.permissionError.collectAsStateWithLifecycle()
-    val glmKey by vm.glmKey.collectAsStateWithLifecycle()
+    val glmExperimentEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showPermissionSheet by remember { mutableStateOf(false) }
-    var showGlmDialog by remember { mutableStateOf(false) }
+    var showExperimentDialog by remember { mutableStateOf(false) }
 
     // 打开抽屉（组合建立）即加载权限目录一次（VM 幂等；失败静默）
     LaunchedEffect(Unit) { vm.loadPermissions() }
@@ -211,10 +208,10 @@ fun SessionDrawer(
             },
         )
         DrawerActionRow(
-            icon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
-            label = "GLM Key",
-            value = if (glmKey.isBlank()) "未设置" else "已设置",
-            onClick = { showGlmDialog = true },
+            icon = { Icon(Icons.Outlined.Science, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
+            label = "实验功能",
+            value = if (glmExperimentEnabled) "GLM 额度 开" else "—",
+            onClick = { showExperimentDialog = true },
         )
         Spacer(Modifier.height(4.dp))
     }
@@ -246,14 +243,11 @@ fun SessionDrawer(
         )
     }
 
-    if (showGlmDialog) {
-        GlmKeyDialog(
-            initial = glmKey,
-            onDismiss = { showGlmDialog = false },
-            onSave = { key ->
-                vm.setGlmKey(key)
-                showGlmDialog = false
-            },
+    // T5.1（D-GLM）：GLM Key 对话框移入实验功能对话框（feature/glm），默认关闭不出现
+    if (showExperimentDialog) {
+        GlmExperimentDialog(
+            vm = vm,
+            onDismiss = { showExperimentDialog = false },
         )
     }
 }
@@ -798,59 +792,7 @@ private fun DrawerRenameDialog(initial: String, onDismiss: () -> Unit, onConfirm
     )
 }
 
-/** GLM Key 输入对话框：保存走 vm.setGlmKey（持久化 + 后台刷新额度）。 */
-@Composable
-private fun GlmKeyDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    val c = DshTheme.colors
-    var text by remember { mutableStateOf(initial) }
-    // 审查修复 Minor11：key 明文可被旁人窥屏——默认遮蔽 + 可见性切换
-    var showKey by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("GLM API Key", color = c.labelPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showKey = !showKey }) {
-                            Icon(
-                                imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (showKey) "隐藏" else "显示",
-                                tint = c.labelSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    },
-                    placeholder = { Text("粘贴 GLM API Key", style = MaterialTheme.typography.bodyMedium, color = c.labelTertiary) },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.labelPrimary),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        cursorColor = c.brandPrimary,
-                        focusedBorderColor = c.brandPrimary,
-                        unfocusedBorderColor = c.border,
-                    ),
-                )
-                Text(
-                    text = "仅保存在本机（filesDir/glm-key.json），用于在 composer 停靠区展示 GLM 额度。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.labelTertiary,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(text.trim()) }) { Text("保存", color = c.brandPrimary) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = c.labelSecondary) }
-        },
-        containerColor = c.bgLayer,
-    )
-}
+/** GLM Key 输入对话框已移至 feature/glm/GlmExperimentDialog.kt（T5.1，决策 D-GLM）。 */
 
 // ---- 置顶图钉（core 图标集无 PushPin，Canvas 画 12dp 小钉）----
 

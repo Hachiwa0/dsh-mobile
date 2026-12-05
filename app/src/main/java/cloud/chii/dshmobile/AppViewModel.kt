@@ -109,6 +109,7 @@ class AppViewModel(
     val selectingModel get() = catalogStore.selectingModel
     val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading
     val glmKey get() = settingsStore.glmKey
+    val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
     val permissionOptions get() = settingsStore.permissionOptions
     val permissionCurrent get() = settingsStore.permissionCurrent
     val permissionLoading get() = settingsStore.permissionLoading
@@ -136,8 +137,9 @@ class AppViewModel(
     fun cancelQuestions(eventId: String) = interactionStore.cancelQuestions(eventId)
     fun loadCatalog(force: Boolean = false) = catalogStore.loadCatalog(force)
     fun selectModel(sel: cloud.chii.dshmobile.domain.ModelSel, onDone: (Boolean) -> Unit) = catalogStore.selectModel(sel, onDone)
-    fun setGlmKey(key: String) = settingsStore.setGlmKey(key)
-    fun refreshGlm(force: Boolean = false) = settingsStore.refreshGlm(force)
+    fun setGlmKey(key: String) = settingsStore.glm.setGlmKey(key)
+    fun refreshGlm(force: Boolean = false) = settingsStore.glm.refreshGlm(force)
+    fun setGlmExperimentEnabled(on: Boolean) = settingsStore.glm.setExperimentEnabled(on)
     fun loadPermissions(force: Boolean = false) = settingsStore.loadPermissions(force)
     fun selectPermission(value: String) = settingsStore.selectPermission(value)
     init {
@@ -150,7 +152,8 @@ class AppViewModel(
         }
         // 冷启动先渲染本地缓存（§5.7），网络对账随后覆盖
         sessionStore.loadLocalCache()
-        settingsStore.loadGlmKey()
+        // T5.1（D-GLM）：启动不再自动读取 glm-key.json；仅实验开关（持久化）已开时回读
+        settingsStore.glm.init()
         val savedBase = prefs.getString(K_BASE, null)
         // 恢复：网关模式凭 dg_token，直连模式凭持久化 Cookie（T4.1）
         if (!savedBase.isNullOrBlank() && (!token.isNullOrBlank() || cookieJar.hasCookies(savedBase))) {
@@ -258,7 +261,7 @@ class AppViewModel(
         sessionStore.completedUnread.value = sessionStore.completedUnread.value - sessionId // A10：打开即清"已完成"绿点
         sessionStore.subagent.updateChip() // C1：chip 统计切换会话即刷新
         chatStore.connect(sessionId)
-        if (settingsStore.glmKey.value.isNotBlank()) refreshGlm() // 有 key → 换会话后台刷新 GLM 额度（dock 展示）
+        if (settingsStore.glmExperimentEnabled.value) refreshGlm() // 实验开关开 → 换会话后台刷新 GLM 额度（dock 展示）
         if (!fromRestore) refreshSessions()
     }
 

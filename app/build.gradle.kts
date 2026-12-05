@@ -1,0 +1,88 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+android {
+    namespace = "cloud.chii.dshmobile"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "cloud.chii.dshmobile"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 7
+        versionName = "0.6.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            // 签名配置只来自仓库外的 keystore.properties（已被 .gitignore）；
+            // 缺失时 release 构建直接失败，不回退 debug 签名。
+            val ksProps = Properties()
+            val propsFile = rootProject.file("keystore.properties")
+            require(propsFile.exists()) {
+                "keystore.properties 不存在：release 构建需要仓库外的签名配置。" +
+                    "请在本仓库根目录创建 keystore.properties（storeFile/storePassword/keyAlias/keyPassword），" +
+                    "keystore 文件本身必须放在仓库外（如 ~/.android-keys/）。"
+            }
+            propsFile.inputStream().use { ksProps.load(it) }
+            val ksPath = ksProps.getProperty("storeFile")
+                ?: throw GradleException("keystore.properties 缺少 storeFile")
+            val ksFile = file(ksPath)
+            require(ksFile.exists()) { "keystore 文件不存在：$ksPath" }
+            storeFile = ksFile
+            storePassword = ksProps.getProperty("storePassword")
+            keyAlias = ksProps.getProperty("keyAlias")
+            keyPassword = ksProps.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended") // 原生图标对齐（IconGauge/IconDatabase/IconCompress…）
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.3.7")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}

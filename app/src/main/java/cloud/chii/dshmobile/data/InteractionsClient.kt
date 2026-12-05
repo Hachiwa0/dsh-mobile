@@ -66,10 +66,12 @@ class InteractionsClient(private val gateway: DshGateway) {
      * 应答一次 waterfall：outcome = {kind:"result", value:…}。
      * - 审批 value："allowed-once" | "rejected"（§14.1）；
      * - 追问 value：{"answers":[…]}（§14.2，与 Web dsh-client-ui-user-questions 同构）。
-     * @return false = 无 clientId（尚未 ready）或 rpc 失败；调用方保留卡片可重试，不 settle。
+     * @return Result：failure = 无 clientId（尚未 ready）或 rpc 失败；调用方保留卡片可重试，
+     *         不 settle（T3.3：错误不再吞掉，类型化透传给 InteractionStore → UI）。
      */
-    fun result(eventId: String, value: JsonElement): Boolean {
-        val cid = clientId ?: return false
+    fun result(eventId: String, value: JsonElement): Result<Unit> {
+        val cid = clientId
+            ?: return Result.failure(IllegalStateException("事件流尚未就绪（无 clientId）"))
         return try {
             gateway.rpc(
                 "\$events/result",
@@ -82,15 +84,16 @@ class InteractionsClient(private val gateway: DshGateway) {
                     }
                 },
             )
-            true
-        } catch (_: Exception) {
-            false
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e) // T3.3：不吞错——透传给调用方
         }
     }
 
     /** 拒绝式应答（追问卡的「取消」）：outcome = {kind:"rejected", error:{name,message}}，释放 Host 端 waterfall。 */
-    fun reject(eventId: String, message: String): Boolean {
-        val cid = clientId ?: return false
+    fun reject(eventId: String, message: String): Result<Unit> {
+        val cid = clientId
+            ?: return Result.failure(IllegalStateException("事件流尚未就绪（无 clientId）"))
         return try {
             gateway.rpc(
                 "\$events/result",
@@ -106,9 +109,9 @@ class InteractionsClient(private val gateway: DshGateway) {
                     }
                 },
             )
-            true
-        } catch (_: Exception) {
-            false
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e) // T3.3：不吞错——透传给调用方
         }
     }
 }

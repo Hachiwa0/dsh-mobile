@@ -376,20 +376,5 @@ data class PendingInteraction(
     val sessionId: String? = null,
 )
 
-/**
- * 全局待交互中心：切走会话不丢审批；回前台可恢复；应答乐观更新 + 失败回滚（S3.5 接管）。
- * 现阶段仅预留：follow 流里出现 interaction 事件时不折叠进消息流，先进这里。
- */
-object InteractionCenter {
-    val pending = kotlinx.coroutines.flow.MutableStateFlow<Map<String, PendingInteraction>>(emptyMap())
-
-    fun upsert(i: PendingInteraction) {
-        pending.value = pending.value + (i.eventId to i)
-    }
-
-    fun settle(eventId: String) {
-        pending.value = pending.value - eventId
-    }
-
-    fun clearAll() { pending.value = emptyMap() }
-}
+// T3.2：原 object InteractionCenter 全局单例已删除——待交互队列改为实例化归属
+// （InteractionStore 持有自己的 pending MutableStateFlow，T3.2 搬移；语义不变）。

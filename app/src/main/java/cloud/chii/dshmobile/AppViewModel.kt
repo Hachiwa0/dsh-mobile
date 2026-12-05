@@ -7,7 +7,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.PairResult
-import cloud.chii.dshmobile.domain.InteractionCenter
 import cloud.chii.dshmobile.domain.pendingKindBySession
 import cloud.chii.dshmobile.domain.pickReusableBlank
 import cloud.chii.dshmobile.data.obj
@@ -65,11 +64,15 @@ class AppViewModel(
     private val sessionStore = SessionListStore(ctx, chatStore, settingsStore) { resolveBootOpen() }
     private val interactionStore = InteractionStore(ctx, chatStore) { sessionStore.singleRunningSession() }
     private val catalogStore = ModelCatalogStore(ctx, chatStore)
+    /** T3.2：图片内存缓存实例化（原 ui/ChatScreen.kt 的 object LruImages，上限 32MB 字节）。 */
+    val imageCache = ImageCache().also { it.registerTrimCallbacks(app) }
     /** newChat 在途去重（审查修复 A3：retryBoot 与在途创建并发会重复建会话） */
     private var newChatInFlight = false
 
     /** A7：会话 → 待交互 kind（"等待审批/等待回答"徽标）。 */
-    val pendingBySession: StateFlow<Map<String, String>> = InteractionCenter.pending
+    /** T3.2：待交互队列实例（原 InteractionCenter.pending），UI 直接读它。 */
+    val pendingInteractions get() = interactionStore.pending
+    val pendingBySession: StateFlow<Map<String, String>> = interactionStore.pending
         .map { pendingKindBySession(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
@@ -241,7 +244,7 @@ class AppViewModel(
         savedState.set("screen_is_chat", false)
         savedState.set("screen_chat_id", null)
         interactionStore.closeInteractions()
-        InteractionCenter.clearAll() // fix：解除配对时全局待交互队列一并清空
+        interactionStore.clearPending() // fix：解除配对时全局待交互队列一并清空
         sessionStore.closeWorkspaceFollow() // 分组流一并关闭，状态回退降级空态
         sessionStore.closeSubagentState()
         chatStore.closeChat()

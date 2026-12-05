@@ -8,7 +8,6 @@ import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.domain.AppError
 import cloud.chii.dshmobile.domain.ErrKind
-import cloud.chii.dshmobile.domain.InteractionCenter
 import cloud.chii.dshmobile.domain.PendingInteraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +22,8 @@ import kotlin.random.Random
 
 /**
  * T3.1 搬移：审批/追问交互流（InteractionStore）—— $events 流、审批/追问队列、
- * 应答。InteractionCenter 全局单例现状保持不动（T3.2 才治理）。
+ * T3.2：待交互队列实例化——本 Store 持有自己的 pending MutableStateFlow（原
+ * object InteractionCenter 全局单例已删除），语义/时机不变。
  * 代码自 AppViewModel 原样搬移，不改时序/调度；归属启发式 ②（恰一个运行中顶层会话）
  * 经构造参数回调指向 SessionListStore。
  */
@@ -36,6 +36,12 @@ internal class InteractionStore(
 
     /** 审批/追问提交中的 eventId 集合（§14.1/§14.2：提交中整卡禁用）。 */
     val interactionBusy = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * 待交互队列（T3.2 实例化，原 InteractionCenter.pending）：切走会话不丢审批；
+     * closeInteractions 不清空（§14.7：重开流后按 eventId 去重）。
+     */
+    val pending = MutableStateFlow<Map<String, PendingInteraction>>(emptyMap())
 
     // ---- $events 审批/追问流（S3.5 §14.1/§14.7：全局层，放在会话之外，切走会话不丢）----
     private var interactionsClient: InteractionsClient? = null
@@ -82,14 +88,12 @@ internal class InteractionStore(
                         // {agent,toolName,callId,…}，agentId 是 Agent 身份不是会话 id）——
                         // 归属用启发式：callId 命中打开会话的运行中工具行 → 该会话；
                         // 否则恰有一个运行中的顶层会话 → 归它；再不行 null（行徽标不显示，不误标）。
-                        InteractionCenter.upsert(
-                            PendingInteraction(eventId, event, agentId, request, sessionId = resolveInteractionSession(request)),
-                        )
+                        pending.value = pending.value + (eventId to PendingInteraction(eventId, event, agentId, request, sessionId = resolveInteractionSession(request)))
                     }
                 }
             },
             onCancel = { eventId ->
-                ctx.scope.launch(Dispatchers.Main) { InteractionCenter.settle(eventId) }
+                ctx.scope.launch(Dispatchers.Main) { settle(eventId) }
             },
             onEnd = { _ ->
                 ctx.scope.launch(Dispatchers.Main) { scheduleInteractionsRetry(g) }
@@ -108,13 +112,19 @@ internal class InteractionStore(
         }
     }
 
+    /** T3.2：标记已结算（原 InteractionCenter.settle）。 */
+    private fun settle(eventId: String) { pending.value = pending.value - eventId }
+
+    /** T3.2：解除配对时清空本实例队列（原 InteractionCenter.clearAll，时机不变）。 */
+    internal fun clearPending() { pending.value = emptyMap() }
+
     internal fun closeInteractions() {
         interactionsRetry?.cancel()
         interactionsRetry = null
         interactionsClient?.close()
         interactionsClient = null
         interactionBusy.value = emptySet()
-        // 注意：InteractionCenter.pending 不清空（§14.7 全局队列；重开流后按 eventId 去重）
+        // 注意：pending 不清空（§14.7 全局队列；重开流后按 eventId 去重）
     }
 
     /** 审批应答（§14.1）：outcome value = "allowed-once" | "rejected"；成功后 settle。 */
@@ -140,13 +150,18 @@ internal class InteractionStore(
         }
         ctx.scope.launch(Dispatchers.Main) {
             interactionBusy.value = interactionBusy.value + eventId
-            val ok = withContext(Dispatchers.IO) {
+            // T3.3：类型化错误透传（Result），失败不再吞掉——走既有 chatError 通道提示可重试
+            val res = withContext(Dispatchers.IO) {
                 if (value != null) client.result(eventId, value)
                 else client.reject(eventId, rejectedMessage ?: "cancelled")
             }
             interactionBusy.value = interactionBusy.value - eventId
-            if (ok) InteractionCenter.settle(eventId)
-            else chat.chatError.value = AppError(ErrKind.Server, "提交失败，请重试") // 失败回滚：卡片保留可再点（§14.1）
+            res.fold(
+                onSuccess = { settle(eventId) },
+                onFailure = { e ->
+                    chat.chatError.value = AppError(ErrKind.Server, "应答失败，可重试（${e.message ?: "网络错误"}）") // 失败回滚：卡片保留可再点（§14.1）
+                },
+            )
         }
     }
 }

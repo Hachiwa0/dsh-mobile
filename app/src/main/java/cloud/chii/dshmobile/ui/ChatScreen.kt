@@ -87,7 +87,6 @@ import cloud.chii.dshmobile.Screen
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.domain.ConnState
-import cloud.chii.dshmobile.domain.InteractionCenter
 import cloud.chii.dshmobile.domain.ModelSel
 import cloud.chii.dshmobile.domain.OlderState
 import cloud.chii.dshmobile.domain.TailState
@@ -393,7 +392,7 @@ private fun ComposerZone(
     onUsageDetails: () -> Unit,
 ) {
     val queued by vm.queuedCount.collectAsStateWithLifecycle()
-    val pendingMap by InteractionCenter.pending.collectAsStateWithLifecycle()
+    val pendingMap by vm.pendingInteractions.collectAsStateWithLifecycle()
     val busyIds by vm.interactionBusy.collectAsStateWithLifecycle()
     val usage by vm.chatUsage.collectAsStateWithLifecycle()
     val stats by vm.chatStats.collectAsStateWithLifecycle()
@@ -779,41 +778,19 @@ private fun StatusLine(text: String, color: androidx.compose.ui.graphics.Color) 
 }
 
 /**
- * 图片内存缓存（S3.6 §14.4）：上限 32 张，超限按插入序淘汰最旧。
- * key = attachmentId。
- */
-object LruImages {
-    private const val CAP = 32
-    private val map = LinkedHashMap<String, Bitmap>()
-
-    fun get(attachmentId: String): Bitmap? = synchronized(map) { map[attachmentId] }
-
-    fun put(attachmentId: String, bitmap: Bitmap) = synchronized(map) {
-        map[attachmentId] = bitmap
-        while (map.size > CAP) {
-            val it = map.entries.iterator()
-            if (!it.hasNext()) break
-            it.next()
-            it.remove()
-        }
-        Unit
-    }
-}
-
-/**
  * 接收端图片（S3.6 §14.4）：首次进入组合经 vm.readAttachmentBitmap（rpc "session/attachment"）
- * 取 base64 → BitmapFactory → Image；命中 LruImages 直接显示。加载中按 W:H 比例占位，失败显示文案。
+ * 取 base64 → BitmapFactory → Image；命中 vm.imageCache（T3.2 实例化缓存）直接显示。加载中按 W:H 比例占位，失败显示文案。
  */
 @Composable
 private fun AttachmentImageView(item: ChatItem.AttachmentImage, vm: AppViewModel) {
     val c = DshTheme.colors
-    var bitmap by remember(item.attachmentId) { mutableStateOf<Bitmap?>(LruImages.get(item.attachmentId)) }
+    var bitmap by remember(item.attachmentId) { mutableStateOf<Bitmap?>(vm.imageCache.get(item.attachmentId)) }
     var failed by remember(item.attachmentId) { mutableStateOf(false) }
     LaunchedEffect(item.attachmentId) {
         if (bitmap == null) {
             val bmp = vm.readAttachmentBitmap(item)
             if (bmp != null) {
-                LruImages.put(item.attachmentId, bmp)
+                vm.imageCache.put(item.attachmentId, bmp)
                 bitmap = bmp
             } else {
                 failed = true

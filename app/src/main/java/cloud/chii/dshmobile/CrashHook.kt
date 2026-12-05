@@ -14,10 +14,25 @@ import java.util.Locale
  * [install] 替换默认 UncaughtExceptionHandler，崩溃时把线程名 + 完整 stacktrace
  * 写入 `context.filesDir/crash/<时间戳>.txt`，再转交原 handler（保持系统原有崩溃流程）。
  * 落盘全程 runCatching：写文件失败也不阻断原有崩溃链路。
+ * T3.2 追加：
+ *  - 写盘前脱敏：正则把 token/cookie/Authorization 相关键值替换为 ***（不明文落盘）；
+ *  - 目录最多保留 [MAX_FILES] 个崩溃文件，超出删最旧（按文件名时间戳排序）。
+ *  - 设置页暂无导出入口（T3.2 时点无），仅做落盘治理，导出留待后续卡片。
  */
 object CrashHook {
 
     private const val CRASH_DIR = "crash"
+
+    /** 崩溃文件保留上限（T3.2）：超出删最旧。 */
+    private const val MAX_FILES = 20
+
+    /**
+     * 脱敏正则（T3.2）：token | cookie | Authorization 键（大小写不敏感）后跟
+     * "键: 值" / "键=值" / JSON "键":"值" 形态的值 → 值替换为 ***。
+     */
+    private val sensitiveValue = Regex(
+        "(?i)(\"?(?:token|cookie|authorization)[^\"]*\"?)\\s*[:=]\\s*(\"[^\"]*\"|[^\\s,;&}]+)",
+    )
 
     /** 文件名时间戳（避免冒号等非法字符） */
     private val fileNameFmt = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US)
@@ -44,9 +59,23 @@ object CrashHook {
             appendLine("time: ${headerFmt.format(Date())}")
             appendLine("thread: ${thread.name}")
             appendLine()
-            append(sw.toString())
+            append(redact(sw.toString()))
         }
         File(dir, "${fileNameFmt.format(Date())}.txt").writeText(content)
+        pruneOldCrashFiles(dir)
+    }
+
+    /** T3.2：敏感键值脱敏（写盘前调用；键保留，值替换为 ***）。 */
+    internal fun redact(text: String): String =
+        text.replace(sensitiveValue) { m -> "${m.groupValues[1]}=***" }
+
+    /** T3.2：崩溃目录最多保留 [MAX_FILES] 个文件，超出按文件名（时间戳）删最旧。 */
+    private fun pruneOldCrashFiles(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }
+            ?.sortedBy { it.name } ?: return
+        for (i in 0 until (files.size - MAX_FILES).coerceAtLeast(0)) {
+            runCatching { files[i].delete() }
+        }
     }
 }
 

@@ -1,0 +1,551 @@
+package cloud.chii.dshmobile.store
+
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import cloud.chii.dshmobile.PendingImage
+import cloud.chii.dshmobile.Screen
+import cloud.chii.dshmobile.StoreContext
+import cloud.chii.dshmobile.classify
+import cloud.chii.dshmobile.data.DshGateway
+import cloud.chii.dshmobile.data.MuxStream
+import cloud.chii.dshmobile.data.obj
+import cloud.chii.dshmobile.data.str
+import cloud.chii.dshmobile.data.bool
+import cloud.chii.dshmobile.domain.AppError
+import cloud.chii.dshmobile.domain.ApplyResult
+import cloud.chii.dshmobile.domain.ChatMeta
+import cloud.chii.dshmobile.domain.ConnState
+import cloud.chii.dshmobile.domain.ErrKind
+import cloud.chii.dshmobile.domain.ModelSel
+import cloud.chii.dshmobile.domain.OlderState
+import cloud.chii.dshmobile.domain.OutgoingState
+import cloud.chii.dshmobile.domain.Publication
+import cloud.chii.dshmobile.domain.SessionReducer
+import cloud.chii.dshmobile.domain.SessionStatsView
+import cloud.chii.dshmobile.domain.TailState
+import cloud.chii.dshmobile.domain.UsageView
+import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.SendState
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.mutate
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.time.ZoneId
+import java.util.UUID
+import kotlin.random.Random
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+
+/**
+ * T3.1 搬移：聊天流（ChatStore）—— follow 流、SessionReducer 衔接、重连、
+ * 历史分页、发送/停止、附件读取。代码自 AppViewModel 原样搬移（不改协议/时序/调度），
+ * gateway/screen 经 [StoreContext] 引用；对外仍由 AppViewModel 转发给 UI。
+ */
+internal class ChatStore(private val ctx: StoreContext) {
+
+    // ---- 切分后的聊天状态（§5.2）----
+    val chatItems = MutableStateFlow<PersistentList<cloud.chii.dshmobile.model.ChatItem>>(persistentListOf())
+    val chatTail = MutableStateFlow<TailState?>(null)
+    val chatMeta = MutableStateFlow(ChatMeta())
+    val chatUsage = MutableStateFlow(UsageView())
+    /** 会话统计（StatsDock 契约）：publish 时从 reducer.stats() 同步（reducer 由 fix-dock 扩展）。 */
+    val chatStats = MutableStateFlow<SessionStatsView?>(null)
+
+    val chatError = MutableStateFlow<AppError?>(null)
+    val chatNotice = MutableStateFlow<String?>(null)
+    val connState = MutableStateFlow(ConnState.Idle)
+
+    // ---- 乐观发送 / 历史分页（§8.2 §8.3；UI 由接线代理接）----
+    /** 排队提示：rpc 已确认（Sent）但 follow 事件尚未确认的数量。 */
+    val queuedCount = MutableStateFlow(0)
+    /** 历史向上分页状态：Idle/Loading/Done/Exhausted。 */
+    val olderState = MutableStateFlow(OlderState.Idle)
+    /** 是否还有更早历史（快照/分页响应的 hasMore）。 */
+    val olderAvailable = MutableStateFlow(false)
+
+    // ---- 连接内部状态 ----
+    private var ws: MuxStream? = null
+    private var reducer: SessionReducer? = null
+    private var collectJob: Job? = null
+    /** openStream 的装配协程（fix：切会话/关闭时先取消，防失控协程写脏状态）。 */
+    private var setupJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var attempts = 0
+    private var intentionalClose = false
+
+    /**
+     * 流代际号（fix：帧跨会话串扰）：每次 openStream 同步自增；
+     * 帧/迟到回调都带自己的代际，处理前校验 gen==streamGen 才生效。
+     */
+    @Volatile
+    private var streamGen = 0L
+
+    /** 重连上限（fix：mux error 无限重连死循环）：达到后置 Offline 停止自动重连。 */
+    private val maxReconnectAttempts = 6
+
+    /** WS 帧通道（fix：改 UNLIMITED，DROP_OLDEST 会丢 snapshot/提交帧；串扰由代际守卫兜底）。 */
+    private val frames = Channel<StreamFrame>(capacity = Channel.UNLIMITED)
+
+    /** 带代际的 WS 帧：collect 侧校验 gen 后才折叠，旧流迟到帧直接丢弃。 */
+    private class StreamFrame(val gen: Long, val json: JsonObject)
+
+    // ---- 帧闸门（§5.1 发布分级）----
+    private var frameFlushScheduled = false
+
+    private fun flushNow() {
+        val r = reducer ?: return
+        val base = r.items()
+        val outs = r.outgoings()
+        // §8.2：乐观项映射为 User 项（key = 乐观 id），排在 reducer items 之后；
+        // sendState 驱动气泡下方状态行（S2 接线：发送中/排队中/未送达·点按重试）；
+        // follow 确认（同文本 user/message）后乐观项移除，由 items 里的 u<seq> 接管
+        chatItems.value = if (outs.isEmpty()) base else base.mutate { it.addAll(outs.map { om ->
+            ChatItem.User(
+                key = om.id,
+                text = om.text,
+                sendState = when (om.state) {
+                    OutgoingState.Sending -> SendState.Sending
+                    OutgoingState.Sent -> SendState.Sent
+                    OutgoingState.Failed -> SendState.Failed
+                },
+            )
+        }) }
+        chatTail.value = r.tailState()
+        chatMeta.value = r.meta()
+        chatUsage.value = r.usageView()
+        chatStats.value = r.stats() // StatsDock 契约：publish 处从 reducer 同步（fix-dock 访问器）
+        queuedCount.value = r.queuedCount()
+        olderAvailable.value = r.olderAvailable()
+    }
+
+    /**
+     * Frame 级发布：挂起到下一渲染帧再 flush（熄屏时 withFrameNanos 自然挂起，省电）。
+     * fix（Critical）：viewModelScope(Dispatchers.Main) 上下文没有 MonotonicFrameClock，
+     * withFrameNanos 会抛 IllegalStateException 且 frameFlushScheduled 永不复位（闸卡死）；
+     * 换到 AndroidUiDispatcher.CurrentThread（自带 frame clock）上等帧，
+     * flag 在 finally 复位，异常也不会卡死发布闸。
+     */
+    private fun scheduleFrameFlush() {
+        if (frameFlushScheduled) return
+        frameFlushScheduled = true
+        ctx.scope.launch(Dispatchers.Main) {
+            try {
+                withContext(AndroidUiDispatcher.CurrentThread) {
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+                flushNow()
+            } finally {
+                frameFlushScheduled = false
+            }
+        }
+    }
+
+    private fun publish(r: ApplyResult) {
+        if (!r.changed) return
+        if (r.publication == Publication.Immediate) {
+            frameFlushScheduled = false // Immediate 取消待发帧闸（状态已最新）
+            flushNow()
+        } else {
+            scheduleFrameFlush()
+        }
+    }
+
+    // ---- 连接与重连（§8.1 状态机 / §8.3 对账）----
+
+    internal fun connect(sessionId: String) {
+        val g = ctx.holder.gateway ?: return
+        closeChat()
+        intentionalClose = false
+        attempts = 0
+        connState.value = ConnState.Connecting
+        openStream(g, sessionId)
+    }
+
+    /**
+     * 打开一条 session/follow 流（fix：代际守卫）：
+     *  - openStream 同步自增 streamGen，装配协程保存为 setupJob；
+     *  - 赋值 reducer/ws 前校验当前代际未被关闭/取代，过期装配直接放弃；
+     *  - onFrame/onEnd 闭包捕获自己的 gen，迟到帧/迟到 onClosed 按代际丢弃
+     *    （修复：抽屉点当前会话重开时，旧 ws 迟到 onClosed 杀死新流的竞态）。
+     */
+    private fun openStream(g: DshGateway, sessionId: String) {
+        val gen = ++streamGen
+        setupJob = ctx.scope.launch(Dispatchers.Main) {
+            chatError.value = null
+            val r = SessionReducer(sessionId)
+            // §8.3：重连换新实例时搬运未确认乐观项（Sending/Sent/Failed 都保留，等事件对账）；
+            // 首次连接无前实例，跳过
+            reducer?.let { prev -> r.restoreOutgoings(prev.outgoings()) }
+            if (gen != streamGen || intentionalClose) return@launch // 装配期间已被关闭/换代 → 放弃
+            reducer = r
+            olderState.value = OlderState.Idle // 分页状态以新 follow 的 snapshot 为准
+            flushNow()
+            val stream = g.openStream(
+                endpoint = "session/follow",
+                args = buildJsonObject {
+                    putJsonObject("request") {
+                        putJsonObject("address") { put("kind", "session"); put("sessionId", sessionId) }
+                        put("assistantStream", true)
+                        put("maxMessages", 100)
+                    }
+                },
+                onFrame = { el ->
+                    (el as? JsonObject)?.let { frames.trySend(StreamFrame(gen, it)) }
+                },
+                onEnd = { err ->
+                    ctx.scope.launch(Dispatchers.Main) { handleStreamEnd(gen, err, sessionId) }
+                },
+            )
+            if (gen != streamGen || intentionalClose) { // 开流期间已被关闭/换代 → 立即收掉
+                g.closeStream(stream)
+                return@launch
+            }
+            ws = stream
+            // 收敛到主线程处理，保证 reducer 单线程；帧带代际，旧流迟到帧丢弃
+            collectJob = ctx.scope.launch(Dispatchers.Main) {
+                for (f in frames) {
+                    if (f.gen != streamGen) continue
+                    val cur = reducer ?: continue
+                    if (cur.sessionId != sessionId) continue
+                    publish(runCatching { cur.applyFrame(f.json) }
+                        .onFailure { e -> chatError.value = AppError(ErrKind.Protocol, "帧解析失败：${e.message}") }
+                        .getOrDefault(ApplyResult.NONE))
+                    if (connState.value == ConnState.Connecting) {
+                        connState.value = ConnState.Live
+                        attempts = 0
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 流结束处理（fix：不再无限重连）：
+     *  - 代际/screen/intentionalClose 三重校验，旧流迟到回调一律丢弃；
+     *  - err==null：服务器 end 帧（正常收尾）→ 置 Offline + 提示，不自动重连；
+     *  - err 带 "gateway/" 前缀 code：Unauthorized → 报"请重新配对"，Protocol → 只报错，均不重连；
+     *  - 其余错误 → 指数退避重连，累计 6 次仍失败 → 置 Offline。
+     */
+    private fun handleStreamEnd(gen: Long, err: String?, sessionId: String) {
+        // C2：子智能体只读视图期间父会话 follow 流仍在 —— 视图parentId==会话id 也算"在线"
+        val inSubagentView = (ctx.screen.value as? Screen.Subagent)?.parentId == sessionId
+        if (gen != streamGen || intentionalClose ||
+            (ctx.screen.value != Screen.Chat(sessionId) && !inSubagentView)
+        ) return
+        if (err == null) {
+            // 服务器 end 帧 / 正常收尾：不自动重连
+            connState.value = ConnState.Offline
+            chatNotice.value = "会话流已结束，请重新进入会话"
+            return
+        }
+        val e = classify(Exception(err))
+        when (e.kind) {
+            // 协议级/鉴权级错误重连也无用：Unauthorized 报"请重新配对"
+            ErrKind.Unauthorized, ErrKind.Protocol -> {
+                connState.value = ConnState.Offline
+                chatError.value = e
+                return
+            }
+            else -> { }
+        }
+        // 重连上限：超过 6 次置 Offline，停止自动重连
+        if (attempts >= maxReconnectAttempts) {
+            connState.value = ConnState.Offline
+            chatNotice.value = "重连失败已达上限，请检查网络后重新进入会话"
+            return
+        }
+        // 网络断开 / 服务端异常 → 指数退避重连（0.5s → 10s + 抖动）
+        connState.value = ConnState.Reconnecting
+        reconnectJob?.cancel()
+        reconnectJob = ctx.scope.launch(Dispatchers.Main) {
+            val backoff = (500L * (1L shl attempts.coerceAtMost(5))).coerceAtMost(10_000L)
+            delay(backoff + Random.nextLong(200))
+            attempts++
+            val stillThere = ctx.screen.value == Screen.Chat(sessionId) ||
+                (ctx.screen.value as? Screen.Subagent)?.parentId == sessionId
+            if (gen == streamGen && stillThere && !intentionalClose) {
+                val g = ctx.holder.gateway ?: return@launch
+                closeChatInternal()
+                openStream(g, sessionId) // 重连后重新 follow：snapshot 全量重置（reducer 已换新实例）
+            }
+        }
+    }
+
+    /** 关闭当前流（不发 end 处理）：取消装配协程、关 ws（发 cancel）、停 collect、排干帧通道。 */
+    private fun closeChatInternal() {
+        setupJob?.cancel()
+        setupJob = null
+        ctx.holder.gateway?.closeStream(ws) // fix：cancel 帧带 streamId
+        ws = null
+        collectJob?.cancel()
+        collectJob = null
+        while (frames.tryReceive().isSuccess) { /* 排干积压 */ }
+    }
+
+    internal fun closeChat() {
+        intentionalClose = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        connState.value = ConnState.Idle
+        closeChatInternal()
+        reducer = null
+        chatItems.value = persistentListOf()
+        chatTail.value = null
+        chatMeta.value = ChatMeta()
+        chatUsage.value = UsageView()
+        chatStats.value = null
+        queuedCount.value = 0
+        olderState.value = OlderState.Idle
+        olderAvailable.value = false
+        // 审查修复 A1：这里不再清 screen_is_chat —— openChat 先写标志再 connect→closeChat，
+        // 原地清理会把刚写的恢复标志自我覆写，进程死亡恢复永不生效。
+        // 标志只在 forgetPairing（配对失效）时清。
+    }
+
+    /** A7 归属启发式 ①：callId 命中当前打开会话运行中的工具行 → 归该会话（否则 null，由调用方兜底）。 */
+    internal fun runningToolCallOwner(callId: String): String? {
+        val r = reducer ?: return null
+        val runningCall = r.items().any {
+            it is ChatItem.ToolResult && it.callId == callId && it.status == cloud.chii.dshmobile.model.ToolStatus.Running
+        }
+        return if (runningCall) r.sessionId else null
+    }
+
+    /** 模型选择落地（§14.3）：reducer 记录选择并立即 flush（原 selectModel 内联逻辑，搬为 helper）。 */
+    internal fun applyModelSelection(sel: ModelSel) {
+        reducer?.setSelection(sel)
+        flushNow()
+    }
+
+    // ---- 发送（含斜杠命令分流）----
+
+    /**
+     * 发送入口（S2/S3.6）：带图片时图片内联前插（PLAN-05），斜杠分流仅在纯文本时生效。
+     * [images] 由 ChatScreen 的附件 rail 传入；发送受理后 rail 由调用方清空。
+     */
+    fun send(text: String, images: List<PendingImage> = emptyList()) {
+        if (images.isEmpty() && text.startsWith("/")) {
+            executeCommand(text)
+            return
+        }
+        prompt(text, images = images)
+    }
+
+    /** 斜杠命令：commands/execute（admission miss → 降级为普通 prompt）。 */
+    internal fun executeCommand(line: String) {
+        val g = ctx.holder.gateway ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching {
+                val res = g.rpc(
+                    "commands/execute",
+                    buildJsonObject {
+                        put("agentId", sid)
+                        put("line", line)
+                        put("submittedAttachments", buildJsonArray { })
+                    },
+                )
+                val v = res["value"]
+                if (v == null || v is kotlinx.serialization.json.JsonNull) {
+                    prompt(line) // 未知/畸形命令 → 当普通消息
+                    return@launch
+                }
+                val r = v.obj()?.get("result").obj()
+                when (r?.str("kind")) {
+                    "error" -> withContext(Dispatchers.Main) {
+                        chatError.value = AppError(ErrKind.Server, r.str("text") ?: "命令执行失败")
+                    }
+                    else -> {
+                        val notice = r?.str("text")
+                        withContext(Dispatchers.Main) {
+                            chatNotice.value = notice?.takeIf { it.isNotBlank() } ?: "已执行 $line"
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                withContext(Dispatchers.Main) { chatError.value = classify(e) }
+            }
+        }
+    }
+
+    /**
+     * 发送普通消息（§8.2 乐观发送）：先在消息流末尾追加 Sending 乐观项再发 rpc；
+     * rpc ok → Sent（等 follow 事件确认后由 reducer.markCommitted 移除），
+     * rpc 失败 → Failed（保留在列表，retry(text) 可重发）。
+     */
+    private fun prompt(text: String, resendId: String? = null, images: List<PendingImage> = emptyList()) {
+        val g = ctx.holder.gateway ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        ctx.scope.launch(Dispatchers.Main) {
+            val r = reducer ?: return@launch
+            // 乐观项必须在主线程追加（reducer 单线程约定）；重试则原地复活，不新增项。
+            // 注：图片不进乐观项/重试链（OutgoingMessage 只带文本），失败重试仅重发文本。
+            val id = resendId ?: r.append(text).id
+            flushNow()
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    g.rpc(
+                        "session/prompt",
+                        buildJsonObject {
+                            putJsonObject("request") {
+                                put("requestId", UUID.randomUUID().toString())
+                                put("sessionId", sid)
+                                put("mode", "queue")
+                                put("clientTimeZone", ZoneId.systemDefault().id)
+                                // PLAN-05：content 数组图片在文本前——{type:"image",mediaType,data,name?}
+                                put("content", buildJsonArray {
+                                    for (img in images) {
+                                        add(buildJsonObject {
+                                            put("type", "image")
+                                            put("mediaType", img.mediaType)
+                                            put("data", img.dataBase64)
+                                            img.name?.let { put("name", it) }
+                                        })
+                                    }
+                                    add(buildJsonObject {
+                                        put("type", "text")
+                                        put("text", text)
+                                    })
+                                })
+                            }
+                        },
+                    )
+                }
+            }.onSuccess {
+                // rpc ok → Sent；若事件先到已 markCommitted，settle 无命中自然跳过
+                reducer?.settle(id)
+                flushNow()
+            }.onFailure { e ->
+                reducer?.fail(id)
+                flushNow()
+                chatError.value = classify(e)
+            }
+        }
+    }
+
+    /**
+     * §8.2 失败重试（fix：按 id 定位，文本匹配不再参与重试定位）：
+     * 任意 Failed 乐观项按 OutgoingMessage.id 原地复活为 Sending 后重发。
+     */
+    fun retryById(id: String) {
+        val r = reducer ?: return
+        val item = r.outgoings().firstOrNull { it.id == id && it.state == OutgoingState.Failed } ?: return
+        r.markSending(item.id)
+        flushNow()
+        prompt(item.text, item.id)
+    }
+
+    /** §8.2 失败重试（兼容入口）：按文本定位 Failed 乐观项后走 retryById。 */
+    fun retry(text: String) {
+        val r = reducer ?: return
+        val item = r.outgoings().lastOrNull { it.text == text && it.state == OutgoingState.Failed } ?: return
+        retryById(item.id)
+    }
+
+    /**
+     * §8.3 历史向上分页：rpc "session/page"（beforeSeq = reducer 最早已应用 seq），
+     * records 交给 reducer.addOlder 头插（乐观项不动）；hasMore 决定 Done/Exhausted。
+     */
+    fun loadOlder() {
+        val g = ctx.holder.gateway ?: return
+        val r = reducer ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        if (olderState.value == OlderState.Loading || olderState.value == OlderState.Exhausted) return
+        if (!r.olderAvailable()) return
+        val before = r.oldestSeq()
+        if (before <= 0) return
+        olderState.value = OlderState.Loading
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching {
+                g.rpc(
+                    "session/page",
+                    buildJsonObject {
+                        putJsonObject("request") {
+                            putJsonObject("address") { put("kind", "session"); put("sessionId", sid) }
+                            put("maxMessages", 100)
+                            putJsonObject("turnWindow") { put("minMessages", 1); put("minTurns", 1) }
+                            put("beforeSeq", before)
+                        }
+                    },
+                )
+            }.onSuccess { res ->
+                withContext(Dispatchers.Main) {
+                    if (reducer !== r) return@withContext // 会话已切换/重连，过期页丢弃
+                    val v = res["value"].obj()
+                    val records = v?.get("records") as? kotlinx.serialization.json.JsonArray
+                    if (records.isNullOrEmpty()) {
+                        olderState.value = OlderState.Exhausted
+                    } else {
+                        val hasMore = v?.bool("hasMore") ?: false
+                        r.addOlder(records, hasMore)
+                        flushNow()
+                        olderState.value = if (hasMore) OlderState.Done else OlderState.Exhausted
+                    }
+                }
+            }.onFailure { e ->
+                withContext(Dispatchers.Main) {
+                    if (reducer !== r) return@withContext
+                    olderState.value = OlderState.Idle // 允许再次拉取
+                    chatError.value = classify(e)
+                }
+            }
+        }
+    }
+
+    fun cancel() {
+        val g = ctx.holder.gateway ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching { g.rpc("session/cancel", buildJsonObject { putJsonObject("request") { put("sessionId", sid) } }) }
+        }
+    }
+
+    // ---- 图片附件（S3.6 §14.4 接收端）----
+
+    /**
+     * 读回一张图片（rpc "session/attachment"，PLAN-05）：value = {attachment:{…}, data:"<base64>"}；
+     * 解码后的 Bitmap 交给 UI 层的 LruImages 缓存。@return null = 加载失败（UI 显示失败态）。
+     */
+    suspend fun readAttachmentBitmap(att: ChatItem.AttachmentImage): Bitmap? = withContext(Dispatchers.IO) {
+        val g = ctx.holder.gateway ?: return@withContext null
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return@withContext null
+        runCatching {
+            val res = g.rpc(
+                "session/attachment",
+                buildJsonObject {
+                    putJsonObject("request") {
+                        put("sessionId", sid)
+                        putJsonObject("attachment") {
+                            put("attachmentId", att.attachmentId)
+                            put("mediaType", att.mediaType)
+                            put("bytes", att.bytes)
+                            put("width", att.width)
+                            put("height", att.height)
+                        }
+                    }
+                },
+            )
+            val v = res["value"].obj()
+            // 服务端返回 {attachment, data}；兼容 data 直接挂在 value 上的形态
+            val b64 = v?.str("data") ?: v?.get("attachment").obj()?.str("data")
+            b64?.let { decodeAttachmentBitmap(it) }
+        }.getOrNull()
+    }
+
+    /** base64 → Bitmap（ILLEGAL_ARGUMENT / 非法数据返回 null，由 UI 走失败态）。 */
+    private fun decodeAttachmentBitmap(b64: String): Bitmap? = runCatching {
+        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+}

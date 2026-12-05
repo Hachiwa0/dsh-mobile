@@ -18,3 +18,4 @@
 2026-12-05 | T3.1 | VM 1710→297 行；5 Store + Models 拆出；55 测试全绿；UI 零改动 | 1086259
 2026-12-05 | T3.2/T3.3 | 单例治理+错误收口（InteractionCenter/ImageCache/CrashHook 限额脱敏；Result 透传）；独立 worktree 验证可构建 | a346f90
 2026-12-05 | T3.4 | 背压：delta 有界 256 DROP_OLDEST，结构帧不丢；新增 DeltaBackpressureTest | f9b5bba
+2026-12-05 | T4.1/T4.2 | 直连 CookieJar + 双模式配对 + 错误分型；PairingLogicTest 18 例；网关兼容保留 | 191a888

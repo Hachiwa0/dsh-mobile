@@ -14,3 +14,4 @@
 2026-12-05 | T2.1 | gitleaks 8.24.3 detect --no-git：no leaks found；CI 加 secrets job | f2a9d43
 2026-12-05 | T2.2 | DEFAULT_BASE 删除（A11 达标）；ref 个人配置删除；docs 路径占位化 | 92cf267
 2026-12-05 | T2.3 | README/LICENSE/CHANGELOG 落地，0.7.0 不做清单写入 README | f254d98
+2026-12-05 | T2.4 | 自适应图标/NSC/enableOnBackInvoked 落地；aapt 验证 icon 与 manifest 属性；发送热区已有 48dp | 6f4ebd2

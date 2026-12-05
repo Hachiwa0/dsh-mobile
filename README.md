@@ -13,6 +13,36 @@
 - 模型与推理档位切换
 - 权限预设（对标 DSH permission-presets）
 
+## 连接依赖与部署形态
+
+App 只需要能通过 HTTP/WebSocket 访问到你的 DSH Web 实例。按你的网络环境三选一：
+
+### A. 本机直连（最简单）
+
+- 依赖：一台跑着 DSH 的机器 + 手机在同一局域网（或模拟器/USB）。
+- DSH 启动示例：
+  ```bash
+  dsh --trusted-host 192.168.1.20:3080   # 手机将访问 http://192.168.1.20:3080
+  ```
+- 模拟器：`adb reverse tcp:3080 tcp:3080` 后粘贴 `http://127.0.0.1:3080/?t=…`。
+
+### B. VPS + 中继（Tailscale / WireGuard / 反代，推荐远程使用）
+
+- 依赖：一台 VPS 跑 DSH；手机与 VPS 之间有可达通道（Tailscale/WireGuard 组网，或带 TLS 的反向代理如 Caddy/Nginx）。
+- DSH 启动示例（反代域名形态）：
+  ```bash
+  dsh --public-url https://dsh.example.com --trusted-host dsh.example.com:443 --tls-cert /path/fullchain.pem --tls-key /path/privkey.pem
+  ```
+- 手机粘贴 `https://dsh.example.com/?t=…`。
+
+### C. 网关中继（remote-gate 形态，兼容旧部署）
+
+- 依赖：`dsh-remote-gate` 类网关服务（手机 → 网关 → DSH），配对凭据为 `dg_token`。
+- 手机填网关地址 + `dg_token`。0.7.0 起直连模式优先，网关模式保留为兼容路径。
+- 你的现网组合（本机 DSH + VPS 上的网关中继）即属此类：DSH 不需要公网暴露，网关负责转发。
+
+**安全提示**：launch token 只应出现在你自己的启动输出里；公网部署务必走 TLS，并把 `--trusted-host` 限制为实际访问的 host:port。
+
 ## 连接方式
 
 ### 方式一：直连 DSH（推荐，0.7.0 起）

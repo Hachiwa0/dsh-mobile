@@ -64,6 +64,10 @@ class AppViewModel(
     private val interactionStore = InteractionStore(ctx, chatStore, sessionStore)
     private val catalogStore = ModelCatalogStore(ctx, chatStore)
     val imageCache = ImageCache().also { it.registerTrimCallbacks(app) } // T3.2：图片内存缓存（原 LruImages，32MB）
+    // A1 保活协调器（App 进程单例）：启停决策/通知联动全在 controller，VM 只装配 + 一行前台钩子
+    private val keepAlive = cloud.chii.dshmobile.service.KeepAliveController(app, chatStore, interactionStore, viewModelScope, screen)
+    /** A1：回前台钩子（MainActivity.onStart 转发）——清除「后台暂停」并断线重 follow（决策在 controller）。 */
+    fun onAppForegrounded() = keepAlive.onAppForegrounded()
     private var newChatInFlight = false // 在途去重（A3：retryBoot 与在途创建并发）
 
     /** A7：会话 → 待交互 kind 徽标；任务 0.2 合并流见 InteractionStore。 */
@@ -119,13 +123,10 @@ class AppViewModel(
     fun loadCommandCatalog() = chatStore.commandCatalog.ensureLoaded()
     // 任务 4.2「@ 引用」：fileReferences/list 候选（防抖 300ms 在 FileReferenceStore；注入逻辑 FileReferenceLogic）
     val fileRefCandidates get() = chatStore.fileRefs.candidates; fun queryFileReferences(q: String) = chatStore.fileRefs.request(q)
-
     fun refreshSessions() = sessionStore.refreshSessions(); fun search(q: String) = sessionStore.search(q); fun clearSearch() = sessionStore.clearSearch()
     fun setPinned(s: String, p: Boolean) = sessionStore.setPinned(s, p); fun setArchived(s: String, a: Boolean) = sessionStore.setArchived(s, a); fun renameSession(s: String, t: String) = sessionStore.renameSession(s, t)
     fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet(); fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet(); fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId); fun closeSubagentView() = sessionStore.subagent.closeSubagentView() // 任务 4.6：续聊= session/prompt 到子会话 id，Stop= session/cancel（两次点击在 UI 层）
     fun sendToSubagent(text: String) = sessionStore.subagent.sendToChild(text); fun stopSubagent() = sessionStore.subagent.stopChild()
-
-
     fun send(text: String, images: List<PendingImage> = emptyList()) = chatStore.send(text, images)
     fun retryById(id: String) = chatStore.retryById(id); fun retry(text: String) = chatStore.retry(text) // 兼容入口：按文本定位后走 retryById
     fun loadOlder() = chatStore.loadOlder()
@@ -240,8 +241,7 @@ class AppViewModel(
         booting.value = true // 下次配对后重新走自动打开
         settingsStore.resetForUnpair()
         // 审查修复 A1：SavedState 的会话恢复标志只在配对失效时清（closeChat 不再清）
-        savedState.set("screen_is_chat", false)
-        savedState.set("screen_chat_id", null)
+        savedState.set("screen_is_chat", false); savedState.set("screen_chat_id", null)
         interactionStore.closeInteractions()
         interactionStore.clearPending() // fix：解除配对时全局待交互队列一并清空
         sessionStore.closeWorkspaceFollow() // 分组流一并关闭，状态回退降级空态

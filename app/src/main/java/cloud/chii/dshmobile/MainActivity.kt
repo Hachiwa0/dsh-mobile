@@ -54,6 +54,27 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    /** A1：POST_NOTIFICATIONS 已请求过标记（每进程一次，不持久化）。 */
+    private var notifPermRequested = false
+
+    /** A1：回前台清「后台暂停」标记；断线时重新 follow（决策在 KeepAliveController）。 */
+    override fun onStart() {
+        super.onStart()
+        vm.onAppForegrounded()
+    }
+
+    /** A1：POST_NOTIFICATIONS 运行时请求（每进程一次；拒绝时保活降级为尽力而为，不影响其它功能）。 */
+    private fun requestNotifPermissionOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return // 33 以下无运行时通知权限
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        if (notifPermRequested) return
+        notifPermRequested = true
+        runCatching {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 40011)
+        } // 用户拒绝 → 通知不展示，前台服务仍运行（尽力保活），设置页有说明行
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +122,11 @@ class MainActivity : ComponentActivity() {
                                 onClose = { vm.closeSubagentView() },
                             )
                         }
-                        screen is Screen.Chat -> ChatScreen(vm)
+                        screen is Screen.Chat -> {
+                            // A1：首次进入会话页请求一次 POST_NOTIFICATIONS（13+；拒绝不崩溃，降级尽力保活）
+                            androidx.compose.runtime.LaunchedEffect(Unit) { requestNotifPermissionOnce() }
+                            ChatScreen(vm)
+                        }
                         booting -> BootSplash()
                         else -> BootFailed(
                             error = sessionsError ?: "暂时无法打开会话",

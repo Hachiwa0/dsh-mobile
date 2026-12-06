@@ -110,6 +110,18 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     ) {
                         AppearanceSelector(appearance) { UiPrefs.setAppearance(it) }
                     }
+                    // ---- A1 保活通知说明（不持久化偏好：直接读系统权限状态渲染；拒绝时降级为尽力保活）----
+                    val notifGranted = remember {
+                        android.os.Build.VERSION.SDK_INT < 33 ||
+                            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                    }
+                    if (!notifGranted) {
+                        SettingsRow(
+                            title = "通知权限",
+                            desc = "未授予通知权限：长回合保活降级为尽力而为",
+                        ) { }
+                    }
                     // ---- 新会话默认权限模式（§1 default_permission：存 preset id；
                     //      新会话创建成功后经 SettingsStore.applyDefaultPermission 走 /permission 通道应用）----
                     val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()

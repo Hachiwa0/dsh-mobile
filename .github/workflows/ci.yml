@@ -28,6 +28,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # 任务 5.3：行数门禁（600 行红线 + COVERAGE.md 白名单）进 CI。
+      - name: Local quality gates (check.sh)
+        run: bash scripts/check.sh
+
+      # 任务 5.2：覆盖矩阵门禁。CI 无原生源码时脚本输出 SKIP 并以 0 退出（可选步骤）；
+      # 本地开发机（有 DSH 安装）跑它才是硬门禁。
+      - name: Coverage matrix gate (coverage.py, SKIP without native source)
+        run: python3 scripts/coverage.py
+
       - name: Build & test & lint
         run: ./gradlew testDebugUnitTest assembleDebug lintDebug
 

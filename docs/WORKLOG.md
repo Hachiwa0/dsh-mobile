@@ -84,3 +84,9 @@
 - 4.5 schedule 抽屉+四档简化编辑器（schedule/catalog|create|edit|run；高级 rrule 登记桌面端编辑）。
 - 4.2 @ 引用：fileReferences/list + MentionsMenu（默认动词=进入目录，300ms 固定窗防抖）。
 - 插曲：两智能体午夜中断留骨架，收尾卡修 11 失败（DTSTART 缺 T、信封加壳在 gateway、固定窗防抖等）；332 测试全绿。
+
+## 2026-12-07 · 阶段 5「防回归」收尾
+- 5.3 行数门禁进 check.sh [d] 段（600 行红线 + COVERAGE 白名单，负向验证可红）。
+- 5.2 scripts/coverage.py 覆盖矩阵：原生端点 91=覆盖41+不做44+排期6；事件 63=覆盖52+不做6+排期5；未登记差集即红；CI 接入 check.sh+coverage.py(SKIP)。
+- 5.5 README「明确不做」小节 + Roadmap 改指向 COVERAGE.md。
+- 方案可本地执行项全部落地：测试 89→332（+243），阶段 0–5 共 30+ 提交。

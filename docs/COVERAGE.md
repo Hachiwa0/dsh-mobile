@@ -1,10 +1,261 @@
-# COVERAGE — 单文件 600 行红线白名单（任务 1.5 登记）
+# COVERAGE — 行数门禁白名单 + 覆盖矩阵登记表（审计方案 §5 / 任务 1.5、5.2、5.3）
 
-行数门禁：单文件 ≤600 行。以下超标文件已登记拆分排期，未到排期阶段前豁免。
+## 行数门禁白名单（人工维护）
+
+单文件 ≤600 行红线由 `scripts/check.sh` 段 [d] 强制。以下超标文件已登记拆分排期，
+未到排期阶段前豁免；**新增超标文件必须在此登记，否则 check.sh 失败**。
+行数为登记时现值，check.sh 只按路径精确匹配豁免（行数列仅供参考）。
 
 | 文件 | 行数 | 拆分排期 |
 | --- | --- | --- |
-| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1171 | 阶段 3 composer 栈重构时 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1308 | 阶段 1.1/1.2 ChatNode 键控模型 + 渲染器注册表落地时拆分 |
+| `app/src/main/java/cloud/chii/dshmobile/store/ChatStore.kt` | 881 | 阶段 3.1 真队列（删 busyQueue）时拆分 |
 | `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 708 | 阶段 4.3 动态命令目录时 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 707 | 阶段 4.1 会话列表实时化时 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/components/Composer.kt` | 605 | 阶段 3.5 composer 上方栈重构时 |
+| `app/src/main/java/cloud/chii/dshmobile/store/SessionListStore.kt` | 605 | 阶段 4.1 会话列表实时化时 |
 
-| 审批「始终允许」（always allow） | 不做 | 原生交互通道无此 outcome（dsh-user-approval/src/types.ts:34 联合类型；ApprovalPanel.tsx:16-17 只接 allowed-once/rejected；未知值被服务端 fail-closed 成 unavailable）；待原生暴露真实 policy 通道后补（阶段 3.6 复查项） |
+## 登记表（人工维护，scripts/coverage.py 读取）
+
+原生端点 / 会话事件中安卓未接入的条目，必须在此登记
+（状态 = 不做 / 排期；「不做」须带理由，排期对齐方案 §5 阶段表）。
+未登记且未覆盖 → coverage.py 退出非 0（CI 红）。下表的「覆盖矩阵」区间由脚本生成，勿手改。
+
+| 条目 | 类型 | 状态 | 依据 |
+| --- | --- | --- | --- |
+| `credentials/describe` | endpoint | 不做 | 凭证管理属宿主 CLI/Web 安全面；手机端不接触宿主凭证 |
+| `credentials/set` | endpoint | 不做 | 同上：手机端写入宿主凭证扩大泄露面，明确收窄 |
+| `credentials/unset` | endpoint | 不做 | 同上 |
+| `directoryPicker/createDirectory` | endpoint | 不做 | 判掉清单「原生目录选择器」：手机无桌面文件树交互形态 |
+| `directoryPicker/list` | endpoint | 不做 | 同上 |
+| `directoryPicker/pick` | endpoint | 不做 | 同上 |
+| `goals/complete` | endpoint | 不做 | 手机端目标完结由会话内 /goal 与宿主生命周期驱动，不提供手动完结入口 |
+| `goals/create` | endpoint | 不做 | 手机端不手动建目标（GoalBar 只管理当前目标，方案 3.3） |
+| `goals/get` | endpoint | 排期 | 阶段 3.3 GoalBar 复查项：若 GoalBar 需要主动拉取当前目标视图则接入 |
+| `remoteAccess/follow` | endpoint | 不做 | 直连/网关形态下手机不消费宿主访问控制事件流 |
+| `schedule/deleteInactive` | endpoint | 不做 | 危险的批量删除动作，手机端防误触原则下不提供 |
+| `schedule/deliveryLimits` | endpoint | 排期 | 阶段 4.5 简化规则编辑器若需要展示投递限制则接入 |
+| `schedule/history` | endpoint | 排期 | 阶段 4.5 schedule 列表页附带执行历史 |
+| `schedule/list` | endpoint | 排期 | 阶段 4.5 schedule 列表页 |
+| `schedule/view` | endpoint | 排期 | 阶段 4.5 schedule 详情查看 |
+| `session/canOpenWorkspacePath` | endpoint | 不做 | 判掉清单「open-in-app」：手机无宿主文件系统可打开 |
+| `session/events` | endpoint | 不做 | 旧版事件读取通道；安卓统一走 `$events` 流 + `session/follow` |
+| `session/initializeDefaultModel` | endpoint | 不做 | 模型默认值初始化属宿主首启流程，手机不代劳 |
+| `session/observeEvent` | endpoint | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
+| `session/observeProjections` | endpoint | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
+| `session/observeState` | endpoint | 排期 | 阶段 4.8：session/state + observeState 作为 running/pending 权威源 |
+| `session/openWorkspacePath` | endpoint | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
+| `session/wait` | endpoint | 不做 | 手机端以推送事件驱动 UI，不主动阻塞等待会话静止 |
+| `session/workspacePathApplications` | endpoint | 不做 | 同 openWorkspacePath 家族：宿主桌面 open-in-app 专属 |
+| `settings/describe` | endpoint | 不做 | 宿主设置项管理留在 Web/CLI；手机只保留本地实验开关 |
+| `settings/mutate` | endpoint | 不做 | 同上 |
+| `settings/openSettingsDocument` | endpoint | 不做 | 同上（打开宿主设置文档为桌面形态） |
+| `settings/replace` | endpoint | 不做 | 同上 |
+| `settings/update` | endpoint | 不做 | 同上 |
+| `terminal/attach` | endpoint | 不做 | 判掉清单「右栏终端 / docking」：手机无终端交互形态 |
+| `terminal/close` | endpoint | 不做 | 同上 |
+| `terminal/create` | endpoint | 不做 | 同上 |
+| `terminal/environment` | endpoint | 不做 | 同上 |
+| `terminal/list` | endpoint | 不做 | 同上 |
+| `terminal/rename` | endpoint | 不做 | 同上 |
+| `terminal/retain` | endpoint | 不做 | 同上 |
+| `terminal/shells` | endpoint | 不做 | 同上 |
+| `terminal/watch` | endpoint | 不做 | 同上 |
+| `workspace/create` | endpoint | 不做 | 手机端目录结构只读展示（置顶/归档走专用端点），不做结构性编辑 |
+| `workspace/delete` | endpoint | 不做 | 同上 |
+| `workspace/initializeDefault` | endpoint | 不做 | 宿主首启流程，手机不代劳 |
+| `workspace/insertBefore` | endpoint | 不做 | 同 workspace/create：结构性编辑不做 |
+| `workspace/insertSessionBefore` | endpoint | 不做 | 同上 |
+| `workspace/rename` | endpoint | 不做 | 同上 |
+| `workspaceFiles/changes` | endpoint | 不做 | 判掉清单「右栏文件树/文档预览」；变更追踪走 `workspace/changes` 事件评估 |
+| `workspaceFiles/list` | endpoint | 不做 | 同上 |
+| `workspaceFiles/read` | endpoint | 不做 | 同上 |
+| `workspaceFiles/readBytes` | endpoint | 不做 | 同上 |
+| `workspaceFiles/search` | endpoint | 不做 | 同上 |
+| `workspaceFiles/stat` | endpoint | 不做 | 同上 |
+| `feedback/message-delete` | event | 排期 | 阶段 3.8 消息动作栏：删除动作回显（赞踩先接，删除后续） |
+| `feedback/message-put` | event | 排期 | 阶段 3.8 消息动作栏：消息编辑回显 |
+| `session-log-deepseek/delivery-accepted` | event | 不做 | 宿主投递日志遥测，无用户可感知 UI 节点 |
+| `session/end-seed` | event | 不做 | 种子事件，不产生 UI 节点（回放中落未知白名单即可） |
+| `subagent/model-selection-policy` | event | 不做 | 模型选择策略元数据，无 UI 呈现 |
+| `team/message/delivered` | event | 不做 | 判掉清单「团队任务板只读留展示」：投递队列不渲染 |
+| `team/message/queued` | event | 不做 | 同上 |
+| `tool/ptc-dispatch` | event | 排期 | 阶段后续评估：PTC 调度是否需要在工具卡呈现进度 |
+| `tool/ptc-dispatch-start` | event | 排期 | 阶段后续评估：同上 |
+| `web/deepseek-search-llm-request` | event | 不做 | 内部搜索 LLM 请求日志，无 UI 节点 |
+| `workspace/changes` | event | 排期 | 阶段 4.7：turn 尾变更文件卡可直接由该事件驱动 |
+| 审批「始终允许」（always allow） | event | 不做 | 原生交互通道无此 outcome（dsh-user-approval/src/types.ts:34 联合类型；ApprovalPanel.tsx:16-17 只接 allowed-once/rejected；未知值被服务端 fail-closed 成 unavailable）；待原生暴露真实 policy 通道后补（阶段 3.6 复查项） |
+
+<!-- coverage-matrix:start（本区间由 scripts/coverage.py 生成，勿手改） -->
+
+## 覆盖矩阵
+
+原生基路径：`/home/hachiware/.local/dsh-global/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai`  
+端点：原生 91 / 安卓已覆盖 41 / 登记「不做」44 / 排期 6 / 解析失败包 无  
+事件：原生 63 / 安卓已覆盖 52 / 登记「不做」6 / 排期 5  
+
+### 端点矩阵
+
+| 端点 | 状态 | 依据 |
+| --- | --- | --- |
+| `$events` | 已覆盖 | data/RemoteSpec.kt:253 |
+| `commands/execute` | 已覆盖 | data/RemoteSpec.kt:150 |
+| `commands/list` | 已覆盖 | data/RemoteSpec.kt:144 |
+| `credentials/describe` | 不做 | 凭证管理属宿主 CLI/Web 安全面；手机端不接触宿主凭证 |
+| `credentials/set` | 不做 | 同上：手机端写入宿主凭证扩大泄露面，明确收窄 |
+| `credentials/unset` | 不做 | 同上 |
+| `directoryPicker/createDirectory` | 不做 | 判掉清单「原生目录选择器」：手机无桌面文件树交互形态 |
+| `directoryPicker/list` | 不做 | 同上 |
+| `directoryPicker/pick` | 不做 | 同上 |
+| `fileReferences/list` | 已覆盖 | data/RemoteSpec.kt:192 |
+| `goals/clear` | 已覆盖 | data/RemoteSpec.kt:234 |
+| `goals/complete` | 不做 | 手机端目标完结由会话内 /goal 与宿主生命周期驱动，不提供手动完结入口 |
+| `goals/create` | 不做 | 手机端不手动建目标（GoalBar 只管理当前目标，方案 3.3） |
+| `goals/edit` | 已覆盖 | data/RemoteSpec.kt:225 |
+| `goals/get` | 排期 | 阶段 3.3 GoalBar 复查项：若 GoalBar 需要主动拉取当前目标视图则接入 |
+| `goals/pause` | 已覆盖 | data/RemoteSpec.kt:228 |
+| `goals/resume` | 已覆盖 | data/RemoteSpec.kt:231 |
+| `job/follow` | 已覆盖 | data/RemoteSpec.kt:176 |
+| `job/kill` | 已覆盖 | data/RemoteSpec.kt:179 |
+| `job/list` | 已覆盖 | data/RemoteSpec.kt:173 |
+| `messageFeedback/delete` | 已覆盖 | data/RemoteSpec.kt:109 |
+| `messageFeedback/list` | 已覆盖 | data/RemoteSpec.kt:103 |
+| `messageFeedback/put` | 已覆盖 | data/RemoteSpec.kt:106 |
+| `permissionPresets/catalog` | 已覆盖 | data/RemoteSpec.kt:156 |
+| `remoteAccess/follow` | 不做 | 直连/网关形态下手机不消费宿主访问控制事件流 |
+| `schedule/catalog` | 已覆盖 | data/RemoteSpec.kt:210 |
+| `schedule/create` | 已覆盖 | data/RemoteSpec.kt:213 |
+| `schedule/deleteInactive` | 不做 | 危险的批量删除动作，手机端防误触原则下不提供 |
+| `schedule/deliveryLimits` | 排期 | 阶段 4.5 简化规则编辑器若需要展示投递限制则接入 |
+| `schedule/edit` | 已覆盖 | data/RemoteSpec.kt:216 |
+| `schedule/history` | 排期 | 阶段 4.5 schedule 列表页附带执行历史 |
+| `schedule/list` | 排期 | 阶段 4.5 schedule 列表页 |
+| `schedule/run` | 已覆盖 | data/RemoteSpec.kt:219 |
+| `schedule/view` | 排期 | 阶段 4.5 schedule 详情查看 |
+| `session/attachment` | 已覆盖 | data/RemoteSpec.kt:71 |
+| `session/canOpenWorkspacePath` | 不做 | 判掉清单「open-in-app」：手机无宿主文件系统可打开 |
+| `session/cancel` | 已覆盖 | data/RemoteSpec.kt:59 |
+| `session/control` | 已覆盖 | data/RemoteSpec.kt:250 |
+| `session/create` | 已覆盖 | data/RemoteSpec.kt:54 |
+| `session/events` | 不做 | 旧版事件读取通道；安卓统一走 `$events` 流 + `session/follow` |
+| `session/follow` | 已覆盖 | data/RemoteSpec.kt:239 |
+| `session/fork` | 已覆盖 | data/RemoteSpec.kt:95 |
+| `session/initializeDefaultModel` | 不做 | 模型默认值初始化属宿主首启流程，手机不代劳 |
+| `session/list` | 已覆盖 | data/RemoteSpec.kt:45 |
+| `session/modelCatalog` | 已覆盖 | data/RemoteSpec.kt:88 |
+| `session/observeEvent` | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
+| `session/observeProjections` | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
+| `session/observeState` | 排期 | 阶段 4.8：session/state + observeState 作为 running/pending 权威源 |
+| `session/openWorkspacePath` | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
+| `session/page` | 已覆盖 | data/RemoteSpec.kt:68 |
+| `session/projections` | 已覆盖 | data/RemoteSpec.kt:65 |
+| `session/prompt` | 已覆盖 | data/RemoteSpec.kt:74 |
+| `session/rename` | 已覆盖 | data/RemoteSpec.kt:51 |
+| `session/search` | 已覆盖 | data/RemoteSpec.kt:48 |
+| `session/selectModel` | 已覆盖 | data/RemoteSpec.kt:77 |
+| `session/state` | 已覆盖 | data/RemoteSpec.kt:62 |
+| `session/updateQueue` | 已覆盖 | data/RemoteSpec.kt:85 |
+| `session/wait` | 不做 | 手机端以推送事件驱动 UI，不主动阻塞等待会话静止 |
+| `session/workspacePathApplications` | 不做 | 同 openWorkspacePath 家族：宿主桌面 open-in-app 专属 |
+| `settings/describe` | 不做 | 宿主设置项管理留在 Web/CLI；手机只保留本地实验开关 |
+| `settings/mutate` | 不做 | 同上 |
+| `settings/openSettingsDocument` | 不做 | 同上（打开宿主设置文档为桌面形态） |
+| `settings/replace` | 不做 | 同上 |
+| `settings/update` | 不做 | 同上 |
+| `skills/list` | 已覆盖 | data/RemoteSpec.kt:147 |
+| `terminal/attach` | 不做 | 判掉清单「右栏终端 / docking」：手机无终端交互形态 |
+| `terminal/close` | 不做 | 同上 |
+| `terminal/create` | 不做 | 同上 |
+| `terminal/environment` | 不做 | 同上 |
+| `terminal/list` | 不做 | 同上 |
+| `terminal/rename` | 不做 | 同上 |
+| `terminal/retain` | 不做 | 同上 |
+| `terminal/shells` | 不做 | 同上 |
+| `terminal/watch` | 不做 | 同上 |
+| `workspace/archiveSession` | 已覆盖 | data/RemoteSpec.kt:120 |
+| `workspace/create` | 不做 | 手机端目录结构只读展示（置顶/归档走专用端点），不做结构性编辑 |
+| `workspace/delete` | 不做 | 同上 |
+| `workspace/follow` | 已覆盖 | data/RemoteSpec.kt:242 |
+| `workspace/initializeDefault` | 不做 | 宿主首启流程，手机不代劳 |
+| `workspace/insertBefore` | 不做 | 同 workspace/create：结构性编辑不做 |
+| `workspace/insertSessionBefore` | 不做 | 同上 |
+| `workspace/pinSession` | 已覆盖 | data/RemoteSpec.kt:114 |
+| `workspace/rename` | 不做 | 同上 |
+| `workspace/unarchiveSession` | 已覆盖 | data/RemoteSpec.kt:123 |
+| `workspace/unpinSession` | 已覆盖 | data/RemoteSpec.kt:117 |
+| `workspaceFiles/changes` | 不做 | 判掉清单「右栏文件树/文档预览」；变更追踪走 `workspace/changes` 事件评估 |
+| `workspaceFiles/list` | 不做 | 同上 |
+| `workspaceFiles/read` | 不做 | 同上 |
+| `workspaceFiles/readBytes` | 不做 | 同上 |
+| `workspaceFiles/search` | 不做 | 同上 |
+| `workspaceFiles/stat` | 不做 | 同上 |
+
+### 事件矩阵
+
+| 事件 | 状态 | 依据 |
+| --- | --- | --- |
+| `agent-preset/selected` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:80 |
+| `agent/inbox/spliced` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:57 |
+| `approval/asked` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:568 |
+| `approval/decided` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:569 |
+| `approval/policy` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:70 |
+| `assistant/attempt` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:570 |
+| `assistant/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:90 |
+| `command/done` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:530 |
+| `command/run` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:518 |
+| `compaction/end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
+| `compaction/prune` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
+| `compaction/start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
+| `compaction/summary` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:72 |
+| `deliverables/presented` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:84 |
+| `developer/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:565 |
+| `feedback/message-delete` | 排期 | 阶段 3.8 消息动作栏：删除动作回显（赞踩先接，删除后续） |
+| `feedback/message-put` | 排期 | 阶段 3.8 消息动作栏：消息编辑回显 |
+| `feedback/record` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:78 |
+| `goal/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:563 |
+| `hook/invoked` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:86 |
+| `hook/result` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:86 |
+| `image/offload` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:572 |
+| `job/registered` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:573 |
+| `job/settled` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:574 |
+| `llm/retry` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:571 |
+| `llm/retry-started` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:72 |
+| `model/selection` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:566 |
+| `permission/preset` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:567 |
+| `plan/mode` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:561 |
+| `request/context` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:61 |
+| `request/header` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:59 |
+| `sandbox/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:76 |
+| `schedule/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:575 |
+| `session-log-deepseek/delivery-accepted` | 不做 | 宿主投递日志遥测，无用户可感知 UI 节点 |
+| `session/end-seed` | 不做 | 种子事件，不产生 UI 节点（回放中落未知白名单即可） |
+| `session/title` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:555 |
+| `session/title-llm-request` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:63 |
+| `step/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:463 |
+| `step/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:457 |
+| `subagent/catalog` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:576 |
+| `subagent/descriptor` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:68 |
+| `subagent/model-selection-policy` | 不做 | 模型选择策略元数据，无 UI 呈现 |
+| `system/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:564 |
+| `team/member` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
+| `team/message/delivered` | 不做 | 判掉清单「团队任务板只读留展示」：投递队列不渲染 |
+| `team/message/queued` | 不做 | 同上 |
+| `team/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
+| `team/task` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
+| `todo/write` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:562 |
+| `tool-workflow/agent-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
+| `tool-workflow/agent-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
+| `tool-workflow/run-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
+| `tool-workflow/run-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
+| `tool/call` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:101 |
+| `tool/ptc-dispatch` | 排期 | 阶段后续评估：PTC 调度是否需要在工具卡呈现进度 |
+| `tool/ptc-dispatch-start` | 排期 | 阶段后续评估：同上 |
+| `tool/result` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:119 |
+| `turn/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:488 |
+| `turn/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:473 |
+| `user/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:35 |
+| `web/deepseek-search-llm-request` | 不做 | 内部搜索 LLM 请求日志，无 UI 节点 |
+| `working-directory/change` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:82 |
+| `workspace/changes` | 排期 | 阶段 4.7：turn 尾变更文件卡可直接由该事件驱动 |
+
+<!-- coverage-matrix:end -->

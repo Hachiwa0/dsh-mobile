@@ -2,7 +2,8 @@
 # T3.3：本地质量门检查（无需构建，秒级）。
 #  a) data/domain 层空 catch 应为空（允许带 "intentional" 标记注释的）；
 #  b) app/src 下禁止 Channel.UNLIMITED；
-#  c) git 追踪文件里不得出现敏感文件（keystore|jks|token|secret|apk）。
+#  c) git 追踪文件里不得出现敏感文件（keystore|jks|token|secret|apk）；
+#  d) app/src/main/java 下 .kt 单文件 ≤600 行（docs/COVERAGE.md 白名单豁免，5.3）。
 # 用法：scripts/check.sh   （在仓库根目录执行；退出码 0 = 通过）
 set -u
 cd "$(dirname "$0")/.."
@@ -48,6 +49,40 @@ if [ -n "$sensitive" ]; then
   fail=1
 else
   echo "OK: 无敏感文件被追踪"
+fi
+
+echo "== [d] 单文件 600 行红线检查 =="
+# 超标文件必须精确登记在 docs/COVERAGE.md「行数门禁白名单」表里（路径逐字匹配）才豁免。
+whitelist=$(awk '
+  /^## 行数门禁白名单/ {in_sec=1; next}
+  /^## / {in_sec=0}
+  in_sec && /^\|/ {
+    # 表行形如：| `path` | N | 排期 | ——取第一个反引号包裹的路径
+    if (match($0, /`[^`]+`/)) {
+      p = substr($0, RSTART+1, RLENGTH-2)
+      if (p ~ /^app\/src\/main\/java\/.+\.kt$/) print p
+    }
+  }
+' docs/COVERAGE.md)
+over=""
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  lines=$(wc -l < "$f")
+  if [ "$lines" -gt 600 ]; then over="$over $f:$lines"; fi
+done < <(find app/src/main/java -name '*.kt')
+violation=""
+for entry in $over; do
+  f=${entry%:*}
+  if ! printf '%s\n' "$whitelist" | grep -Fxq "$f"; then
+    violation="$violation $entry"
+  fi
+done
+if [ -n "$violation" ]; then
+  echo "FAIL: 以下 .kt 文件超过 600 行且未在 docs/COVERAGE.md 白名单登记："
+  for entry in $violation; do echo "  $entry"; done
+  fail=1
+else
+  echo "OK: 无白名单外超标文件（白名单豁免 $(printf '%s\n' "$whitelist" | grep -c .) 个）"
 fi
 
 if [ "$fail" -ne 0 ]; then

@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +31,30 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.store.UiPrefs
+
+/**
+ * 会话内容字号缩放（设置页「字号大小」，§1 font-size）：本地组合量，
+ * 由 MarkdownText / UserBubble 等会话内容入口按 UiPrefs.fontSize 提供（值 = size/14f）。
+ * 仅影响会话消息正文，不影响 composer / 设置页等系统 UI。
+ */
+val LocalChatFontScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
+/** 按会话字号缩放调整 TextStyle（fontSize/lineHeight 等比；1f 时原样返回）。 */
+@Composable
+internal fun TextStyle.chatScaled(): TextStyle {
+    val s = LocalChatFontScale.current
+    return if (s == 1f) this else copy(fontSize = fontSize * s, lineHeight = lineHeight * s)
+}
 
 /**
  * Markdown 全量渲染（修改计划-v2 S3「渲染保真」）。
@@ -211,6 +229,30 @@ fun MarkdownText(
     val parseBucket = shown.length / MD_PARSE_BUCKET_CHARS
     val parsed = remember(parseBucket, truncated) { ParsedMarkdown(parseMarkdown(shown), shown.length) }
     val remainder = if (truncated) "" else shown.substring(parsed.parsedLen.coerceAtMost(shown.length))
+    // §1 字号大小：会话内容字号 = 基准 * (设置值/14f)，经 LocalChatFontScale 下发给正文 Text
+    val fontScale by UiPrefs.fontSize.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalChatFontScale provides (fontScale / 14f)) {
+        MarkdownBlocks(
+            parsed = parsed,
+            remainder = remainder,
+            truncated = truncated,
+            totalLen = text.length,
+            onExpand = { expanded = true },
+            modifier = modifier,
+        )
+    }
+}
+
+/** MarkdownText 主体（拆出便于包一层字号 CompositionLocal）。 */
+@Composable
+private fun MarkdownBlocks(
+    parsed: ParsedMarkdown,
+    remainder: String,
+    truncated: Boolean,
+    totalLen: Int,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -220,7 +262,7 @@ fun MarkdownText(
                 is MdBlock.Code -> CodeBlock(lang = b.lang, code = b.code)
                 is MdBlock.Heading -> Text(
                     text = b.text,
-                    style = headingStyle(b.level), // 审查条目15：h3+ 不小于正文
+                    style = headingStyle(b.level).chatScaled(), // 审查条目15：h3+ 不小于正文；随字号缩放
                     color = DshTheme.colors.labelPrimary,
                 )
                 is MdBlock.Bullet -> ListItemRow(
@@ -247,19 +289,19 @@ fun MarkdownText(
             // 审查条目5：未解析进桶的增量部分以纯文本段落渲染（下个桶边界补上格式）
             Text(
                 text = remainder,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.chatScaled(),
                 color = DshTheme.colors.labelPrimary,
             )
         }
         if (truncated) {
             // 长消息折叠（S3）：默认展示前 maxChars 字符
             Text(
-                text = "展开全文（共 ${text.length} 字）",
+                text = "展开全文（共 $totalLen 字）",
                 style = MaterialTheme.typography.labelMedium,
                 color = DshTheme.colors.accent,
                 modifier = Modifier
                     .padding(top = 2.dp)
-                    .clickable { expanded = true },
+                    .clickable { onExpand() },
             )
         }
     }
@@ -281,7 +323,7 @@ private fun headingStyle(level: Int): androidx.compose.ui.text.TextStyle = when 
 private fun ListItemRow(marker: String, indent: Dp, text: String) {
     val c = DshTheme.colors
     Row(Modifier.padding(start = indent)) {
-        Text(marker, style = MaterialTheme.typography.bodyLarge, color = c.labelPrimary)
+        Text(marker, style = MaterialTheme.typography.bodyLarge.chatScaled(), color = c.labelPrimary)
         RichInline(text)
     }
 }
@@ -420,7 +462,7 @@ fun RichInline(
             }
         }
     }
-    val base = MaterialTheme.typography.bodyLarge
+    val base = MaterialTheme.typography.bodyLarge.chatScaled() // §1 字号：会话正文随字号设置缩放
     Text(
         annotated,
         style = if (fontWeight != null) base.copy(fontWeight = fontWeight) else base,

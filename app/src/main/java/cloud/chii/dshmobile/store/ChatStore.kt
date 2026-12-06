@@ -95,6 +95,28 @@ internal class ChatStore(private val ctx: StoreContext) {
     /** 是否还有更早历史（快照/分页响应的 hasMore）。 */
     val olderAvailable = MutableStateFlow(false)
 
+    // ---- 繁忙时的发送（设置 ui_busy_send：排队/追加/阻止）----
+    /** busy 期间按「排队发送」暂存的文本（回合 running false→ 排空，逐条走 prompt）。 */
+    private val busyQueue = MutableStateFlow<List<String>>(emptyList())
+    /** busyQueue 排空的 running 跳变检测：上一帧 chatMeta.running。 */
+    @Volatile
+    private var lastRunning = false
+
+    init {
+        // 回合结束（running true→false）后排空本地排队队列：逐条 prompt（gateway mode=queue 本身是追加语义）
+        ctx.scope.launch(Dispatchers.Main) {
+            chatMeta.collect { meta ->
+                val prev = lastRunning
+                lastRunning = meta.running
+                if (prev && !meta.running && busyQueue.value.isNotEmpty()) {
+                    val items = busyQueue.value
+                    busyQueue.value = emptyList()
+                    items.forEach { prompt(it) }
+                }
+            }
+        }
+    }
+
     // ---- 连接内部状态 ----
     private var ws: MuxStream? = null
     private var reducer: SessionReducer? = null
@@ -390,6 +412,19 @@ internal class ChatStore(private val ctx: StoreContext) {
         if (images.isEmpty() && text.startsWith("/")) {
             executeCommand(text)
             return
+        }
+        // §1 busy-send（设置「繁忙时的发送行为」）：智能体运行中（chatMeta.running）时的三种策略
+        if (chatMeta.value.running) when (UiPrefs.busySend.value) {
+            UiPrefs.BusySend.Queue -> {
+                busyQueue.value = busyQueue.value + text
+                chatNotice.value = "已排队：回合结束后自动发送"
+                return
+            }
+            UiPrefs.BusySend.Block -> {
+                chatNotice.value = "智能体运行中，本次发送已阻止"
+                return
+            }
+            UiPrefs.BusySend.Append -> { /* 直接追加：走下方 prompt（gateway mode=queue 即追加语义） */ }
         }
         prompt(text, images = images)
     }

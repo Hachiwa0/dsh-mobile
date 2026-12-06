@@ -105,8 +105,8 @@ class AppViewModel(
     val catalog get() = catalogStore.catalog
     val catalogState get() = catalogStore.catalogState
     val selectingModel get() = catalogStore.selectingModel
-    val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading
-    val glmKey get() = settingsStore.glmKey; val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
+    val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading; val glmKey get() = settingsStore.glmKey
+    val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
     val permissionOptions get() = settingsStore.permissionOptions
     val permissionCurrent get() = settingsStore.permissionCurrent
     val permissionLoading get() = settingsStore.permissionLoading
@@ -285,7 +285,7 @@ class AppViewModel(
             }.onSuccess { sid ->
                 newChatInFlight = false
                 if (!sid.isNullOrBlank()) withContext(Dispatchers.Main) {
-                    openChat(sid)
+                    openChat(sid); settingsStore.applyDefaultPermission() // §1 default_permission：新会话创建后应用默认权限（失败静默）
                     booting.value = false // 审查修复 A3：落地方结束 booting
                 }
             }.onFailure { e ->

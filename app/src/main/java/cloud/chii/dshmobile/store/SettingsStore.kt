@@ -86,4 +86,14 @@ internal class SettingsStore(
         permissionsLoaded = false
         permissionOptions.value = null
     }
+
+    /**
+     * 新会话创建后应用默认权限模式（设置 default_permission，存 preset id）：
+     * 复用 [selectPermission]（/permission 命令通道）；预设为空串则不动作；
+     * 失败静默（session/list 刷新后以投影 permissions.currentValue 为准）。
+     */
+    fun applyDefaultPermission() {
+        val v = UiPrefs.defaultPermission.value
+        if (v.isNotBlank()) runCatching { selectPermission(v) }
+    }
 }

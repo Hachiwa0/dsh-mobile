@@ -60,6 +60,8 @@ import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ContentBlock
 import cloud.chii.dshmobile.model.ToolStatus
+import cloud.chii.dshmobile.store.UiPrefs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -79,7 +81,7 @@ fun UserBubble(text: String, modifier: Modifier = Modifier) {
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.chatScaled(), // §1 字号大小：会话正文随字号设置缩放
                 color = c.labelPrimary,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             )
@@ -235,6 +237,8 @@ private val DshRadiusSm = 4.dp
 /**
  * 工具调用行：24dp 单行 [16 leading] title 13/24 w500 · 2×2 圆点 · 摘要截断（ToolRow.module.css:1-7 注释）。
  * S3 新增：点按展开完整 arguments（JSON 美化：try 缩进 2 空格），展开区可复制。
+ * §1 设置接线：工作步骤展示（简洁=隐藏摘要且不可展开 / 标准 / 详细=默认展开）+
+ * 显示代码工作视图（开启后展开区显示原始轨迹，不做 JSON 美化）。
  */
 @Composable
 fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifier = Modifier) {
@@ -242,8 +246,9 @@ fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifie
         name = name,
         summary = summary,
         status = status,
-        detailLabel = "arguments",
+        detailLabel = if (UiPrefs.codeView.collectAsStateWithLifecycle().value) "原始调用" else "arguments",
         detailText = remember(summary) { prettyJsonArguments(summary) },
+        rawText = summary,
         modifier = modifier,
     )
 }
@@ -256,15 +261,18 @@ fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
         name = item.name,
         summary = item.summary,
         status = item.status,
-        detailLabel = "output",
+        detailLabel = if (UiPrefs.codeView.collectAsStateWithLifecycle().value) "原始输出" else "output",
         detailText = remember(item.summary) { prettyJsonArguments(item.summary) },
+        rawText = item.summary,
         modifier = modifier,
     )
 }
 
 /**
  * 工具行公共实现：单行 + 可展开详情面板（代码底、标题栏带「复制」）。
- * [detailText] 为展开区文本（调用方已做好 JSON 美化）。
+ * [detailText] 为展开区文本（调用方已做好 JSON 美化）；[rawText] 为原始轨迹
+ * （代码工作视图开启时替代 detailText 展示）。
+ * §1 设置：工作步骤展示 = 简洁（隐藏摘要 + 禁展开）/ 详细（默认展开详情）。
  */
 @Composable
 private fun ExpandableToolRow(
@@ -273,20 +281,26 @@ private fun ExpandableToolRow(
     status: ToolStatus,
     detailLabel: String,
     detailText: String,
+    rawText: String,
     modifier: Modifier = Modifier,
 ) {
     val c = DshTheme.colors
     val clipboard = LocalClipboardManager.current
+    val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
+    val codeView by UiPrefs.codeView.collectAsStateWithLifecycle()
+    val concise = stepDetail == UiPrefs.StepDetail.Concise
+    val codeRaw = codeView // 代码工作视图：展开区显示原始轨迹（不做 JSON 美化）
     // 审查条目4：expanded 不以 name/summary 为 key——流式期间 arguments 增长会重置用户展开态；
-    // 无 key remember（位置记忆），detailText 仍按 summary 缓存刷新
-    var expanded by remember { mutableStateOf(false) }
+    // 无 key remember（位置记忆），detailText 仍按 summary 缓存刷新；「详细」模式默认展开
+    var expanded by remember { mutableStateOf(stepDetail == UiPrefs.StepDetail.Detailed) }
+    val shownDetail = if (codeRaw) rawText else detailText
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(24.dp)
                 .clip(RoundedCornerShape(DshRadiusSm))
-                .clickable { expanded = !expanded },
+                .then(if (concise) Modifier else Modifier.clickable { expanded = !expanded }), // 简洁：禁展开
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
@@ -299,21 +313,26 @@ private fun ExpandableToolRow(
                 color = c.labelPrimary,
                 maxLines = 1,
             )
-            Spacer(Modifier.width(8.dp))
-            Dot(2.dp, c.labelTertiary)
-            Spacer(Modifier.width(2.dp))
-            Dot(2.dp, c.labelTertiary)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.labelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            if (!concise) {
+                // 简洁模式：隐藏参数摘要，只留标题行（§1 工作步骤展示）
+                Spacer(Modifier.width(8.dp))
+                Dot(2.dp, c.labelTertiary)
+                Spacer(Modifier.width(2.dp))
+                Dot(2.dp, c.labelTertiary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.labelTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
         }
-        if (expanded) {
+        if (expanded && !concise) {
             // S3：展开区可复制
             Surface(
                 color = c.codeBlockBg,
@@ -338,12 +357,12 @@ private fun ExpandableToolRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = c.accent,
                             modifier = Modifier.clickable {
-                                clipboard.setText(AnnotatedString(detailText))
+                                clipboard.setText(AnnotatedString(shownDetail))
                             },
                         )
                     }
                     Text(
-                        text = detailText,
+                        text = shownDetail,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = c.labelPrimary,
                         modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp).fillMaxWidth(),

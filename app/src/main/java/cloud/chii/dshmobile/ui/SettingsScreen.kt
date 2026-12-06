@@ -28,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,12 +47,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.CrashHook
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.design.pressScale
 import cloud.chii.dshmobile.feature.glm.GlmExperimentDialog
+import cloud.chii.dshmobile.data.presetDisplayName
 import cloud.chii.dshmobile.store.UiPrefs
 import cloud.chii.dshmobile.ui.icons.DshIcon
 import cloud.chii.dshmobile.ui.icons.DshIcons
@@ -59,9 +63,9 @@ import cloud.chii.dshmobile.ui.icons.DshIcons
 /**
  * 设置页（规范 §1）：ModalBottomSheet（与 ModelPickerSheet 同一弹层形态），
  * tab = 常规 / 关于。General 行视觉：上下 16dp padding、0.5dp 底部分隔线、title 14sp + desc 12sp
- * tertiary、右对齐控件 36dp 高。抽屉原「崩溃日志 / 实验功能」两行迁入本页（§1 实现要点）；
- * 权限模式入口在会话内 composer（12-06 反馈：会话级设置不放全局设置页）。
- * 不放安卓端无对应能力的行（语言 / 开发者工具 / 快捷键等），不造假开关。
+ * tertiary、右对齐控件 36dp 高。抽屉原「崩溃日志 / 实验功能」两行迁入本页（§1 实现要点）。
+ * 常规页对齐 native DSH General：默认权限模式 / 语言 / 外观 / 字号 / 工作步骤 / 代码工作视图 /
+ * 快捷键 / 繁忙发送 / 性能与用量。无真实渲染能力的项（语言等）存值 + 描述说明范围，不灰显不造假行为。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +78,7 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var showCrashDialog by remember { mutableStateOf(false) }
     var crashFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+    var showShortcutDialog by remember { mutableStateOf(false) } // §1 快捷键：列出真实存在的按键行为
     // （权限入口在会话内 composer 的权限 pill / /permission 命令——12-06 反馈：设置页不放会话级设置）
     val glmExperimentEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
@@ -105,17 +110,168 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     ) {
                         AppearanceSelector(appearance) { UiPrefs.setAppearance(it) }
                     }
-                    // ---- Enter 行为（无实现：灰显占位，不造假开关）----
+                    // ---- 新会话默认权限模式（§1 default_permission：存 preset id；
+                    //      新会话创建成功后经 SettingsStore.applyDefaultPermission 走 /permission 通道应用）----
+                    val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()
+                    val defaultPerm by UiPrefs.defaultPermission.collectAsStateWithLifecycle()
                     SettingsRow(
-                        title = "Enter 行为",
-                        desc = "发送 / 换行 / 排队",
-                        value = "暂不支持",
-                        enabled = false,
+                        title = "新会话默认权限模式",
+                        desc = "新会话创建后自动应用该权限模式",
+                    ) {
+                        MenuSelector(
+                            currentLabel = permissionLabel(defaultPerm, permOptions),
+                            contentDescription = "选择新会话默认权限模式",
+                            onOpen = { vm.loadPermissions() }, // 展开时拉目录（一次即可，失败可重试）
+                            options = buildList {
+                                add("" to "不预设")
+                                permOptions.orEmpty().forEach { add(it.value to presetDisplayName(it)) }
+                            },
+                            onSelect = { UiPrefs.setDefaultPermission(it) },
+                        )
+                    }
+                    // ---- 语言（§1 language：存值待渲染——应用内文案当前仅中文，不假装切换）----
+                    val language by UiPrefs.language.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "语言",
+                        desc = "应用内文案当前仅中文（偏好已保存，文案本地化待后续版本）",
+                    ) {
+                        MenuSelector(
+                            currentLabel = when (language) {
+                                UiPrefs.Language.Chinese -> "中文"
+                                UiPrefs.Language.English -> "English"
+                                UiPrefs.Language.System -> "跟随系统"
+                            },
+                            contentDescription = "选择语言",
+                            options = listOf(
+                                UiPrefs.Language.Chinese to "中文",
+                                UiPrefs.Language.English to "English",
+                                UiPrefs.Language.System to "跟随系统",
+                            ),
+                            onSelect = { UiPrefs.setLanguage(it) },
+                        )
+                    }
+                    // ---- 字号大小（§1 font-size：12–20；会话消息文本经 LocalChatFontScale 应用）----
+                    val fontSize by UiPrefs.fontSize.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "字号大小",
+                        desc = "仅影响会话内容字号",
+                    ) {
+                        FontSizeStepper(
+                            size = fontSize,
+                            onMinus = { UiPrefs.setFontSize(fontSize - 1) },
+                            onPlus = { UiPrefs.setFontSize(fontSize + 1) },
+                        )
+                    }
+                    // ---- 工作步骤展示（§1 step-detail：接工具行渲染——简洁隐藏摘要且禁展开，详细默认展开）----
+                    val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "工作步骤展示",
+                        desc = "简洁：工具行只留标题；标准：摘要可展开；详细：默认展开详情",
+                    ) {
+                        MenuSelector(
+                            currentLabel = when (stepDetail) {
+                                UiPrefs.StepDetail.Concise -> "简洁"
+                                UiPrefs.StepDetail.Standard -> "标准"
+                                UiPrefs.StepDetail.Detailed -> "详细"
+                            },
+                            contentDescription = "选择工作步骤展示",
+                            options = listOf(
+                                UiPrefs.StepDetail.Concise to "简洁",
+                                UiPrefs.StepDetail.Standard to "标准",
+                                UiPrefs.StepDetail.Detailed to "详细",
+                            ),
+                            onSelect = { UiPrefs.setStepDetail(it) },
+                        )
+                    }
+                    // ---- 工作步骤收起时机（§1 step-collapse：存值待渲染——当前步骤卡片为逐条平铺，
+                    //      无自动收起分组；偏好已保存，待步骤分组/收起渲染接入后生效）----
+                    val stepCollapse by UiPrefs.stepCollapse.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "工作步骤收起时机",
+                        desc = "回答结束后 / 立即 / 手动；当前无收起分组渲染，偏好已保存待接入",
+                    ) {
+                        MenuSelector(
+                            currentLabel = when (stepCollapse) {
+                                UiPrefs.StepCollapse.AfterReply -> "回答结束后"
+                                UiPrefs.StepCollapse.Immediate -> "立即"
+                                UiPrefs.StepCollapse.Manual -> "手动"
+                            },
+                            contentDescription = "选择工作步骤收起时机",
+                            options = listOf(
+                                UiPrefs.StepCollapse.AfterReply to "回答结束后",
+                                UiPrefs.StepCollapse.Immediate to "立即",
+                                UiPrefs.StepCollapse.Manual to "手动",
+                            ),
+                            onSelect = { UiPrefs.setStepCollapse(it) },
+                        )
+                    }
+                    // ---- 收起后显示的回复（§1 step-reply-filter：存值待渲染——影响步骤收起后保留哪些回复；
+                    //      当前无对应折叠渲染，偏好已保存待接入）----
+                    val replyFilter by UiPrefs.stepReplyFilter.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "收起后显示的回复",
+                        desc = "步骤收起后保留全部 / 仅最终回复 / 仅摘要；当前无对应折叠渲染，偏好已保存待接入",
+                    ) {
+                        MenuSelector(
+                            currentLabel = when (replyFilter) {
+                                UiPrefs.StepReplyFilter.All -> "全部回复"
+                                UiPrefs.StepReplyFilter.FinalOnly -> "仅最终回复"
+                                UiPrefs.StepReplyFilter.Summary -> "仅摘要"
+                            },
+                            contentDescription = "选择收起后显示的回复",
+                            options = listOf(
+                                UiPrefs.StepReplyFilter.All to "全部回复",
+                                UiPrefs.StepReplyFilter.FinalOnly to "仅最终回复",
+                                UiPrefs.StepReplyFilter.Summary to "仅摘要",
+                            ),
+                            onSelect = { UiPrefs.setStepReplyFilter(it) },
+                        )
+                    }
+                    // ---- 显示代码工作视图（§1 code-view：接工具行渲染——展开区改显原始调用/输出轨迹）----
+                    val codeView by UiPrefs.codeView.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "显示代码工作视图",
+                        desc = "开启后工具行展开区显示原始调用 / 输出轨迹（不做 JSON 美化）",
+                    ) {
+                        Switch(
+                            checked = codeView,
+                            onCheckedChange = { UiPrefs.setCodeView(it) },
+                            modifier = Modifier.height(36.dp),
+                        )
+                    }
+                    // ---- 快捷键（§1 shortcuts：只列 Composer 物理键盘真实存在的按键行为）----
+                    SettingsRow(
+                        title = "快捷键",
+                        desc = "物理键盘可用按键操作",
+                        value = "查看",
+                        onClick = { showShortcutDialog = true },
                     )
-                    // ---- 统计胶囊显示（full/compact/隐藏；ComposerDock 尊重该偏好）----
+                    // ---- 繁忙时的发送行为（§1 busy-send：接 ChatStore 发送路径的真实策略；
+                    //      替代原「Enter 行为」灰显占位行）----
+                    val busySend by UiPrefs.busySend.collectAsStateWithLifecycle()
+                    SettingsRow(
+                        title = "繁忙时的发送行为",
+                        desc = "智能体运行中点发送：排队=回合结束后自动发；追加=直接入网关队列；阻止=不发送",
+                    ) {
+                        MenuSelector(
+                            currentLabel = when (busySend) {
+                                UiPrefs.BusySend.Queue -> "排队发送"
+                                UiPrefs.BusySend.Append -> "直接追加"
+                                UiPrefs.BusySend.Block -> "阻止"
+                            },
+                            contentDescription = "选择繁忙时的发送行为",
+                            options = listOf(
+                                UiPrefs.BusySend.Queue to "排队发送",
+                                UiPrefs.BusySend.Append to "直接追加",
+                                UiPrefs.BusySend.Block to "阻止",
+                            ),
+                            onSelect = { UiPrefs.setBusySend(it) },
+                        )
+                    }
+                    // ---- 性能与用量详细程度（§1 performance-usage，原「统计胶囊」改名；键 stats_capsule 保留现值迁移）----
                     val capsule by UiPrefs.statsCapsule.collectAsStateWithLifecycle()
                     SettingsRow(
-                        title = "统计胶囊",
+                        title = "性能与用量详细程度",
                         desc = "输入框下方的活动 / 用量读数（隐藏仍保留上下文环）",
                     ) {
                         CapsuleSelector(capsule) { UiPrefs.setStatsCapsule(it) }
@@ -162,6 +318,9 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
 
     if (showExperimentDialog) {
         GlmExperimentDialog(vm = vm, onDismiss = { showExperimentDialog = false })
+    }
+    if (showShortcutDialog) {
+        ShortcutDialog(onDismiss = { showShortcutDialog = false })
     }
     if (showCrashDialog) {
         CrashLogDialog(
@@ -295,6 +454,137 @@ private fun AppearanceSelector(current: UiPrefs.Appearance, onSelect: (UiPrefs.A
             )
         }
     }
+}
+
+/** 通用下拉选择（§1 General 右控件）：36dp 行 + DropdownMenu，options = 值 to 标签；onOpen 在展开时触发（如拉目录）。 */
+@Composable
+private fun <T> MenuSelector(
+    currentLabel: String,
+    contentDescription: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    onOpen: () -> Unit = {},
+) {
+    val c = DshTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    onOpen()
+                    open = true
+                }
+                .padding(horizontal = 10.dp)
+                .semantics { this.contentDescription = contentDescription },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(currentLabel, fontSize = 12.sp, color = c.labelSecondary, maxLines = 1)
+            DshIcon(DshIcons.More, contentDescription = null, tint = c.labelTertiary)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.bgLayer) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label, fontSize = 12.sp, color = c.labelPrimary) },
+                    onClick = {
+                        open = false
+                        onSelect(value)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 字号大小步进器（§1 font-size）：− / 数字 / +，范围 UiPrefs.FONT_MIN–FONT_MAX，控件高 36dp。 */
+@Composable
+private fun FontSizeStepper(size: Int, onMinus: () -> Unit, onPlus: () -> Unit) {
+    val c = DshTheme.colors
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(c.hover),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "−",
+            fontSize = 16.sp,
+            color = if (size > UiPrefs.FONT_MIN) c.labelPrimary else c.labelTertiary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = size > UiPrefs.FONT_MIN, onClick = onMinus)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+        Text(
+            "$size",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.labelPrimary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Text(
+            "+",
+            fontSize = 16.sp,
+            color = if (size < UiPrefs.FONT_MAX) c.labelPrimary else c.labelTertiary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = size < UiPrefs.FONT_MAX, onClick = onPlus)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** 默认权限模式当前值文案：空 = 不预设；目录未含该 id 时回显原始值（避免空白）。 */
+private fun permissionLabel(presetId: String, options: List<cloud.chii.dshmobile.data.PresetOptionUi>?): String {
+    if (presetId.isBlank()) return "不预设"
+    return options.orEmpty().firstOrNull { it.value == presetId }?.let { presetDisplayName(it) } ?: presetId
+}
+
+/**
+ * 快捷键对话框（§1 shortcuts）：只列 App 实际支持的物理键盘行为
+ * （Composer 输入框 onPreviewKeyEvent：仅斜杠命令菜单处理 ↑/↓/Enter/Esc）；
+ * 未实现的行为（如 Enter 发送）不列出，不编造。
+ */
+@Composable
+private fun ShortcutDialog(onDismiss: () -> Unit) {
+    val c = DshTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("快捷键", color = c.labelPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "↑ / ↓" to "斜杠命令菜单：移动高亮",
+                    "Enter" to "斜杠命令菜单：执行高亮命令",
+                    "Esc" to "斜杠命令菜单：关闭菜单",
+                ).forEach { (key, desc) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            key,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.labelPrimary,
+                            modifier = Modifier.width(72.dp),
+                        )
+                        Text(desc, fontSize = 12.sp, color = c.labelSecondary)
+                    }
+                }
+                Text(
+                    "以上为当前版本实际支持的按键操作（输入框物理键盘）；Enter 发送等尚不支持。",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = c.labelTertiary,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭", color = c.brandPrimary) }
+        },
+        containerColor = c.bgLayer,
+    )
 }
 
 /** 统计胶囊三段选择（§1 performance-usage）：完整 / 紧凑 / 隐藏。 */

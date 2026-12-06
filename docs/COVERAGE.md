@@ -6,14 +6,18 @@
 未到排期阶段前豁免；**新增超标文件必须在此登记，否则 check.sh 失败**。
 行数为登记时现值，check.sh 只按路径精确匹配豁免（行数列仅供参考）。
 
-| 文件 | 行数 | 拆分排期 |
-| --- | --- | --- |
-| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1308 | 阶段 1.1/1.2 ChatNode 键控模型 + 渲染器注册表落地时拆分 |
-| `app/src/main/java/cloud/chii/dshmobile/store/ChatStore.kt` | 881 | 阶段 3.1 真队列（删 busyQueue）时拆分 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 708 | 阶段 4.3 动态命令目录时 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 707 | 阶段 4.1 会话列表实时化时 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/components/Composer.kt` | 605 | 阶段 3.5 composer 上方栈重构时 |
-| `app/src/main/java/cloud/chii/dshmobile/store/SessionListStore.kt` | 605 | 阶段 4.1 会话列表实时化时 |
+| 文件 | 行数 | 拆分排期 | 到期条件 |
+| --- | --- | --- | --- |
+| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1308 | ChatNode 键控模型 + 渲染器注册表落地时拆分（渲染主干，批2 A2 会大改） | 批2 |
+| `app/src/main/java/cloud/chii/dshmobile/store/ChatStore.kt` | 881 | 真队列落地后拆分（状态主干，批2 A2/A5 会碰它） | 批2 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 708 | 动态命令目录接入后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 707 | 会话列表实时化收尾后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/components/Composer.kt` | 605 | composer 上方栈重构后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/store/SessionListStore.kt` | 605 | 会话列表实时化收尾后拆分 | 2027-02-28 |
+
+到期条件（check.sh 段 [d] 强制）只接受两种形式：日期 `YYYY-MM-DD`（已过即 FAIL，
+需拆分或重新登记并给理由）或批次名 `批1`/`批2`/`批3`（对应指导书批次；
+批次完成后该豁免即失效）。不接受"阶段 X 时"这类已完成阶段的引用。
 
 ## 登记表（人工维护，scripts/coverage.py 读取）
 
@@ -31,19 +35,19 @@
 | `directoryPicker/pick` | endpoint | 不做 | 同上 |
 | `goals/complete` | endpoint | 不做 | 手机端目标完结由会话内 /goal 与宿主生命周期驱动，不提供手动完结入口 |
 | `goals/create` | endpoint | 不做 | 手机端不手动建目标（GoalBar 只管理当前目标，方案 3.3） |
-| `goals/get` | endpoint | 排期 | 阶段 3.3 GoalBar 复查项：若 GoalBar 需要主动拉取当前目标视图则接入 |
+| `goals/get` | endpoint | 排期 | GoalBar 主动拉取目标视图（复查项；RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `remoteAccess/follow` | endpoint | 不做 | 直连/网关形态下手机不消费宿主访问控制事件流 |
 | `schedule/deleteInactive` | endpoint | 不做 | 危险的批量删除动作，手机端防误触原则下不提供 |
-| `schedule/deliveryLimits` | endpoint | 排期 | 阶段 4.5 简化规则编辑器若需要展示投递限制则接入 |
-| `schedule/history` | endpoint | 排期 | 阶段 4.5 schedule 列表页附带执行历史 |
-| `schedule/list` | endpoint | 排期 | 阶段 4.5 schedule 列表页 |
-| `schedule/view` | endpoint | 排期 | 阶段 4.5 schedule 详情查看 |
+| `schedule/deliveryLimits` | endpoint | 排期 | 规则编辑器展示投递限制（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
+| `schedule/history` | endpoint | 排期 | schedule 列表页附带执行历史（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
+| `schedule/list` | endpoint | 排期 | schedule 列表页（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
+| `schedule/view` | endpoint | 排期 | schedule 详情查看（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `session/canOpenWorkspacePath` | endpoint | 不做 | 判掉清单「open-in-app」：手机无宿主文件系统可打开 |
 | `session/events` | endpoint | 不做 | 旧版事件读取通道；安卓统一走 `$events` 流 + `session/follow` |
 | `session/initializeDefaultModel` | endpoint | 不做 | 模型默认值初始化属宿主首启流程，手机不代劳 |
 | `session/observeEvent` | endpoint | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
 | `session/observeProjections` | endpoint | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
-| `session/observeState` | endpoint | 排期 | 阶段 4.8：session/state + observeState 作为 running/pending 权威源 |
+| `session/observeState` | endpoint | 排期 | running/pending 权威源收尾（session/state 已覆盖；observeState 对应指导书 B4）→ 到期 批3 |
 | `session/openWorkspacePath` | endpoint | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
 | `session/wait` | endpoint | 不做 | 手机端以推送事件驱动 UI，不主动阻塞等待会话静止 |
 | `session/workspacePathApplications` | endpoint | 不做 | 同 openWorkspacePath 家族：宿主桌面 open-in-app 专属 |
@@ -73,17 +77,17 @@
 | `workspaceFiles/readBytes` | endpoint | 不做 | 同上 |
 | `workspaceFiles/search` | endpoint | 不做 | 同上 |
 | `workspaceFiles/stat` | endpoint | 不做 | 同上 |
-| `feedback/message-delete` | event | 排期 | 阶段 3.8 消息动作栏：删除动作回显（赞踩先接，删除后续） |
-| `feedback/message-put` | event | 排期 | 阶段 3.8 消息动作栏：消息编辑回显 |
+| `feedback/message-delete` | event | 排期 | 消息删除回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
+| `feedback/message-put` | event | 排期 | 消息编辑回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
 | `session-log-deepseek/delivery-accepted` | event | 不做 | 宿主投递日志遥测，无用户可感知 UI 节点 |
 | `session/end-seed` | event | 不做 | 种子事件，不产生 UI 节点（回放中落未知白名单即可） |
 | `subagent/model-selection-policy` | event | 不做 | 模型选择策略元数据，无 UI 呈现 |
 | `team/message/delivered` | event | 不做 | 判掉清单「团队任务板只读留展示」：投递队列不渲染 |
 | `team/message/queued` | event | 不做 | 同上 |
-| `tool/ptc-dispatch` | event | 排期 | 阶段后续评估：PTC 调度是否需要在工具卡呈现进度 |
-| `tool/ptc-dispatch-start` | event | 排期 | 阶段后续评估：同上 |
+| `tool/ptc-dispatch` | event | 排期 | PTC 调度工具卡进度（待评估）→ 到期 2027-02-28 |
+| `tool/ptc-dispatch-start` | event | 排期 | PTC 调度工具卡进度（待评估，同上）→ 到期 2027-02-28 |
 | `web/deepseek-search-llm-request` | event | 不做 | 内部搜索 LLM 请求日志，无 UI 节点 |
-| `workspace/changes` | event | 排期 | 阶段 4.7：turn 尾变更文件卡可直接由该事件驱动 |
+| `workspace/changes` | event | 排期 | turn 尾变更文件卡（对应指导书 A5）→ 到期 批2 |
 | 审批「始终允许」（always allow） | event | 不做 | 原生交互通道无此 outcome（dsh-user-approval/src/types.ts:34 联合类型；ApprovalPanel.tsx:16-17 只接 allowed-once/rejected；未知值被服务端 fail-closed 成 unavailable）；待原生暴露真实 policy 通道后补（阶段 3.6 复查项） |
 
 <!-- coverage-matrix:start（本区间由 scripts/coverage.py 生成，勿手改） -->
@@ -112,7 +116,7 @@
 | `goals/complete` | 不做 | 手机端目标完结由会话内 /goal 与宿主生命周期驱动，不提供手动完结入口 |
 | `goals/create` | 不做 | 手机端不手动建目标（GoalBar 只管理当前目标，方案 3.3） |
 | `goals/edit` | 已覆盖 | data/RemoteSpec.kt:225 |
-| `goals/get` | 排期 | 阶段 3.3 GoalBar 复查项：若 GoalBar 需要主动拉取当前目标视图则接入 |
+| `goals/get` | 排期 | GoalBar 主动拉取目标视图（复查项；RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `goals/pause` | 已覆盖 | data/RemoteSpec.kt:228 |
 | `goals/resume` | 已覆盖 | data/RemoteSpec.kt:231 |
 | `job/follow` | 已覆盖 | data/RemoteSpec.kt:176 |
@@ -126,12 +130,12 @@
 | `schedule/catalog` | 已覆盖 | data/RemoteSpec.kt:210 |
 | `schedule/create` | 已覆盖 | data/RemoteSpec.kt:213 |
 | `schedule/deleteInactive` | 不做 | 危险的批量删除动作，手机端防误触原则下不提供 |
-| `schedule/deliveryLimits` | 排期 | 阶段 4.5 简化规则编辑器若需要展示投递限制则接入 |
+| `schedule/deliveryLimits` | 排期 | 规则编辑器展示投递限制（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `schedule/edit` | 已覆盖 | data/RemoteSpec.kt:216 |
-| `schedule/history` | 排期 | 阶段 4.5 schedule 列表页附带执行历史 |
-| `schedule/list` | 排期 | 阶段 4.5 schedule 列表页 |
+| `schedule/history` | 排期 | schedule 列表页附带执行历史（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
+| `schedule/list` | 排期 | schedule 列表页（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `schedule/run` | 已覆盖 | data/RemoteSpec.kt:219 |
-| `schedule/view` | 排期 | 阶段 4.5 schedule 详情查看 |
+| `schedule/view` | 排期 | schedule 详情查看（RemoteSpec.kt 未声明，仍未接入）→ 到期 2027-02-28 |
 | `session/attachment` | 已覆盖 | data/RemoteSpec.kt:71 |
 | `session/canOpenWorkspacePath` | 不做 | 判掉清单「open-in-app」：手机无宿主文件系统可打开 |
 | `session/cancel` | 已覆盖 | data/RemoteSpec.kt:59 |
@@ -145,7 +149,7 @@
 | `session/modelCatalog` | 已覆盖 | data/RemoteSpec.kt:88 |
 | `session/observeEvent` | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
 | `session/observeProjections` | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
-| `session/observeState` | 排期 | 阶段 4.8：session/state + observeState 作为 running/pending 权威源 |
+| `session/observeState` | 排期 | running/pending 权威源收尾（session/state 已覆盖；observeState 对应指导书 B4）→ 到期 批3 |
 | `session/openWorkspacePath` | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
 | `session/page` | 已覆盖 | data/RemoteSpec.kt:68 |
 | `session/projections` | 已覆盖 | data/RemoteSpec.kt:65 |
@@ -209,8 +213,8 @@
 | `compaction/summary` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:72 |
 | `deliverables/presented` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:84 |
 | `developer/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:565 |
-| `feedback/message-delete` | 排期 | 阶段 3.8 消息动作栏：删除动作回显（赞踩先接，删除后续） |
-| `feedback/message-put` | 排期 | 阶段 3.8 消息动作栏：消息编辑回显 |
+| `feedback/message-delete` | 排期 | 消息删除回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
+| `feedback/message-put` | 排期 | 消息编辑回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
 | `feedback/record` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:78 |
 | `goal/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:563 |
 | `hook/invoked` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:86 |
@@ -248,14 +252,14 @@
 | `tool-workflow/run-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
 | `tool-workflow/run-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
 | `tool/call` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:101 |
-| `tool/ptc-dispatch` | 排期 | 阶段后续评估：PTC 调度是否需要在工具卡呈现进度 |
-| `tool/ptc-dispatch-start` | 排期 | 阶段后续评估：同上 |
+| `tool/ptc-dispatch` | 排期 | PTC 调度工具卡进度（待评估）→ 到期 2027-02-28 |
+| `tool/ptc-dispatch-start` | 排期 | PTC 调度工具卡进度（待评估，同上）→ 到期 2027-02-28 |
 | `tool/result` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:119 |
 | `turn/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:488 |
 | `turn/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:473 |
 | `user/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:35 |
 | `web/deepseek-search-llm-request` | 不做 | 内部搜索 LLM 请求日志，无 UI 节点 |
 | `working-directory/change` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:82 |
-| `workspace/changes` | 排期 | 阶段 4.7：turn 尾变更文件卡可直接由该事件驱动 |
+| `workspace/changes` | 排期 | turn 尾变更文件卡（对应指导书 A5）→ 到期 批2 |
 
 <!-- coverage-matrix:end -->

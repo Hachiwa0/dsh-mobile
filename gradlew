@@ -205,6 +205,13 @@ fi
 # Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
 DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 
+# B3/WSL2 构建可复现：本机 WSL2 内核上 IPv4-mapped 回环 socket 收不到连接，
+# 客户端必须以 IPv6 回环（::1）连接 Gradle daemon（详见 docs/ENV.md）。
+# 默认注入该 JVM 属性，用户已显式设置 JDK_JAVA_OPTIONS 时尊重用户值。
+if [ -z "${JDK_JAVA_OPTIONS:-}" ]; then
+    export JDK_JAVA_OPTIONS="-Djava.net.preferIPv6Addresses=true"
+fi
+
 # Collect all arguments for the java command:
 #   * DEFAULT_JVM_OPTS, JAVA_OPTS, JAVA_OPTS, and optsEnvironmentVar are not allowed to contain shell fragments,
 #     and any embedded shellness will be escaped.

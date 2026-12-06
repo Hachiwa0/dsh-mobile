@@ -20,8 +20,10 @@
     （两处都是 `"{prefix}/{suffix}"` 形态的字面量，直接按字面量抓取）。
   * 差集（原生有、安卓无）必须在 docs/COVERAGE.md「登记表」里有条目
     （状态 = 不做 / 排期），否则本脚本退出非 0（CI 红）。
-  * CI 说明：CI 环境通常没有原生源码，此时本脚本输出 SKIP 并以 0 退出
-    （作为可选 CI 步骤）；本地开发机（有 ~/.local/dsh-global 安装）跑它是硬门禁。
+  * 数据来源两级（B1）：
+      1. 本机有原生源码（~/.local/dsh-global 安装）→ 现扫源码，语义不变；
+      2. 无原生源码（CI）→ 读 scripts/native-contract.json 契约快照；
+      3. 两者皆无 → exit 1（硬失败，不再 SKIP 0）。
     基路径可用环境变量 DSH_NATIVE_SRC 或命令行第 1 参覆盖。
 
 用法：python3 scripts/coverage.py [native_base]   （仓库根目录执行）
@@ -33,6 +35,8 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COVERAGE_MD = os.path.join(REPO, "docs", "COVERAGE.md")
+# 原生契约快照（B1）：无原生源码时（CI）的二级数据来源，由 export-native-contract.py 生成并随仓库提交。
+CONTRACT_JSON = os.path.join(REPO, "scripts", "native-contract.json")
 ANDROID_MAIN = os.path.join(REPO, "app", "src", "main", "java")
 # 默认原生基路径：本机 DSH 安装内的 @deepseek-ai 包目录；不存在时脚本 SKIP。
 DEFAULT_NATIVE_BASE = os.path.expanduser(
@@ -238,22 +242,48 @@ def write_matrix_section(endpoint_rows, event_rows, stats, failures):
         print("WARN: 以下包含 @Remote 但未能解析出端点（请人工核对）：%s" % ", ".join(failures))
 
 
+def load_contract_snapshot():
+    """读契约快照 native-contract.json（B1 二级来源）。
+
+    返回 ({端点名: 依据}, {事件名: 依据}, 版本号)；文件缺失或结构不对时返回 (None, None, None)。
+    """
+    if not os.path.isfile(CONTRACT_JSON):
+        return None, None, None
+    try:
+        import json
+        with open(CONTRACT_JSON, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print("FAIL: 契约快照 %s 无法解析：%s" % (CONTRACT_JSON, exc))
+        return None, None, None
+    ref = "native-contract.json (%s)" % data.get("version", "?")
+    endpoints = dict.fromkeys(data.get("endpoints", []), ref)
+    events = dict.fromkeys(data.get("events", []), ref)
+    return endpoints, events, data.get("version", "?")
+
+
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DSH_NATIVE_SRC", DEFAULT_NATIVE_BASE)
+    # 两级来源（B1）：有原生源码 → 现扫（语义不变）；无 → 读契约快照；皆无 → 硬失败 exit 1。
     if not os.path.isdir(base):
-        # CI 无原生源码：SKIP 并以 0 退出（本地门禁语义见文件头注释）
-        print("SKIP: 原生源码基路径不存在（%s）——覆盖矩阵门禁仅在本地执行；"
-              "CI 上此步骤为可选放行。" % base)
-        return 0
-
-    native_ep, ep_failures = parse_native_endpoints(base)
+        native_ep, native_ev, ver = load_contract_snapshot()
+        if native_ep is None:
+            print("FAIL: 原生源码基路径不存在（%s），且契约快照 %s 缺失或不可读。" % (base, CONTRACT_JSON))
+            print("处理方式：在有 DSH 安装的开发机上运行 python3 scripts/export-native-contract.py，"
+                  "生成 scripts/native-contract.json 并提交进仓库。")
+            return 1
+        ep_failures = []
+        base_desc = "契约快照 scripts/native-contract.json（DSH 版本 %s，非现扫）" % ver
+    else:
+        native_ep, ep_failures = parse_native_endpoints(base)
+        native_ev = parse_native_events(base)
+        base_desc = base
     android_ep = parse_android_endpoints()
-    native_ev = parse_native_events(base)
     android_ev = parse_android_events()
     registry = parse_registry()
 
     missing, ep_rows, ev_rows = [], [], []
-    stats = dict(base=base, ep_total=len(native_ep), ep_covered=0, ep_wont=0,
+    stats = dict(base=base_desc, ep_total=len(native_ep), ep_covered=0, ep_wont=0,
                  ep_scheduled=0, ep_fail=ep_failures,
                  ev_total=len(native_ev), ev_covered=0, ev_wont=0, ev_scheduled=0)
 

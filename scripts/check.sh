@@ -3,7 +3,9 @@
 #  a) data/domain 层空 catch 应为空（允许带 "intentional" 标记注释的）；
 #  b) app/src 下禁止 Channel.UNLIMITED；
 #  c) git 追踪文件里不得出现敏感文件（keystore|jks|token|secret|apk）；
-#  d) app/src/main/java 下 .kt 单文件 ≤600 行（docs/COVERAGE.md 白名单豁免，5.3）。
+#  d) app/src/main/java 下 .kt 单文件 ≤600 行（docs/COVERAGE.md 白名单豁免，5.3），
+#     并校验豁免到期条件（日期/批次 批1-批3）与登记表「排期」上限（B2）；
+#  e) 环境自检：java 主版本 ∈[17,24]、Android SDK 存在（B3）。
 # 用法：scripts/check.sh   （在仓库根目录执行；退出码 0 = 通过）
 set -u
 cd "$(dirname "$0")/.."
@@ -84,6 +86,104 @@ if [ -n "$violation" ]; then
 else
   echo "OK: 无白名单外超标文件（白名单豁免 $(printf '%s\n' "$whitelist" | grep -c .) 个）"
 fi
+
+echo "== [d2] 豁免到期条件检查（B2：消灭永久豁免） =="
+# 白名单「到期条件」列只接受：日期 YYYY-MM-DD（已过即失效）或批次名 批1/批2/批3；
+# 登记表中「排期」条目的依据必须携带日期或批次，且端点/事件各自「排期」总数 ≤6。
+# 契约批次集合：对应指导书（深度对齐指导书-20261207.md）的 批1/批2/批3。
+today=$(date +%Y-%m-%d)
+awk -v today="$today" '
+  /^## 行数门禁白名单/ {sec="wl"; next}
+  /^## 登记表/ {sec="reg"; next}
+  /^## / {sec=""; next}
+  /^\|/ && sec != "" {
+    n = split($0, c, "|")
+    for (i in c) gsub(/^[ \t]+|[ \t]+$/, "", c[i])
+    if (c[2] ~ /^-+$/ || c[2] == "文件" || c[2] == "条目") next
+  }
+  /^\|/ && sec == "wl" {
+    # c[2]=文件 c[3]=行数 c[4]=拆分排期 c[5]=到期条件
+    path = c[2]; gsub(/`/, "", path)
+    expiry = c[5]
+    if (expiry == "") { printf "WL-EXPIRY-MISSING %s（白名单缺「到期条件」列）\n", path; next }
+    if (expiry ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) {
+      if (expiry <= today) printf "WL-EXPIRED %s（豁免已于 %s 到期，请拆分或重新登记并给理由）\n", path, expiry
+    } else if (expiry !~ /^批[123]$/) {
+      printf "WL-BAD-EXPIRY %s（到期条件「%s」非法：只接受 YYYY-MM-DD 或 批1/批2/批3，不接受已完成阶段名）\n", path, expiry
+    }
+    next
+  }
+  /^\|/ && sec == "reg" {
+    # c[2]=`id` c[3]=类型 c[4]=状态 c[5]=依据
+    st = c[4]; why = c[5]
+    if (st != "排期") next
+    if (why ~ /到期/) {
+      match(why, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]|批[0-9]+/)
+      tok = substr(why, RSTART, RLENGTH)
+      if (tok ~ /^[0-9]/ && tok <= today)
+        printf "REG-EXPIRED %s（排期已于 %s 到期，请实现或重新排期）\n", c[2], tok
+      else if (tok ~ /^批[0-9]+$/ && tok !~ /^批[123]$/)
+        printf "REG-BAD-EXPIRY %s（批次「%s」不在批次集合 {批1,批2,批3}）\n", c[2], tok
+    } else {
+      printf "REG-NO-EXPIRY %s（排期依据未携带到期日期 YYYY-MM-DD 或批次 批1/批2/批3）\n", c[2]
+    }
+    if (c[3] == "endpoint") ep_sched++
+    else if (c[3] == "event") ev_sched++
+    next
+  }
+  END {
+    if (ep_sched > 6) printf "REG-TOO-MANY endpoint 排期 %d 条（>6：排期不得成为第二类「不做」，请实现或改判）\n", ep_sched
+    if (ev_sched > 6) printf "REG-TOO-MANY event 排期 %d 条（>6）\n", ev_sched
+  }
+' docs/COVERAGE.md > /tmp/check_d2.txt
+d2_problems=$(grep -v '^$' /tmp/check_d2.txt || true)
+rm -f /tmp/check_d2.txt
+if [ -n "$d2_problems" ]; then
+  echo "FAIL: 豁免到期条件检查未通过："
+  echo "$d2_problems" | sed 's/^/  /'
+  fail=1
+else
+  echo "OK: 白名单到期条件与登记表排期均合规（带日期或批次 批1/批2/批3，且未到期）"
+fi
+
+echo "== [e] 环境自检（B3：构建可复现） =="
+# 1) java 主版本 ∈ [17,24]（Gradle 8.14 支持范围；25+ 会报 daemon 连接失败这种难懂错误）
+java_ok=1
+if command -v java >/dev/null 2>&1; then
+  # B3：优先读 JAVA_HOME（与 Gradle daemon 实际使用的 JVM 一致），其次 PATH
+  JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/java}"
+  JAVA_BIN="${JAVA_BIN:-java}"
+  jv=$("$JAVA_BIN" -version 2>&1 | head -1 | sed -n 's/.*version "\([0-9]*\).*/\1/p')
+  if [ -z "$jv" ]; then
+    echo "FAIL: 无法解析 java 版本（java -version 输出异常），请检查 JAVA_HOME。"
+    java_ok=0
+  elif [ "$jv" -lt 17 ] || [ "$jv" -gt 22 ]; then
+    echo "FAIL: 默认 java 主版本为 $jv，超出 Gradle 8.14 支持范围 [17,24]（常见报错是 \"Could not connect to the Gradle daemon\"）。"
+    echo "  处理：export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64（见 docs/ENV.md）；"
+    echo "  工程已配置 jvmToolchain(21)，Gradle 会在 run 时自动定位 JDK 21，但守护进程仍按 JAVA_HOME 启动。"
+    java_ok=0
+  else
+    echo "OK: java 主版本 $jv ∈ [17,24]"
+  fi
+else
+  echo "FAIL: 未找到 java 命令，请安装 JDK 21 并设置 JAVA_HOME（见 docs/ENV.md）。"
+  java_ok=0
+fi
+# 2) Android SDK：ANDROID_HOME 或 local.properties 的 sdk.dir 必须存在
+sdk_dir=""
+if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
+  sdk_dir="$ANDROID_HOME"
+elif [ -f local.properties ]; then
+  p=$(sed -n 's/^sdk\.dir=//p' local.properties | head -1)
+  [ -n "$p" ] && [ -d "$p" ] && sdk_dir="$p"
+fi
+if [ -n "$sdk_dir" ]; then
+  echo "OK: Android SDK 存在（$sdk_dir）"
+else
+  echo "FAIL: 未找到 Android SDK：请设置 ANDROID_HOME，或在 local.properties 写 sdk.dir=<SDK 路径>。"
+  java_ok=0
+fi
+[ "$java_ok" -ne 1 ] && fail=1
 
 if [ "$fail" -ne 0 ]; then
   echo "== check.sh: FAIL =="

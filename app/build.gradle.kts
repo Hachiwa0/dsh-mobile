@@ -7,6 +7,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// B3 构建可复现：固定 JDK 21 toolchain（Gradle 8.9 不支持 JDK 25+，README 要求 JDK 21）。
+// 注意：compileOptions 保持 17（产出 17 字节码），toolchain 只决定用哪个 JDK 编译，两者并存合法。
+kotlin {
+    jvmToolchain(21)
+}
+
 android {
     namespace = "cloud.chii.dshmobile"
     compileSdk = 35

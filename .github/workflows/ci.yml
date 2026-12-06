@@ -28,13 +28,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # 任务 5.3：行数门禁（600 行红线 + COVERAGE.md 白名单）进 CI。
+      # 任务 5.3 + B2：行数门禁（600 行红线 + 白名单到期条件 + 登记表排期上限）与环境自检进 CI。
       - name: Local quality gates (check.sh)
         run: bash scripts/check.sh
 
-      # 任务 5.2：覆盖矩阵门禁。CI 无原生源码时脚本输出 SKIP 并以 0 退出（可选步骤）；
-      # 本地开发机（有 DSH 安装）跑它才是硬门禁。
-      - name: Coverage matrix gate (coverage.py, SKIP without native source)
+      # 任务 5.2 + B1：覆盖矩阵门禁。CI 无原生源码时读 scripts/native-contract.json 契约快照
+      # 出矩阵（真门禁）；快照缺失则硬失败 exit 1。升级 DSH 后须重跑 export-native-contract.py。
+      - name: Coverage matrix gate (coverage.py via native contract snapshot)
         run: python3 scripts/coverage.py
 
       - name: Build & test & lint

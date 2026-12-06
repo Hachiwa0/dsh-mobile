@@ -42,11 +42,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,7 +102,6 @@ fun ComposerCard(
     val slashQuery = slashQueryOf(value)
     val slashVisible = slashForced || slashQuery != null
     val slashItems = filterSlashCommands(slashQuery ?: "")
-    val haptics = LocalHapticFeedback.current
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -112,46 +112,79 @@ fun ComposerCard(
         tonalElevation = 0.dp,
     ) {
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 6.dp)) {
-            BasicTextField(
-                value = value,
-                onValueChange = { onValueChange(it); slashHighlight = 0 },
-                textStyle = TextStyle(fontSize = 16.sp, lineHeight = 26.sp, color = c.labelPrimary), // §6.2 正文 16/26
-                cursorBrush = SolidColor(c.brand),
-                maxLines = 8,
-                modifier = Modifier
+            // C6：Popup 锚到文本框区域（此 Box 即文本框所在行）——斜杠菜单贴输入框正上方弹出，
+            // 不再挂整个 composer 容器恒在左下角；水平方向按屏幕宽度 clamp（见 SlashCommandMenu）
+            var anchorLeftPx by remember { mutableStateOf(0f) }
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .onPreviewKeyEvent { e ->
-                        // §9 键盘：↑↓ 换高亮、Enter 执行、Esc 关闭；仅菜单可见时消费，
-                        // 且不触碰 IME（onPreviewKeyEvent 只收到硬件/物理键，中文组合不受影响）
-                        if (!slashVisible || slashItems.isEmpty()) return@onPreviewKeyEvent false
-                        when {
-                            e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
-                                slashHighlight = (slashHighlight + 1).mod(slashItems.size); true
-                            }
-                            e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
-                                slashHighlight = (slashHighlight - 1 + slashItems.size).mod(slashItems.size); true
-                            }
-                            e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
-                                val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
-                                if (cmd.enabled) {
-                                    slashForced = false
-                                    onSlashCommand(cmd)
+                    .onGloballyPositioned { anchorLeftPx = it.boundsInWindow().left },
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = { onValueChange(it); slashHighlight = 0 },
+                    textStyle = TextStyle(fontSize = 16.sp, lineHeight = 26.sp, color = c.labelPrimary), // §6.2 正文 16/26
+                    cursorBrush = SolidColor(c.brand),
+                    maxLines = 8,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { e ->
+                            // §9 键盘：↑↓ 换高亮、Enter 执行、Esc 关闭；仅菜单可见时消费，
+                            // 且不触碰 IME（onPreviewKeyEvent 只收到硬件/物理键，中文组合不受影响）
+                            if (!slashVisible || slashItems.isEmpty()) return@onPreviewKeyEvent false
+                            when {
+                                e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
+                                    slashHighlight = (slashHighlight + 1).mod(slashItems.size); true
                                 }
-                                true
+                                e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
+                                    slashHighlight = (slashHighlight - 1 + slashItems.size).mod(slashItems.size); true
+                                }
+                                e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
+                                    val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
+                                    if (cmd.enabled) {
+                                        slashForced = false
+                                        onSlashCommand(cmd)
+                                    }
+                                    true
+                                }
+                                e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
+                                    slashForced = false; true
+                                }
+                                else -> false
                             }
-                            e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
-                                slashForced = false; true
-                            }
-                            else -> false
+                        },
+                    decorationBox = { inner ->
+                        if (value.isEmpty()) {
+                            Text("给 DSH 发送消息", fontSize = 16.sp, lineHeight = 26.sp, color = c.caption)
                         }
+                        inner()
                     },
-                decorationBox = { inner ->
-                    if (value.isEmpty()) {
-                        Text("给 DSH 发送消息", fontSize = 16.sp, lineHeight = 26.sp, color = c.caption)
+                )
+                // §9 斜杠命令菜单：锚文本框上方（BottomStart + 上移 4dp + 水平 clamp）
+                if (slashVisible && slashItems.isNotEmpty()) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val screenWpx = with(density) {
+                        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
                     }
-                    inner()
-                },
-            )
+                    val menuMaxPx = with(density) { 320.dp.roundToPx() } // 与菜单 widthIn max 一致
+                    val marginPx = with(density) { 8.dp.roundToPx() } // 屏幕左右至少留 8dp
+                    val rawX = 0
+                    // 右缘超出 → 左移；再保证不出左缘
+                    val clampedX = minOf(rawX, screenWpx - marginPx - menuMaxPx - anchorLeftPx.toInt())
+                        .coerceAtLeast(-anchorLeftPx.toInt())
+                    SlashCommandMenu(
+                        query = slashQuery ?: "",
+                        highlighted = slashHighlight,
+                        offsetX = clampedX,
+                        onPick = { cmd ->
+                            slashForced = false
+                            if (cmd.enabled) onSlashCommand(cmd)
+                        },
+                        onDismiss = { slashForced = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -180,8 +213,7 @@ fun ComposerCard(
                         canSend = value.isNotBlank(),
                         onSend = {
                             slashForced = false
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress) // §7.2 #12
-                            onSend()
+                            onSend() // C5：发送态不再触发 haptic（仅停止/重试保留）
                         },
                         onStop = onStop,
                         onRetry = onRetry,
@@ -189,20 +221,6 @@ fun ComposerCard(
                 }
             }
         }
-    }
-
-    // §9 斜杠命令菜单：锚 composer 上方（Popup BottomStart 向上偏移）
-    if (slashVisible && slashItems.isNotEmpty()) {
-        SlashCommandMenu(
-            query = slashQuery ?: "",
-            highlighted = slashHighlight,
-            onPick = { cmd ->
-                slashForced = false
-                if (cmd.enabled) onSlashCommand(cmd)
-            },
-            onDismiss = { slashForced = false },
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -274,9 +292,11 @@ fun ModelChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier)
 }
 
 /**
- * 发送四态按钮（§4）：34dp 圆形品牌色容器，48dp 触控热区（§6.2）。
- * 优先级：running → 停止（10dp 方形）；sending → disabled + spinner（§3 发送中）；
- * canRetry → 重试（PlayArrow 1.5×）；否则 → 发送（纸飞机，§3 图标映射）。
+ * 发送四态按钮（§4 / C5 对齐 native composer）：30dp 圆形容器，44dp 触控热区。
+ * 优先级：running → 停止（深色圆 + 10dp 方形）；sending → spinner 14dp；
+ * canRetry → 重试（PlayArrow）；否则 → 发送（纸飞机）。
+ * 发送态 disabled：透明底 + tertiary 描边（不整体降 alpha）；
+ * haptic 仅停止/重试保留（C5）；morph 动画收敛 ≤180ms（Motion.morph=150）。
  */
 @Composable
 private fun SendButtonQuad(
@@ -298,7 +318,7 @@ private fun SendButtonQuad(
     }
     Box(
         modifier = Modifier
-            .size(48.dp) // 视觉 34dp → 48dp 热区（§6.2 触控）
+            .size(44.dp) // 视觉 30dp → 44dp 触控热区（≥44dp）
             .pressScale(interaction)
             .clickable(
                 interactionSource = interaction,
@@ -306,10 +326,16 @@ private fun SendButtonQuad(
                 enabled = running || (!sending && (canSend || canRetry)),
                 role = Role.Button,
             ) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress) // §7.2 #12
                 when {
-                    running -> onStop()
-                    canRetry -> onRetry()
+                    // C5：haptic 仅停止/重试保留，发送不震动
+                    running -> {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStop()
+                    }
+                    canRetry -> {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onRetry()
+                    }
                     else -> onSend()
                 }
             }
@@ -339,53 +365,57 @@ private fun SendButtonQuad(
     }
 }
 
-/** 发送视觉：34dp 圆、brand 填充、白色纸飞机 16dp（§3：Icons.Outlined.Send）。 */
+/** 发送视觉（C5）：30dp 圆、enabled=brand 填充 + 白纸飞机 16dp；disabled=透明底 + tertiary 描边。 */
 @Composable
 private fun SendVisual(enabled: Boolean) {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .clip(CircleShape)
-            .background(c.brandPrimary)
-            .alpha(if (enabled) 1f else 0.4f),
+            .then(
+                if (enabled) {
+                    Modifier.background(c.brandPrimary)
+                } else {
+                    // disabled：透明底 + tertiary 描边样式（不做整体 alpha 0.4）
+                    Modifier.background(Color.Transparent).border(1.dp, c.labelTertiary, CircleShape)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = DshIcons.Send,
             contentDescription = null,
-            tint = c.onBrandPrimary,
+            tint = if (enabled) c.onBrandPrimary else c.labelTertiary,
             modifier = Modifier.size(16.dp),
         )
     }
 }
 
-/** 停止视觉：34dp 圆、brand 填充、10dp 圆角方块（§3：停止自绘方形）。 */
+/** 停止视觉（C5）：30dp 深色圆 + 10dp 圆角方块（native 停止是方形 stop）。 */
 @Composable
 private fun StopVisual() {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .clip(CircleShape)
-            .background(c.brandPrimary)
-            .border(1.dp, c.bgBase, CircleShape),
+            .background(c.labelPrimary), // 深色圆（深浅主题自适应反转）
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.onBrandPrimary))
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.bgLayer))
     }
 }
 
-/** 发送中视觉：34dp 圆（disabled 弱化）+ 14dp spinner（§3：发送中 spinner）。 */
+/** 发送中视觉（C5）：30dp brand 圆 + 14dp spinner（§3：发送中 spinner）。 */
 @Composable
 private fun SendingVisual() {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .clip(CircleShape)
-            .background(c.brandPrimary)
-            .alpha(0.5f),
+            .background(c.brandPrimary),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(
@@ -396,22 +426,22 @@ private fun SendingVisual() {
     }
 }
 
-/** 重试视觉：34dp 圆、brand 填充、PlayArrow 1.5×（24dp，§3：IconTriangleRightFill → PlayArrow）。 */
+/** 重试视觉（C5）：30dp brand 圆 + PlayArrow 16dp。 */
 @Composable
 private fun RetryVisual() {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .clip(CircleShape)
             .background(c.brandPrimary),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = DshIcons.Retry,
+            imageVector = DshIcons.Retry, // = PlayArrow（Icons.Outlined.PlayArrow）
             contentDescription = null,
             tint = c.onBrandPrimary,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(16.dp),
         )
     }
 }

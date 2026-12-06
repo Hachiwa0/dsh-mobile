@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
@@ -78,7 +80,22 @@ fun ContextMeter(
     var open by remember { mutableStateOf(false) }
     val c = DshTheme.colors
     val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    Box(modifier) {
+    // C3：面板定位 clamp——用锚点在窗口内的 x + 屏宽计算，保证右缘至少留 8dp、左缘不出屏
+    var anchorLeftPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val screenWpx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val panelMaxPx = with(density) {
+        // 面板最大宽 = min(屏宽 - 16dp, 300dp)
+        minOf((screenWpx - with(density) { 16.dp.roundToPx() }), 300.dp.roundToPx())
+    }
+    val marginPx = with(density) { 8.dp.roundToPx() }
+    val popupOffsetX = run {
+        val rawRight = anchorLeftPx + panelMaxPx
+        if (rawRight > screenWpx - marginPx) {
+            (screenWpx - marginPx - panelMaxPx - anchorLeftPx).coerceAtLeast(-anchorLeftPx)
+        } else 0
+    }
+    Box(modifier.onGloballyPositioned { anchorLeftPx = it.boundsInWindow().left.toInt() }) {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(DshRadius.sm))
@@ -101,11 +118,11 @@ fun ContextMeter(
         if (open) {
             Popup(
                 alignment = Alignment.BottomStart,
-                offset = IntOffset(0, gap),
+                offset = IntOffset(popupOffsetX, gap), // C3：x 已按屏幕边距 clamp
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
-                ContextPanel(percent, contextUsed, contextWindow, breakdown)
+                ContextPanel(percent, contextUsed, contextWindow, breakdown, maxPanelPx = panelMaxPx)
             }
         }
     }
@@ -129,6 +146,7 @@ private fun ContextPanel(
     used: Long,
     window: Long?,
     breakdown: ContextBreakdownView?,
+    maxPanelPx: Int, // C3：min(屏宽-16dp, 300dp)（px），由调用方计算
 ) {
     val c = DshTheme.colors
     Surface(
@@ -139,7 +157,7 @@ private fun ContextPanel(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 236.dp, max = 300.dp)
+                .widthIn(min = 236.dp, max = with(LocalDensity.current) { maxPanelPx.toDp() })
                 .padding(12.dp),
         ) {
             Row(

@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.feature.glm.GlmQuotaView
@@ -114,9 +115,10 @@ private fun UsagePillView(usage: Usage?, compact: Boolean = false) {
         return
     }
     val hit = formatCacheHitPercent(usage.cacheRead, billed)
+    // C3：文案压缩（"缓存命中 87%" → "命中87%"），短屏防截断
     val label = buildString {
         append(formatTokens(total)); append(" tok")
-        if (hit != null) append(" · 缓存命中 ").append(hit).append('%')
+        if (hit != null) append(" · 命中").append(hit).append('%')
     }
     val rows = buildList {
         if (hit != null) add("缓存命中" to "$hit%")
@@ -304,6 +306,9 @@ private fun DockPill(
             text,
             style = TextStyle(fontSize = 12.sp, color = c.labelTertiary).num(), // §6 12sp tabular-nums
             maxLines = 1,
+            // C3：weight(1f, fill=false) 保护 + 省略号——短屏不再把行撑溢出
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
     if (open && content != null) {

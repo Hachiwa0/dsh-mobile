@@ -46,23 +46,23 @@ import cloud.chii.dshmobile.design.DshTheme
  *    高亮行行尾 Check 14dp；
  *  - 键盘 ↑↓/Enter/Esc 由 Composer 的 BasicTextField onPreviewKeyEvent 处理（本文件只出
  *    filter/highlight 的纯函数与渲染，不持有选中态）；
- *  - 六个内置命令中 compact / permission 本期可执行（compact→/compact 命令、permission→权限选择器）；
- *    goal / plan / feedback / export 灰显 + detail「暂不支持」（不硬造行为）。
+ *  - 六个内置命令全部可执行（C8）：统一走 commands/execute 通道（ChatStore.send 的 "/" 分流）；
+ *    permission→权限选择器（复用现有 sheet）。
  */
 
-/** 内置斜杠命令（顺序对齐原生：goal、plan、feedback、compact、permission、export）。 */
+/** 内置斜杠命令（顺序对齐原生：goal、plan、feedback、compact、permission、export；C8 全部启用）。 */
 enum class SlashCommand(
     val en: String,
     val zh: String,
     val detail: String,
     val enabled: Boolean,
 ) {
-    Goal("goal", "目标", "暂不支持", false),
-    Plan("plan", "计划", "暂不支持", false),
-    Feedback("feedback", "反馈", "暂不支持", false),
+    Goal("goal", "目标", "设定当前会话的目标", true),
+    Plan("plan", "计划", "让 DSH 先制定执行计划", true),
+    Feedback("feedback", "反馈", "提交使用反馈", true),
     Compact("compact", "压缩", "压缩当前会话上下文", true),
     Permission("permission", "权限", "调整当前会话的权限模式", true),
-    Export("export", "导出", "暂不支持", false),
+    Export("export", "导出", "导出当前会话内容", true),
 }
 
 /** 命令显示名：中文别名优先（原生 zh locale 命令名形态）。 */
@@ -102,6 +102,7 @@ fun SlashCommandMenu(
     onPick: (SlashCommand) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    offsetX: Int = 0, // C6：水平 clamp 偏移（由调用方按锚点/屏宽计算，防止菜单出屏）
 ) {
     val c = DshTheme.colors
     val items = filterSlashCommands(query)
@@ -110,7 +111,7 @@ fun SlashCommandMenu(
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
     Popup(
         alignment = Alignment.BottomStart,
-        offset = IntOffset(0, -gapPx), // bottom: calc(100% + 4px) 的 Popup 等价
+        offset = IntOffset(offsetX, -gapPx), // C6：相对输入框 BottomStart 上移 4dp，x 已 clamp
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = false), // 焦点留给输入框（IME/键盘不被抢）
     ) {
@@ -139,7 +140,7 @@ fun SlashCommandMenu(
     }
 }
 
-/** 单行：label（12sp，禁用灰显）+ detail（11sp tertiary）+ 高亮底 c.hover + 行尾 Check。 */
+/** 单行：badge「命令」+ label（12sp）+ detail（11sp tertiary）+ 高亮底 c.hover + 行尾 Check。 */
 @Composable
 private fun SlashRow(command: SlashCommand, highlighted: Boolean, onClick: () -> Unit) {
     val c = DshTheme.colors
@@ -147,19 +148,39 @@ private fun SlashRow(command: SlashCommand, highlighted: Boolean, onClick: () ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 26.dp)
+            .heightIn(min = 28.dp) // C6：行高 26→28dp（对齐 native）
             .clip(RoundedCornerShape(DshRadius.md))
             .then(if (highlighted) Modifier.background(c.hover) else Modifier)
             .clickable(enabled = command.enabled, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(command.label, fontSize = 12.sp, lineHeight = 16.sp, color = labelColor, maxLines = 1)
+        // C8：8px badge（原生命令分组标记），固定小尺寸不参与挤压
+        Text(
+            "命令",
+            fontSize = 8.sp,
+            lineHeight = 10.sp,
+            color = c.labelTertiary,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(c.hover)
+                .padding(horizontal = 3.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            command.label,
+            fontSize = 13.sp, // C6：12→13sp（对齐 native）
+            lineHeight = 18.sp,
+            color = labelColor,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.width(8.dp))
         Text(
             command.detail,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp, // C6：11→12sp
+            lineHeight = 16.sp,
             color = c.labelTertiary,
             maxLines = 1,
             modifier = Modifier.weight(1f),

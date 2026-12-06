@@ -41,3 +41,11 @@
 - Composer：发送键 30dp 四态重做；斜杠菜单锚到输入框正上方 + 水平 clamp；用量胶囊省略号 + 面板边距 clamp；IME 弹出跳顶修复（inset 稳定门控）。
 - 会话屏：侧边栏恒 50% 宽 + 全行省略保护 + 视觉收敛；状态行补 Psychology/WarningAmber 图标；goal/plan/feedback/export 放开（走 commands/execute，中文别名 + badge）。
 - 质量：testDebugUnitTest + assembleDebug 绿、check.sh ALL PASS、AppViewModel 300 行。
+
+## 2026-12-06（傍晚）· 阶段 0「止血与真相」完成（审计方案 5 卡）
+- 0.1 工具输出：tool/result 的 message.content/meta/error 全链路接入，展开区四小节，bash stdout 可见。
+- 0.2 审批归属：删三层启发式直取 agentId；接 session/state 权威 {running,pendingInput}；徽标/运行点权威化。
+- 0.3 wire 契约：RemoteSpec 声明表收编 19 处调用点；error 结构化分型优先、正则兜底。
+- 0.4 文档纠偏：撤回无证据结论；追问 payload 换为源码核实事实；审计方案入库。
+- 5.1（提前）：golden 回放防线（两份抓包，未知事件白名单+节点快照断言）；顺带修 turn 计时壁钟泄漏。
+- 质量：109 测试全绿（+20）、AppViewModel 299 行、check.sh ALL PASS。

@@ -406,6 +406,21 @@ private fun DrawerSessionRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // pending（等待审批/计划待审/等待回答）→ 橙色小徽标（user 12-06 反馈：resting 行回加，
+            // 纯色点不够醒目）；文案同 locales.ts zh。
+            if (pendingKind != null) {
+                pendingLabel(pendingKind)?.let { label ->
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.warn.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) {
+                        Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = c.warn)
+                    }
+                }
+            }
             // rowResting（§7 默认显示）：相对时间 10sp labelTertiary + pin 指示
             Text(
                 text = relativeTime(s.updatedAt, nowMs),

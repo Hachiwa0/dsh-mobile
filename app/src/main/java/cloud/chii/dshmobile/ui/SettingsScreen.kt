@@ -57,9 +57,10 @@ import cloud.chii.dshmobile.ui.icons.DshIcon
 import cloud.chii.dshmobile.ui.icons.DshIcons
 
 /**
- * 设置页（规范 §1）：ModalBottomSheet（与 PermissionPresetSheet / ModelPickerSheet 同一弹层形态），
+ * 设置页（规范 §1）：ModalBottomSheet（与 ModelPickerSheet 同一弹层形态），
  * tab = 常规 / 关于。General 行视觉：上下 16dp padding、0.5dp 底部分隔线、title 14sp + desc 12sp
- * tertiary、右对齐控件 36dp 高。抽屉原「权限 / 崩溃日志 / 实验功能」三行迁入本页（§1 实现要点）。
+ * tertiary、右对齐控件 36dp 高。抽屉原「崩溃日志 / 实验功能」两行迁入本页（§1 实现要点）；
+ * 权限模式入口在会话内 composer（12-06 反馈：会话级设置不放全局设置页）。
  * 不放安卓端无对应能力的行（语言 / 开发者工具 / 快捷键等），不造假开关。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,12 +74,7 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var showCrashDialog by remember { mutableStateOf(false) }
     var crashFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
-    // 默认权限模式（复用 PermissionPresetSheet，fix-picker 契约）
-    var showPermissionSheet by remember { mutableStateOf(false) }
-    val permissionOptions by vm.permissionOptions.collectAsStateWithLifecycle()
-    val permissionCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
-    val permissionLoading by vm.permissionLoading.collectAsStateWithLifecycle()
-    val permissionError by vm.permissionError.collectAsStateWithLifecycle()
+    // （权限入口在会话内 composer 的权限 pill / /permission 命令——12-06 反馈：设置页不放会话级设置）
     val glmExperimentEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
     ModalBottomSheet(
@@ -109,18 +105,6 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     ) {
                         AppearanceSelector(appearance) { UiPrefs.setAppearance(it) }
                     }
-                    // ---- 默认权限模式（复用 PermissionPresetSheet；语义仍为当前会话权限，见报告偏差）----
-                    SettingsRow(
-                        title = "权限模式",
-                        desc = "调整当前会话的权限模式",
-                        value = permissionOptions?.firstOrNull { it.value == permissionCurrent }?.name
-                            ?: permissionCurrent?.takeIf { permissionOptions != null }
-                            ?: "—",
-                        onClick = {
-                            vm.loadPermissions(force = true) // 失败可重试（幂等 flag 已回滚）
-                            showPermissionSheet = true
-                        },
-                    )
                     // ---- Enter 行为（无实现：灰显占位，不造假开关）----
                     SettingsRow(
                         title = "Enter 行为",
@@ -132,7 +116,7 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     val capsule by UiPrefs.statsCapsule.collectAsStateWithLifecycle()
                     SettingsRow(
                         title = "统计胶囊",
-                        desc = "输入框下方的活动 / 用量读数",
+                        desc = "输入框下方的活动 / 用量读数（隐藏仍保留上下文环）",
                     ) {
                         CapsuleSelector(capsule) { UiPrefs.setStatsCapsule(it) }
                     }
@@ -200,19 +184,6 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                 crashFiles = CrashHook.listCrashFiles(context)
             },
             onDismiss = { showCrashDialog = false },
-        )
-    }
-    if (showPermissionSheet) {
-        PermissionPresetSheet(
-            current = permissionCurrent,
-            options = permissionOptions.orEmpty(),
-            loading = permissionLoading,
-            error = permissionError,
-            onSelect = { value ->
-                vm.selectPermission(value)
-                showPermissionSheet = false
-            },
-            onDismiss = { showPermissionSheet = false },
         )
     }
 }

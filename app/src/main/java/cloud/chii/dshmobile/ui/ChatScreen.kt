@@ -501,23 +501,24 @@ private fun ComposerZone(
         )
 
         // 规范 §6：composer 卡片下方居中 dock（ContextMeter + 活动/用量 pills，gap 12/minHeight 22）；
-        // §1 设置「统计胶囊」：Hidden → 整行不渲染；Compact → pills 只留 icon+数字（由 ComposerDock 尊重）
+        // §1 设置「统计胶囊」：Hidden → pills 不渲染（user 12-06 反馈：ContextMeter 环保留）；
+        // Compact → pills 只留 icon+数字（由 ComposerDock 尊重）
         val capsule by cloud.chii.dshmobile.store.UiPrefs.statsCapsule.collectAsStateWithLifecycle()
-        if (capsule != cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ContextMeter(
-                    contextUsed = usage.used,
-                    contextWindow = usage.window,
-                    breakdown = null,
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ContextMeter(
+                contextUsed = usage.used,
+                contextWindow = usage.window,
+                breakdown = null,
+            )
+            if (capsule != cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) {
                 ComposerDock(
                     usage = usage.usage,
                     contextUsed = usage.used,

@@ -66,3 +66,11 @@
 - 2.5-2.9 grep/glob/ls 分组命中、web 链接可点（LocalUriHandler）、todo 三态、question 答案（PROTOCOL 已核实结构）、details 键值表（覆盖约 40 名）。
 - 质量：182 测试全绿（阶段 2 +34）；四门禁（test+assemble+lint+check）固化为验收标准。
 - 教训：主控 git add -A 卷入子智能体中间态致 CI 红（9d34cdc）；此后精确路径 add + lintDebug 门禁。
+
+## 2026-12-06（深夜）· 阶段 3「交互闭环」完成（6 提交）
+- 3.6 审批：全屏 sheet + 详情键值 + 风险警告 + Enter/Esc；wire 实证仅 allowed-once/rejected（always-allow 无此 outcome，已登记 COVERAGE）。
+- 3.1 真队列：session/updateQueue 可见/编辑/删除/插话，删本地假队列；ComposerStack 容器（Todo→Goal→Queue 栈序）。
+- 3.2/3.3/3.5 TodoDock + GoalBar（goals 四端点 CAS ref）+ 栈序挂载。
+- 3.8 消息动作栏：复制/messageFeedback 赞踩（put/delete/list）/session/fork 分支切换。
+- 3.4/3.7 计划模式（/plan 通道 + PlanModeStore）+ QuestionComposer 接管（plan-review 三动词并入 questions 通道，草稿内存版登记）。
+- 质量：236 测试全绿（阶段 3 +54）；AppViewModel 300 行整。

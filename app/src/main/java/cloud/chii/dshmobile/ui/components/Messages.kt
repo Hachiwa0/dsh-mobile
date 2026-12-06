@@ -58,6 +58,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.ui.components.toolviews.BashToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.FileMutationToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.GenericToolCard
+import cloud.chii.dshmobile.ui.components.toolviews.ReadToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.ToolView
+import cloud.chii.dshmobile.ui.components.toolviews.toolView
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.model.ChatItem
@@ -267,7 +273,6 @@ fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifie
 @Composable
 fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
-    val clipboard = LocalClipboardManager.current
     val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
     val concise = stepDetail == UiPrefs.StepDetail.Concise
     var expanded by remember { mutableStateOf(stepDetail == UiPrefs.StepDetail.Detailed) }
@@ -317,46 +322,64 @@ fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
                     .padding(top = 2.dp)
                     .fillMaxWidth(),
             ) {
-                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    // 入参小节（tool/call arguments，与输出分开）
-                    item.arguments?.takeIf { it.isNotBlank() }?.let { args ->
-                        DetailSection(label = "arguments", text = prettyJsonArguments(args))
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    // 真输出小节：等宽、限高可滚动（长输出不撑爆屏幕）
-                    val output = item.output?.takeIf { it.isNotBlank() }
-                    if (output != null) {
-                        DetailSection(
-                            label = "output",
-                            text = output,
-                            textModifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                        )
-                    }
-                    // meta 小节：工具私有 payload 原样 JSON
-                    item.meta?.takeIf { it.isNotBlank() }?.let { meta ->
-                        Spacer(Modifier.height(6.dp))
-                        DetailSection(label = "meta", text = prettyJsonArguments(meta))
-                    }
-                    // 错误信息：错误色一句话
-                    item.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = c.error,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    // 无 output / meta / error 任何内容 → 空态占位
-                    if (output == null && item.meta.isNullOrBlank() && item.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = "（无文本输出）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = c.labelTertiary,
-                        )
-                    }
+                // 阶段 2（任务 2.1-2.4）：先查分派表，命中专用视图渲染专用展开区；
+                // 未注册的工具名回落 GenericToolCard（= 下方通用文本卡的包装）。
+                // 收起态单行不在这里（保持上方现状：状态点 + 工具名 + 摘要）。
+                when (toolView(item.name)) {
+                    ToolView.Bash -> BashToolViewBody(item)
+                    ToolView.Read -> ReadToolViewBody(item)
+                    ToolView.FileMutation -> FileMutationToolViewBody(item)
+                    null -> GenericToolCard(item)
                 }
             }
+        }
+    }
+}
+
+/**
+ * 通用工具卡正文（阶段 2 由 ToolResultRow 展开区原样搬出，供 toolviews/GenericToolCard
+ * 兜底调用）：按节展示 arguments / output / meta / errorMessage，逻辑零改动。
+ */
+@Composable
+internal fun ToolResultGenericBody(item: ChatItem.ToolResult) {
+    val c = DshTheme.colors
+    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        // 入参小节（tool/call arguments，与输出分开）
+        item.arguments?.takeIf { it.isNotBlank() }?.let { args ->
+            DetailSection(label = "arguments", text = prettyJsonArguments(args))
+            Spacer(Modifier.height(6.dp))
+        }
+        // 真输出小节：等宽、限高可滚动（长输出不撑爆屏幕）
+        val output = item.output?.takeIf { it.isNotBlank() }
+        if (output != null) {
+            DetailSection(
+                label = "output",
+                text = output,
+                textModifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+            )
+        }
+        // meta 小节：工具私有 payload 原样 JSON
+        item.meta?.takeIf { it.isNotBlank() }?.let { meta ->
+            Spacer(Modifier.height(6.dp))
+            DetailSection(label = "meta", text = prettyJsonArguments(meta))
+        }
+        // 错误信息：错误色一句话
+        item.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = err,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = c.error,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        // 无 output / meta / error 任何内容 → 空态占位
+        if (output == null && item.meta.isNullOrBlank() && item.errorMessage.isNullOrBlank()) {
+            Text(
+                text = "（无文本输出）",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.labelTertiary,
+            )
         }
     }
 }

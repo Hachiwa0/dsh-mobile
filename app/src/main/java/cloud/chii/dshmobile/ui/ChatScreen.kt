@@ -154,7 +154,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     // 任务 1.2：进入聊天页前装好 node renderer 注册表（幂等，重复注册只覆盖同名 kind）
-    remember { installChatNodeRenderers() }
+    remember { installChatNodeRenderers(); true } // 副作用安装（幂等）；lint：remember 不得返回 Unit
 
     var showUsageDetail by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }

@@ -6,3 +6,5 @@
 | --- | --- | --- |
 | `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1171 | 阶段 3 composer 栈重构时 |
 | `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 708 | 阶段 4.3 动态命令目录时 |
+
+| 审批「始终允许」（always allow） | 不做 | 原生交互通道无此 outcome（dsh-user-approval/src/types.ts:34 联合类型；ApprovalPanel.tsx:16-17 只接 allowed-once/rejected；未知值被服务端 fail-closed 成 unavailable）；待原生暴露真实 policy 通道后补（阶段 3.6 复查项） |

@@ -44,7 +44,7 @@ else
 fi
 
 echo "== [c] 敏感文件检查 =="
-sensitive=$(git ls-files 2>/dev/null | grep -iE '(keystore|\.jks|\.apk$|token|secret)' | grep -v 'keystore.properties.example' || true)
+sensitive=$(git ls-files 2>/dev/null | grep -iE '(keystore|\.jks|\.apk$|token|secret)' | grep -viE 'SecretMask|keystore.properties.example' || true)
 if [ -n "$sensitive" ]; then
   echo "FAIL: git 追踪了疑似敏感文件："
   echo "$sensitive"

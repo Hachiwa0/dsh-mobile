@@ -34,3 +34,10 @@
 - 「统计胶囊=隐藏」只隐藏 ComposerDock pills，ContextMeter 环保留（ChatScreen ComposerZone 条件下移）。
 - 设置页删除「权限模式」行（会话级设置不入全局设置页）；入口保持 composer 权限 pill 与 /permission 命令。
 - 验证：testDebugUnitTest + assembleDebug 绿，check.sh ALL PASS，AppViewModel 300 行，已推送 origin/main。
+
+## 2026-12-06（下午）· 用户实机反馈整改（4 提交）
+- 图标：adaptive 前景重做（透明底居中剪影）+ mdpi–xxxhdpi 全密度 legacy。
+- 设置页补齐 11 项：默认权限（新会话自动应用）、语言、字号 12–20（正文真实缩放）、工作步骤展示/收起时机/收起后回复、代码工作视图（原始调用轨迹）、快捷键清单、繁忙发送（排队/追加/拦截，真实排队逻辑）、性能与用量详细程度（原统计胶囊改名迁移）。
+- Composer：发送键 30dp 四态重做；斜杠菜单锚到输入框正上方 + 水平 clamp；用量胶囊省略号 + 面板边距 clamp；IME 弹出跳顶修复（inset 稳定门控）。
+- 会话屏：侧边栏恒 50% 宽 + 全行省略保护 + 视觉收敛；状态行补 Psychology/WarningAmber 图标；goal/plan/feedback/export 放开（走 commands/execute，中文别名 + badge）。
+- 质量：testDebugUnitTest + assembleDebug 绿、check.sh ALL PASS、AppViewModel 300 行。

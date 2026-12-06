@@ -57,3 +57,12 @@
 - 1.2 消息列表切节点驱动渲染（registry 分派 + 原生 key 正名，ChatScreen -199 行）。
 - 1.5 SessionReducer 975→587 行（Parsers/Turn/History 主题外迁，纯移动零行为变化）。
 - 质量：148 测试全绿（阶段 1 +39）；COVERAGE.md 白名单建账（ChatScreen/SettingsScreen 带排期）。
+
+## 2026-12-06（夜）· 阶段 2「工具视图」完成
+- 2.1 分派表 ToolViewDispatcher（专名+前缀两跳路由，GenericToolCard 兜底）。
+- 2.2 bash：等宽输出 + [exit code:N]/signal 胶囊（terminal-card-model 同款解析）。
+- 2.3 read：path/offset/totalLines 摘要（openFile 待宿主口，已登记）。
+- 2.4 write/edit/apply_patch：meta.diffs 增删行数胶囊 + 统一 diff 着色（computeHunkDiffs 口径）。
+- 2.5-2.9 grep/glob/ls 分组命中、web 链接可点（LocalUriHandler）、todo 三态、question 答案（PROTOCOL 已核实结构）、details 键值表（覆盖约 40 名）。
+- 质量：182 测试全绿（阶段 2 +34）；四门禁（test+assemble+lint+check）固化为验收标准。
+- 教训：主控 git add -A 卷入子智能体中间态致 CI 红（9d34cdc）；此后精确路径 add + lintDebug 门禁。

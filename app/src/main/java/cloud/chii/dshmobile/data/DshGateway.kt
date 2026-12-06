@@ -114,7 +114,7 @@ class DshGateway(
                         else throw GatewayException("pair/token", "未收到任何配对 Cookie")
                 }
                 return try {
-                    rpc("session/list", buildJsonObject { putJsonObject("_request") { } })
+                    rpc(RemoteSpec.SESSION_LIST, buildJsonObject { })
                     PairResult(true, if (mode == GatewayMode.DIRECT) "配对成功（直连）" else "配对成功")
                 } catch (e: Exception) {
                     PairResult(false, PairErrorClassifier.userMessage(e))
@@ -127,8 +127,13 @@ class DshGateway(
         }
     }
 
-    /** Unary RPC：返回信封 result（ok:true 已保证），失败抛 GatewayException。 */
-    fun rpc(method: String, args: JsonObject): JsonObject {
+    /** Unary RPC（契约层入口，任务 0.3）：端点名与信封形状由 RemoteSpec 声明，本类不再散落端点字符串。 */
+    fun rpc(spec: RemoteSpec, args: JsonObject): JsonObject = rpcRaw(spec.name, spec.wrap(args))
+
+    /** Unary RPC 底层传输：返回信封 result（ok:true 已保证），失败抛 GatewayException。
+     *  仅契约层（RemoteSpec）内部使用；旧直调入口标 Deprecated，请改走 rpc(spec, args)。 */
+    @Deprecated("改用 rpc(RemoteSpec, args)", level = DeprecationLevel.WARNING)
+    internal fun rpcRaw(method: String, args: JsonObject): JsonObject {
         val body = buildJsonObject {
             put("type", "client-request")
             put("rpcId", UUID.randomUUID().toString())

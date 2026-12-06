@@ -1,5 +1,6 @@
 package cloud.chii.dshmobile.data
 
+import cloud.chii.dshmobile.data.RemoteSpec
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -37,8 +38,8 @@ class InteractionsClient(private val gateway: DshGateway) {
         close()
         clientId = null // 新代际必须等新的 ready 帧
         return gateway.openStream(
-            endpoint = "\$events",
-            args = buildJsonObject { }, // REMOTE_EVENT_STREAM_PAYLOAD = {args:{}}
+            endpoint = RemoteSpec.EVENTS_STREAM.name,
+            args = RemoteSpec.EVENTS_STREAM.wrap(buildJsonObject { }), // REMOTE_EVENT_STREAM_PAYLOAD = {args:{}}
             onFrame = { el ->
                 val m = el as? JsonObject ?: return@openStream
                 when (m.str("type")) {
@@ -74,7 +75,7 @@ class InteractionsClient(private val gateway: DshGateway) {
             ?: return Result.failure(IllegalStateException("事件流尚未就绪（无 clientId）"))
         return try {
             gateway.rpc(
-                "\$events/result",
+                RemoteSpec.EVENTS_RESULT,
                 buildJsonObject {
                     put("clientId", cid)
                     put("eventId", eventId)
@@ -96,7 +97,7 @@ class InteractionsClient(private val gateway: DshGateway) {
             ?: return Result.failure(IllegalStateException("事件流尚未就绪（无 clientId）"))
         return try {
             gateway.rpc(
-                "\$events/result",
+                RemoteSpec.EVENTS_RESULT,
                 buildJsonObject {
                     put("clientId", cid)
                     put("eventId", eventId)

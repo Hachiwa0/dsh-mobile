@@ -3,6 +3,7 @@ package cloud.chii.dshmobile.store
 import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.CatalogUi
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.parseCatalog
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.domain.CatalogState
@@ -37,7 +38,7 @@ internal class ModelCatalogStore(
         catalogState.value = CatalogState.Loading
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                val res = g.rpc("session/modelCatalog", buildJsonObject { })
+                val res = g.rpc(RemoteSpec.SESSION_MODEL_CATALOG, buildJsonObject { })
                 res["value"].obj()?.let(::parseCatalog)
             }.onSuccess { c ->
                 if (c != null) catalog.value = c
@@ -58,14 +59,12 @@ internal class ModelCatalogStore(
             var ok = false
             runCatching {
                 g.rpc(
-                    "session/selectModel",
+                    RemoteSpec.SESSION_SELECT_MODEL,
                     buildJsonObject {
-                        putJsonObject("request") {
-                            put("sessionId", sid)
-                            put("provider", sel.provider)
-                            put("model", sel.model)
-                            if (!sel.effort.isNullOrBlank()) put("reasoningEffort", sel.effort)
-                        }
+                        put("sessionId", sid)
+                        put("provider", sel.provider)
+                        put("model", sel.model)
+                        if (!sel.effort.isNullOrBlank()) put("reasoningEffort", sel.effort)
                     },
                 )
                 ok = true

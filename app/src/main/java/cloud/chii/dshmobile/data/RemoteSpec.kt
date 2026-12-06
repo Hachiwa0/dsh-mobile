@@ -1,0 +1,139 @@
+package cloud.chii.dshmobile.data
+
+import cloud.chii.dshmobile.domain.AppError
+import cloud.chii.dshmobile.domain.ErrKind
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * 任务 0.3「wire 契约层」：所有 RPC 端点与参数信封形状的唯一声明表。
+ *
+ * 背景：此前每个调用点人肉 `putJsonObject("request") / putJsonObject("_request")` 包装参数，
+ * 端点名字符串散落在 store 层各处。本表把「端点名 → 信封形状」集中声明（信封形状以
+ * 既有调用点的实际行为为准，行为不变）：
+ *  - typert 描述符要求按参数名包装：多数 session/workspace 端点包在 `request` 里，
+ *    `session/list` 包在 `_request` 里（DESIGN-v0.4.md 附录 A）；
+ *  - `commands/execute`、`$events/result` 参数顶层直传（无包装）；
+ *  - `session/modelCatalog`、`permissionPresets/catalog` 无参数，args 为空对象且不包装。
+ *
+ * 调用方式：`gateway.rpc(RemoteSpec.SESSION_PAGE, buildJsonObject { …内层参数… })`，
+ * 信封由 spec.wrap 统一加壳。端点名只允许出现在本表里。
+ */
+data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
+
+    /** 统一入口：包装后再交给底层传输。 */
+    fun pack(args: JsonObject): JsonObject = wrap(args)
+
+    companion object {
+        /** 顶层直传（无包装）的端点用：恒等包装。 */
+        private val NO_WRAP: (JsonObject) -> JsonObject = { it }
+
+        /** 按参数名包一层信封（如 request / _request），内层键保持原样。 */
+        private fun wrappedIn(key: String): (JsonObject) -> JsonObject = { args ->
+            buildJsonObject { putJsonObject(key) { args.forEach { (k, v) -> put(k, v) } } }
+        }
+
+        // ---- 会话目录 / 元信息 ----
+
+        /** session/list：args 包 `_request`（配对验证与会话列表共用；现状传空对象）。 */
+        val SESSION_LIST = RemoteSpec("session/list", wrappedIn("_request"))
+
+        /** session/search：args 包 `request`（{query}）。 */
+        val SESSION_SEARCH = RemoteSpec("session/search", wrappedIn("request"))
+
+        /** session/rename：args 包 `request`（{sessionId,title}）。 */
+        val SESSION_RENAME = RemoteSpec("session/rename", wrappedIn("request"))
+
+        /** session/create：args 包 `request`（{sessionId?}，可复用既有会话）。 */
+        val SESSION_CREATE = RemoteSpec("session/create", wrappedIn("request"))
+
+        // ---- 单会话操作 ----
+
+        /** session/cancel：args 包 `request`（{sessionId}）。 */
+        val SESSION_CANCEL = RemoteSpec("session/cancel", wrappedIn("request"))
+
+        /** session/state：args 包 `request`（{sessionId}）。 */
+        val SESSION_STATE = RemoteSpec("session/state", wrappedIn("request"))
+
+        /** session/projections：args 包 `request`（{sessionId}）。 */
+        val SESSION_PROJECTIONS = RemoteSpec("session/projections", wrappedIn("request"))
+
+        /** session/page：args 包 `request`（{address,maxMessages,turnWindow?,beforeSeq?}）。 */
+        val SESSION_PAGE = RemoteSpec("session/page", wrappedIn("request"))
+
+        /** session/attachment：args 包 `request`（{sessionId,attachment{…}}）。 */
+        val SESSION_ATTACHMENT = RemoteSpec("session/attachment", wrappedIn("request"))
+
+        /** session/prompt：args 包 `request`（{requestId,sessionId,mode,clientTimeZone,content[]}）。 */
+        val SESSION_PROMPT = RemoteSpec("session/prompt", wrappedIn("request"))
+
+        /** session/selectModel：args 包 `request`（{sessionId,provider,model,reasoningEffort?}）。 */
+        val SESSION_SELECT_MODEL = RemoteSpec("session/selectModel", wrappedIn("request"))
+
+        /** session/modelCatalog：无参数端点（现状传空对象且不包装）。 */
+        val SESSION_MODEL_CATALOG = RemoteSpec("session/modelCatalog", NO_WRAP)
+
+        // ---- workspace 归置（回值带 pinned/archived 全量集合）----
+
+        /** workspace/pinSession：args 包 `request`（{sessionId}）。 */
+        val WORKSPACE_PIN_SESSION = RemoteSpec("workspace/pinSession", wrappedIn("request"))
+
+        /** workspace/unpinSession：args 包 `request`（{sessionId}）。 */
+        val WORKSPACE_UNPIN_SESSION = RemoteSpec("workspace/unpinSession", wrappedIn("request"))
+
+        /** workspace/archiveSession：args 包 `request`（{sessionId}）。 */
+        val WORKSPACE_ARCHIVE_SESSION = RemoteSpec("workspace/archiveSession", wrappedIn("request"))
+
+        /** workspace/unarchiveSession：args 包 `request`（{sessionId}）。 */
+        val WORKSPACE_UNARCHIVE_SESSION = RemoteSpec("workspace/unarchiveSession", wrappedIn("request"))
+
+        // ---- 其他 ----
+
+        /** commands/execute：参数顶层直传（{agentId,line,submittedAttachments[]}）。 */
+        val COMMANDS_EXECUTE = RemoteSpec("commands/execute", NO_WRAP)
+
+        /** $events/result：交互应答，参数顶层直传（{clientId,eventId,outcome}）。 */
+        val EVENTS_RESULT = RemoteSpec("\$events/result", NO_WRAP)
+
+        /** permissionPresets/catalog：无参数端点（现状传空对象且不包装）。 */
+        val PERMISSION_PRESETS_CATALOG = RemoteSpec("permissionPresets/catalog", NO_WRAP)
+
+        // ---- mux 流端点（openStream 用；信封规则与 unary 一致）----
+
+        /** session/follow：会话消息流，args 包 `request`（{address,assistantStream,maxMessages}）。 */
+        val SESSION_FOLLOW = RemoteSpec("session/follow", wrappedIn("request"))
+
+        /** workspace/follow：目录分组流，无参数（现有调用点传空对象且不包装）。 */
+        val WORKSPACE_FOLLOW = RemoteSpec("workspace/follow", NO_WRAP)
+
+        /** $events：交互事件流，args 为空对象且不包装。 */
+        val EVENTS_STREAM = RemoteSpec("\$events", NO_WRAP)
+    }
+}
+
+/**
+ * 服务端 error payload 的结构化分型（任务 0.3）：先按 JSON 解析 raw，
+ * 取 `error.code` / `error.message` 字段映射 ErrKind；解析不出结构化字段时返回 null，
+ * 由调用方回退到既有正则 classify（行为兼容）。
+ */
+fun classifyServerPayload(raw: String): AppError? {
+    val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+    val err = obj["error"] as? JsonObject ?: return null
+    val code = (err["code"] as? JsonPrimitive)?.contentOrNull ?: return null
+    val msg = (err["message"] as? JsonPrimitive)?.contentOrNull ?: raw
+    return AppError(kindByCode(code), msg)
+}
+
+/** code → ErrKind（与 AppViewModelModels.classify 的 GatewayException 分支规则一致）。 */
+private fun kindByCode(code: String): ErrKind = when {
+    code == "gateway/unauthorized" -> ErrKind.Unauthorized
+    code.startsWith("gateway/input") -> ErrKind.Protocol
+    code.contains("rate") || code.contains("busy") -> ErrKind.RateLimited
+    else -> ErrKind.Server
+}

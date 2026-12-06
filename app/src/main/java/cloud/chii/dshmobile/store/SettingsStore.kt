@@ -2,6 +2,7 @@ package cloud.chii.dshmobile.store
 
 import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.data.PresetOptionUi
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.parsePermissionCatalog
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.feature.glm.GlmSettings
@@ -53,7 +54,7 @@ internal class SettingsStore(
         permissionsLoaded = true
         permissionLoading.value = true
         ctx.scope.launch(Dispatchers.IO) {
-            runCatching { g.rpc("permissionPresets/catalog", buildJsonObject { }) }
+            runCatching { g.rpc(RemoteSpec.PERMISSION_PRESETS_CATALOG, buildJsonObject { }) }
                 .onSuccess { res ->
                     val options = res["value"].obj()?.let(::parsePermissionCatalog).orEmpty()
                     withContext(Dispatchers.Main) {

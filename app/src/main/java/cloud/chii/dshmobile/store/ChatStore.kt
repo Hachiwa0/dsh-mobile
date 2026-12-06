@@ -7,6 +7,8 @@ import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.MuxStream
+import cloud.chii.dshmobile.data.RemoteSpec
+import cloud.chii.dshmobile.data.classifyServerPayload
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.data.bool
@@ -238,14 +240,12 @@ internal class ChatStore(private val ctx: StoreContext) {
             olderState.value = OlderState.Idle // 分页状态以新 follow 的 snapshot 为准
             flushNow()
             val stream = g.openStream(
-                endpoint = "session/follow",
-                args = buildJsonObject {
-                    putJsonObject("request") {
-                        putJsonObject("address") { put("kind", "session"); put("sessionId", sessionId) }
-                        put("assistantStream", true)
-                        put("maxMessages", 100)
-                    }
-                },
+                endpoint = RemoteSpec.SESSION_FOLLOW.name,
+                args = RemoteSpec.SESSION_FOLLOW.wrap(buildJsonObject {
+                    putJsonObject("address") { put("kind", "session"); put("sessionId", sessionId) }
+                    put("assistantStream", true)
+                    put("maxMessages", 100)
+                }),
                 onFrame = { el ->
                     (el as? JsonObject)?.let {
                         val f = StreamFrame(gen, it)
@@ -308,7 +308,8 @@ internal class ChatStore(private val ctx: StoreContext) {
             chatNotice.value = "会话流已结束，请重新进入会话"
             return
         }
-        val e = classify(Exception(err))
+        // 任务 0.3：先按 JSON error payload 结构化解析（error.code 字段），解析失败再回退正则分型
+        val e = classifyServerPayload(err) ?: classify(Exception(err))
         when (e.kind) {
             // 协议级/鉴权级错误重连也无用：Unauthorized 报"请重新配对"
             ErrKind.Unauthorized, ErrKind.Protocol -> {
@@ -431,7 +432,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 val res = g.rpc(
-                    "commands/execute",
+                    RemoteSpec.COMMANDS_EXECUTE,
                     buildJsonObject {
                         put("agentId", sid)
                         put("line", line)
@@ -478,29 +479,27 @@ internal class ChatStore(private val ctx: StoreContext) {
             runCatching {
                 withContext(Dispatchers.IO) {
                     g.rpc(
-                        "session/prompt",
+                        RemoteSpec.SESSION_PROMPT,
                         buildJsonObject {
-                            putJsonObject("request") {
-                                put("requestId", UUID.randomUUID().toString())
-                                put("sessionId", sid)
-                                put("mode", "queue")
-                                put("clientTimeZone", ZoneId.systemDefault().id)
-                                // PLAN-05：content 数组图片在文本前——{type:"image",mediaType,data,name?}
-                                put("content", buildJsonArray {
-                                    for (img in images) {
-                                        add(buildJsonObject {
-                                            put("type", "image")
-                                            put("mediaType", img.mediaType)
-                                            put("data", img.dataBase64)
-                                            img.name?.let { put("name", it) }
-                                        })
-                                    }
+                            put("requestId", UUID.randomUUID().toString())
+                            put("sessionId", sid)
+                            put("mode", "queue")
+                            put("clientTimeZone", ZoneId.systemDefault().id)
+                            // PLAN-05：content 数组图片在文本前——{type:"image",mediaType,data,name?}
+                            put("content", buildJsonArray {
+                                for (img in images) {
                                     add(buildJsonObject {
-                                        put("type", "text")
-                                        put("text", text)
+                                        put("type", "image")
+                                        put("mediaType", img.mediaType)
+                                        put("data", img.dataBase64)
+                                        img.name?.let { put("name", it) }
                                     })
+                                }
+                                add(buildJsonObject {
+                                    put("type", "text")
+                                    put("text", text)
                                 })
-                            }
+                            })
                         },
                     )
                 }
@@ -551,14 +550,12 @@ internal class ChatStore(private val ctx: StoreContext) {
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 g.rpc(
-                    "session/page",
+                    RemoteSpec.SESSION_PAGE,
                     buildJsonObject {
-                        putJsonObject("request") {
-                            putJsonObject("address") { put("kind", "session"); put("sessionId", sid) }
-                            put("maxMessages", 100)
-                            putJsonObject("turnWindow") { put("minMessages", 1); put("minTurns", 1) }
-                            put("beforeSeq", before)
-                        }
+                        putJsonObject("address") { put("kind", "session"); put("sessionId", sid) }
+                        put("maxMessages", 100)
+                        putJsonObject("turnWindow") { put("minMessages", 1); put("minTurns", 1) }
+                        put("beforeSeq", before)
                     },
                 )
             }.onSuccess { res ->
@@ -589,7 +586,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         val g = ctx.holder.gateway ?: return
         val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
         ctx.scope.launch(Dispatchers.IO) {
-            runCatching { g.rpc("session/cancel", buildJsonObject { putJsonObject("request") { put("sessionId", sid) } }) }
+            runCatching { g.rpc(RemoteSpec.SESSION_CANCEL, buildJsonObject { put("sessionId", sid) }) }
         }
     }
 
@@ -609,17 +606,15 @@ internal class ChatStore(private val ctx: StoreContext) {
         }
         runCatching {
             val res = g.rpc(
-                "session/attachment",
+                RemoteSpec.SESSION_ATTACHMENT,
                 buildJsonObject {
-                    putJsonObject("request") {
-                        put("sessionId", sid)
-                        putJsonObject("attachment") {
-                            put("attachmentId", att.attachmentId)
-                            put("mediaType", att.mediaType)
-                            put("bytes", att.bytes)
-                            put("width", att.width)
-                            put("height", att.height)
-                        }
+                    put("sessionId", sid)
+                    putJsonObject("attachment") {
+                        put("attachmentId", att.attachmentId)
+                        put("mediaType", att.mediaType)
+                        put("bytes", att.bytes)
+                        put("width", att.width)
+                        put("height", att.height)
                     }
                 },
             )

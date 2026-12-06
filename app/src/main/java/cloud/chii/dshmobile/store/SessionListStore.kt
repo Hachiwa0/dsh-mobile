@@ -5,6 +5,7 @@ import cloud.chii.dshmobile.SearchView
 import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.MuxStream
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.SessionSummary
 import cloud.chii.dshmobile.data.parseSessionSummary
 import cloud.chii.dshmobile.data.parsePermissionSelection
@@ -184,7 +185,7 @@ internal class SessionListStore(
         ctx.scope.launch(Dispatchers.IO) {
             sessionsLoading.value = true
             runCatching {
-                val result = g.rpc("session/list", buildJsonObject { putJsonObject("_request") { } })
+                val result = g.rpc(RemoteSpec.SESSION_LIST, buildJsonObject { })
                 val rawItems = (result["value"].obj()?.get("items") as? JsonArray)
                     .orEmpty()
                     .filterIsInstance<JsonObject>()
@@ -241,8 +242,8 @@ internal class SessionListStore(
         val mySeq = ++pinnedSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc(if (pinned) "workspace/pinSession" else "workspace/unpinSession",
-                    buildJsonObject { putJsonObject("request") { put("sessionId", sessionId) } })
+                g.rpc(if (pinned) RemoteSpec.WORKSPACE_PIN_SESSION else RemoteSpec.WORKSPACE_UNPIN_SESSION,
+                    buildJsonObject { put("sessionId", sessionId) })
             }.onSuccess { res ->
                 if (mySeq != pinnedSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
                 val ids = res["value"].obj()?.strSet("pinnedSessionIds")
@@ -260,8 +261,8 @@ internal class SessionListStore(
         val mySeq = ++archivedSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc(if (archived) "workspace/archiveSession" else "workspace/unarchiveSession",
-                    buildJsonObject { putJsonObject("request") { put("sessionId", sessionId) } })
+                g.rpc(if (archived) RemoteSpec.WORKSPACE_ARCHIVE_SESSION else RemoteSpec.WORKSPACE_UNARCHIVE_SESSION,
+                    buildJsonObject { put("sessionId", sessionId) })
             }.onSuccess { res ->
                 if (mySeq != archivedSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
                 val ids = res["value"].obj()?.strSet("archivedSessionIds")
@@ -283,8 +284,8 @@ internal class SessionListStore(
         val mySeq = ++renameSeq
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc("session/rename", buildJsonObject {
-                    putJsonObject("request") { put("sessionId", sessionId); put("title", t) }
+                g.rpc(RemoteSpec.SESSION_RENAME, buildJsonObject {
+                    put("sessionId", sessionId); put("title", t)
                 })
             }.onSuccess {
                 if (mySeq != renameSeq || ctx.holder.gateway !== g) return@onSuccess // 过期响应丢弃
@@ -321,8 +322,8 @@ internal class SessionListStore(
         val gen = ++wsGen
         workspaceLive.value = false // 新代际先回降级态，等 baseline 再标 live
         val stream = g.openStream(
-            endpoint = "workspace/follow",
-            args = buildJsonObject { }, // follow 无参数（REMOTE 端 args:{}）
+            endpoint = RemoteSpec.WORKSPACE_FOLLOW.name,
+            args = RemoteSpec.WORKSPACE_FOLLOW.wrap(buildJsonObject { }), // follow 无参数（REMOTE 端 args:{}）
             onFrame = { el ->
                 (el as? JsonObject)?.let { o ->
                     ctx.scope.launch(Dispatchers.Main) { if (gen == wsGen) applyWorkspaceFrame(o) }
@@ -444,8 +445,8 @@ internal class SessionListStore(
         searchState.value = SearchView(local.rows, local.hasMore, loading = true)
         searchJob = ctx.scope.launch(Dispatchers.IO) {
             val content = runCatching {
-                val res = g.rpc("session/search", buildJsonObject {
-                    putJsonObject("request") { put("query", q) }
+                val res = g.rpc(RemoteSpec.SESSION_SEARCH, buildJsonObject {
+                    put("query", q)
                 })
                 val v = res["value"].obj()
                 val items = (v?.get("items") as? JsonArray).orEmpty()

@@ -7,6 +7,7 @@ import cloud.chii.dshmobile.SubagentSheetUi
 import cloud.chii.dshmobile.SubagentViewUi
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.SessionSummary
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.long
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
@@ -60,8 +61,8 @@ internal class SubagentPanel(
         subagentSheet.value = SubagentSheetUi(sid, emptyList(), loading = true)
         sheetJob = ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc("session/projections", buildJsonObject {
-                    putJsonObject("request") { put("sessionId", sid) }
+                g.rpc(RemoteSpec.SESSION_PROJECTIONS, buildJsonObject {
+                    put("sessionId", sid)
                 })
             }.onSuccess { res ->
                 withContext(Dispatchers.Main) {
@@ -138,11 +139,9 @@ internal class SubagentPanel(
         subViewJob?.cancel()
         subViewJob = ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc("session/page", buildJsonObject {
-                    putJsonObject("request") {
-                        putJsonObject("address") { put("kind", "session"); put("sessionId", childId) }
-                        put("maxMessages", 200)
-                    }
+                g.rpc(RemoteSpec.SESSION_PAGE, buildJsonObject {
+                    putJsonObject("address") { put("kind", "session"); put("sessionId", childId) }
+                    put("maxMessages", 200)
                 })
             }.onSuccess { res ->
                 withContext(Dispatchers.Main) {

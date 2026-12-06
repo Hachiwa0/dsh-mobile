@@ -4,6 +4,7 @@ import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.InteractionsClient
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.bool
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.domain.AppError
@@ -145,8 +146,8 @@ internal class InteractionStore(
         val g = ctx.holder.gateway ?: return
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
-                g.rpc("session/state", buildJsonObject {
-                    putJsonObject("request") { put("sessionId", sessionId) }
+                g.rpc(RemoteSpec.SESSION_STATE, buildJsonObject {
+                    put("sessionId", sessionId)
                 })
             }.onSuccess { result ->
                 val v = result["value"].obj() ?: return@onSuccess

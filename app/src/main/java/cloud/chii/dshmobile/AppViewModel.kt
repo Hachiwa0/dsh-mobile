@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import cloud.chii.dshmobile.data.DshCookieStore
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.PairResult
+import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.domain.pickReusableBlank
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.store.ChatStore
@@ -276,10 +277,8 @@ class AppViewModel(
             }?.sessionId
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val result = g.rpc("session/create", buildJsonObject {
-                    putJsonObject("request") {
-                        if (reuseSid != null) put("sessionId", reuseSid)
-                    }
+                val result = g.rpc(RemoteSpec.SESSION_CREATE, buildJsonObject {
+                    if (reuseSid != null) put("sessionId", reuseSid)
                 })
                 result["value"].obj()?.get("sessionId")?.toString()?.trim('"')
             }.onSuccess { sid ->

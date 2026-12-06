@@ -103,11 +103,13 @@ import cloud.chii.dshmobile.model.Usage
 import cloud.chii.dshmobile.ui.components.ChatNodeHost
 import cloud.chii.dshmobile.ui.components.ComposerCard
 import cloud.chii.dshmobile.ui.components.ComposerDock
+import cloud.chii.dshmobile.ui.components.ComposerStack
 import cloud.chii.dshmobile.ui.components.ContextMeter
 import cloud.chii.dshmobile.ui.components.GlmDialogRows
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
 import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
+import cloud.chii.dshmobile.ui.components.QueueDock
 import cloud.chii.dshmobile.ui.components.SlashCommand
 import cloud.chii.dshmobile.ui.components.formatTokens
 import cloud.chii.dshmobile.ui.components.glmDialogFailed
@@ -425,7 +427,8 @@ private fun readPickedImage(
  * 附件 rail（§14.4）→ [ComposerCard（+" 命令/附件菜单、权限 pill、模型·effort pill、发送四态、
  * 斜杠命令菜单）] → ComposerCard **下方**居中 dock（规范 §6：ContextMeter + 活动/用量 pills，
  * gap 12dp、minHeight 22dp；点 pill 开详情 dialog）。
- * 原上方位置的 ContextMeter/StatsDock 调用已移除；queue/todo 类输入槽（QueuedBar）保持在上方不动。
+ * 原上方位置的 ContextMeter/StatsDock 调用已移除；输入槽经 ComposerStack（任务 3.5）挂载：
+ * Todo→Goal→Queue 栈序预留，本卡挂 queueDock（任务 3.1 QueueDock 真队列，原 QueuedBar 已删）。
  */
 @Composable
 private fun ComposerZone(
@@ -436,15 +439,29 @@ private fun ComposerZone(
     onModelClick: () -> Unit,
     onOpenPermissionPicker: () -> Unit, // A5：斜杠命令 permission → 权限选择器
 ) {
-    val queued by vm.queuedCount.collectAsStateWithLifecycle()
     val pendingMap by vm.pendingInteractions.collectAsStateWithLifecycle()
     val busyIds by vm.interactionBusy.collectAsStateWithLifecycle()
     val usage by vm.chatUsage.collectAsStateWithLifecycle()
     val stats by vm.chatStats.collectAsStateWithLifecycle()
+    // 任务 3.1 真队列：QueueDock 镜像与失败文案（原 QueuedBar 只读条已删）
+    val queueItems by vm.queuedItems.collectAsStateWithLifecycle()
+    val queueError by vm.queueError.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxWidth()) {
-        // §8.2 排队条：rpc 已确认但 follow 未确认的细条提示（输入槽保持上方不动，§6 dock 拆分）
-        if (queued > 0) QueuedBar(queued)
+        // 任务 3.5：composer 上方栈式容器（Todo→Goal→Queue 预留；本卡挂 queueDock 一个 slot）
+        ComposerStack(
+            queueDock = {
+                QueueDock(
+                    items = queueItems,
+                    error = queueError,
+                    onEdit = vm::queueEdit,
+                    onRemove = vm::queueRemove,
+                    onSteer = vm::queueSteer,
+                    onDismissError = vm::queueDismissError,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+            },
+        )
 
         // §14.1/§14.2：一次一张，先审批后追问（全局 pending，切会话不丢）
         val approval = pendingMap.values.firstOrNull { it.kind == "approval/request" }
@@ -457,6 +474,8 @@ private fun ComposerZone(
                     busy = approval.eventId in busyIds,
                     onAllow = { vm.answerApproval(approval.eventId, true) },
                     onReject = { vm.answerApproval(approval.eventId, false) },
+                    // 任务 3.6：透传原始载荷给审批卡（命令/参数详情键值提取用）
+                    payload = approval.payload,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             } else {
@@ -538,19 +557,7 @@ private fun ComposerZone(
     }
 }
 
-/** 排队条（§8.2）：N 条消息已入队等待执行。 */
-@Composable
-private fun QueuedBar(count: Int) {
-    val c = DshTheme.colors
-    Surface(color = c.accent.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "$count 条消息排队中",
-            style = MaterialTheme.typography.labelSmall,
-            color = c.labelSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-    }
-}
+/** 排队条（§8.2）：已删除（任务 3.1 升级为 ui/components/QueueDock.kt 真队列 dock）。 */
 
 /** 「+」附件按钮：已并入 ComposerCard 的 AddCommandButton（规范 §4，附件/命令合一入口）。 */
 

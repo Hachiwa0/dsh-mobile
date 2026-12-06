@@ -90,17 +90,18 @@ class AppViewModel(
     val subagentViewItems get() = sessionStore.subagent.subagentViewItems
     val subagentView get() = sessionStore.subagent.subagentView
     val chatItems get() = chatStore.chatItems
-    val chatTail get() = chatStore.chatTail
-    val chatMeta get() = chatStore.chatMeta
-    val chatUsage get() = chatStore.chatUsage
-    val chatStats get() = chatStore.chatStats
+    val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta
+    val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
     val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
-    val chatError get() = chatStore.chatError
-    val chatNotice get() = chatStore.chatNotice
+    val chatError get() = chatStore.chatError; val chatNotice get() = chatStore.chatNotice
     val connState get() = chatStore.connState
     val queuedCount get() = chatStore.queuedCount
-    val olderState get() = chatStore.olderState
-    val olderAvailable get() = chatStore.olderAvailable
+    // 任务 3.1 真队列：QueueDock 镜像 + 失败文案 + 队列操作（session/updateQueue）
+    val queuedItems get() = chatStore.queue.items
+    val queueError get() = chatStore.queue.opError
+    fun queueEdit(id: String, newText: String) = chatStore.queue.edit(id, newText); fun queueRemove(id: String) = chatStore.queue.remove(id)
+    fun queueSteer(id: String) = chatStore.queue.steer(id); fun queueDismissError() = chatStore.queue.clearError()
+    val olderState get() = chatStore.olderState; val olderAvailable get() = chatStore.olderAvailable
     val interactionBusy get() = interactionStore.interactionBusy
     val catalog get() = catalogStore.catalog
     val catalogState get() = catalogStore.catalogState

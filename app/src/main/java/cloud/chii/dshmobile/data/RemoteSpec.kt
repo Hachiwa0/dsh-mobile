@@ -76,6 +76,14 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
         /** session/selectModel：args 包 `request`（{sessionId,provider,model,reasoningEffort?}）。 */
         val SESSION_SELECT_MODEL = RemoteSpec("session/selectModel", wrappedIn("request"))
 
+        /**
+         * session/updateQueue：args 包 `request`（{sessionId,itemId,action}，任务 3.1 真队列）。
+         * 原生签名（dsh-api-session-controller/src/types.ts:354-360 + index.ts:509）：
+         * action = {kind:"edit",content:[{type:"text",text}]} | {kind:"remove"} | {kind:"steer"}；
+         * 回值 {accepted:true}。
+         */
+        val SESSION_UPDATE_QUEUE = RemoteSpec("session/updateQueue", wrappedIn("request"))
+
         /** session/modelCatalog：无参数端点（现状传空对象且不包装）。 */
         val SESSION_MODEL_CATALOG = RemoteSpec("session/modelCatalog", NO_WRAP)
 
@@ -111,6 +119,14 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
 
         /** workspace/follow：目录分组流，无参数（现有调用点传空对象且不包装）。 */
         val WORKSPACE_FOLLOW = RemoteSpec("workspace/follow", NO_WRAP)
+
+        /**
+         * session/control：宿主级投影控制流（openStream 用，任务 3.1 队列镜像）。
+         * 无参数端点（原生 @Remote({mode:'stream'}) control 只带 signal，index.ts:630）。
+         * 帧：baseline{value.projections[<sid>].values} / projection{sessionId,seq,changes[{key,val}]}，
+         * 队列取 key="inbox" 的投影值 {'next-turn':[{id,placement,content[]}]}（types.ts:595-604）。
+         */
+        val SESSION_CONTROL = RemoteSpec("session/control", NO_WRAP)
 
         /** $events：交互事件流，args 为空对象且不包装。 */
         val EVENTS_STREAM = RemoteSpec("\$events", NO_WRAP)

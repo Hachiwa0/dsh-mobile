@@ -251,17 +251,17 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     val busySend by UiPrefs.busySend.collectAsStateWithLifecycle()
                     SettingsRow(
                         title = "繁忙时的发送行为",
-                        desc = "智能体运行中点发送：排队=回合结束后自动发；追加=直接入网关队列；阻止=不发送",
+                        desc = "智能体运行中点发送：入队=进宿主队列（可在队列条编辑/插话/删除）；追加=直接发送；阻止=不发送",
                     ) {
                         MenuSelector(
                             currentLabel = when (busySend) {
-                                UiPrefs.BusySend.Queue -> "排队发送"
+                                UiPrefs.BusySend.Queue -> "入队"
                                 UiPrefs.BusySend.Append -> "直接追加"
                                 UiPrefs.BusySend.Block -> "阻止"
                             },
                             contentDescription = "选择繁忙时的发送行为",
                             options = listOf(
-                                UiPrefs.BusySend.Queue to "排队发送",
+                                UiPrefs.BusySend.Queue to "入队",
                                 UiPrefs.BusySend.Append to "直接追加",
                                 UiPrefs.BusySend.Block to "阻止",
                             ),

@@ -98,30 +98,22 @@ internal class ChatStore(private val ctx: StoreContext) {
     /** 是否还有更早历史（快照/分页响应的 hasMore）。 */
     val olderAvailable = MutableStateFlow(false)
 
-    // ---- 繁忙时的发送（设置 ui_busy_send：排队/追加/阻止）----
-    /** busy 期间按「排队发送」暂存的文本（回合 running false→ 排空，逐条走 prompt）。 */
-    private val busyQueue = MutableStateFlow<List<String>>(emptyList())
-    /** busyQueue 排空的 running 跳变检测：上一帧 chatMeta.running。 */
-    @Volatile
-    private var lastRunning = false
-
-    init {
-        // 回合结束（running true→false）后排空本地排队队列：逐条 prompt（gateway mode=queue 本身是追加语义）
-        ctx.scope.launch(Dispatchers.Main) {
-            chatMeta.collect { meta ->
-                val prev = lastRunning
-                lastRunning = meta.running
-                if (prev && !meta.running && busyQueue.value.isNotEmpty()) {
-                    val items = busyQueue.value
-                    busyQueue.value = emptyList()
-                    items.forEach { prompt(it) }
-                }
-            }
-        }
-    }
+    // ---- 真队列（任务 3.1）：镜像 + updateQueue 操作，见 QueueStore ----
+    // 原 busyQueue 本地 List<String> 假队列已删：running 时 Queue 语义发送改为
+    // session/prompt mode="queue" 入宿主队列，队列由宿主在回合边界自行消费，不再本地排空。
+    val queue = QueueStore(
+        scope = ctx.scope,
+        sessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
 
     // ---- 连接内部状态 ----
     private var ws: MuxStream? = null
+    /** session/control 投影流（任务 3.1 队列镜像）：与 follow 同代际开/关。 */
+    private var controlWs: MuxStream? = null
     private var reducer: SessionReducer? = null
     private var collectJob: Job? = null
     /** openStream 的装配协程（fix：切会话/关闭时先取消，防失控协程写脏状态）。 */
@@ -264,6 +256,20 @@ internal class ChatStore(private val ctx: StoreContext) {
                 return@launch
             }
             ws = stream
+            // 任务 3.1：并行开宿主级 session/control 投影流，维护队列镜像。
+            // 帧只写 queue.items（线程安全 StateFlow），代际守卫丢弃旧流迟到帧；
+            // 流错误不打断聊天流（镜像空了仅表现为 dock 消失，重连时随 follow 一起重开）。
+            controlWs = g.openStream(
+                endpoint = RemoteSpec.SESSION_CONTROL.name,
+                args = RemoteSpec.SESSION_CONTROL.wrap(buildJsonObject { }),
+                onFrame = { el ->
+                    val cur = (el as? JsonObject) ?: return@openStream
+                    if (gen == streamGen && !intentionalClose) {
+                        queue.applyControlFrame(cur, sessionId)
+                    }
+                },
+                onEnd = { _ -> /* 静默：控制流独立于聊天流 */ },
+            )
             // 收敛到主线程处理，保证 reducer 单线程；帧带代际，旧流迟到帧丢弃
             collectJob = ctx.scope.launch(Dispatchers.Main) {
                 while (true) {
@@ -363,6 +369,10 @@ internal class ChatStore(private val ctx: StoreContext) {
         setupJob = null
         ctx.holder.gateway?.closeStream(ws) // fix：cancel 帧带 streamId
         ws = null
+        ctx.holder.gateway?.closeStream(controlWs) // 任务 3.1：投影流同关
+        controlWs = null
+        queue.items.value = emptyList() // 镜像随会话流关闭清空（重连由新 baseline 重建）
+        queue.opError.value = null
         collectJob?.cancel()
         collectJob = null
         while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }
@@ -413,8 +423,10 @@ internal class ChatStore(private val ctx: StoreContext) {
         // §1 busy-send（设置「繁忙时的发送行为」）：智能体运行中（chatMeta.running）时的三种策略
         if (chatMeta.value.running) when (UiPrefs.busySend.value) {
             UiPrefs.BusySend.Queue -> {
-                busyQueue.value = busyQueue.value + text
-                chatNotice.value = "已排队：回合结束后自动发送"
+                // 任务 3.1 真队列：session/prompt mode="queue" 入宿主 inbox（原生 followup 语义），
+                // 队列项经 session/control 镜像呈现在 QueueDock，宿主回合边界自行消费
+                queue.enqueue(text)
+                chatNotice.value = "已加入队列"
                 return
             }
             UiPrefs.BusySend.Block -> {

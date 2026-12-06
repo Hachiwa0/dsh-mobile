@@ -94,6 +94,10 @@ fun ComposerCard(
     onPermissionOpen: () -> Unit = {}, // 展开菜单时触发目录加载
     onPickImage: () -> Unit = {}, // "+" → 图片
     onSlashCommand: (SlashCommand) -> Unit = {}, // 斜杠命令执行（compact/permission 等）
+    // ---- 任务 3.4「计划模式」增参（带默认值，旧调用点兼容）----
+    planActive: Boolean = false, // 计划模式开（宿主 plan/mode 回执为准）
+    planPending: Boolean = false, // 本端 /plan 选择在途（chip 禁用防抖）
+    onTogglePlan: (Boolean) -> Unit = {}, // 开/关计划模式（wire = commands/execute '/plan[ off]'）
 ) {
     val c = DshTheme.colors
     // ---- 斜杠菜单状态（§9）----
@@ -155,7 +159,13 @@ fun ComposerCard(
                         },
                     decorationBox = { inner ->
                         if (value.isEmpty()) {
-                            Text("给 DSH 发送消息", fontSize = 16.sp, lineHeight = 26.sp, color = c.caption)
+                            // 任务 3.4：计划模式开启 → placeholder 换「描述要执行的计划…」
+                            Text(
+                                if (planActive) "描述要执行的计划…" else "给 DSH 发送消息",
+                                fontSize = 16.sp,
+                                lineHeight = 26.sp,
+                                color = c.caption,
+                            )
                         }
                         inner()
                     },
@@ -191,9 +201,16 @@ fun ComposerCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween, // §4：SpaceBetween
             ) {
-                // 左组：+ 命令/附件菜单 + 权限 pill（§2/§4）
+                // 左组：+ 命令/附件菜单 + 计划 pill（任务 3.4）+ 权限 pill（§2/§4）
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AddCommandButton(onPickImage = onPickImage, onOpenCommands = { slashForced = true })
+                    // 任务 3.4「计划模式」pill：开关 plan mode；开启高亮（brand 描边+文字），
+                    // pending（/plan 在途）禁用防抖，权威状态以宿主 plan/mode 回执事件为准
+                    PlanChipPill(
+                        active = planActive,
+                        pending = planPending,
+                        onToggle = onTogglePlan,
+                    )
                     if (permission != null) {
                         PermissionPill(
                             state = permission,
@@ -465,5 +482,70 @@ fun StopButton(onStop: () -> Unit, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         StopVisual()
+    }
+}
+
+/**
+ * 计划模式 pill（任务 3.4「计划模式」；原生参照 dsh-client-ui-plan/src/client/PlanModeControl.tsx）：
+ *  - 原生 PlanChip 是「开启态才显示、点了退出」（exitPlanMode = commands/execute '/plan off'）；
+ *    手机端按任务口径改为常驻开关 pill：关 → 点开 '/plan'，开 → 点关 '/plan off'（同 wire 通道）；
+ *  - 开启态高亮：brand 描边 + brand 文字 + 前置实心点；关闭态灰 pill；
+ *  - pending（本端 /plan 选择在途、宿主 plan/mode 回执未到）禁用，防连点造成状态抖动
+ *    （原生同口径：`disabled = locked || leaving`，锁定到宿主结算）。
+ */
+@Composable
+fun PlanChipPill(
+    active: Boolean,
+    pending: Boolean,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = DshTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val border = androidx.compose.foundation.BorderStroke(
+        1.dp,
+        if (active) c.brand else c.border,
+    )
+    Surface(
+        modifier = modifier
+            .height(28.dp)
+            .pressScale(interaction)
+            .clip(RoundedCornerShape(DshRadius.pill))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = !pending,
+                role = Role.Button,
+            ) { onToggle(!active) }
+            .semantics { contentDescription = if (active) "退出计划模式" else "进入计划模式" },
+        shape = RoundedCornerShape(DshRadius.pill),
+        color = if (active) c.brand.copy(alpha = 0.08f) else Color.Transparent,
+        border = border,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 8.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            // 状态点：开启 = brand 实心；pending = 半透明（切换在途）；关闭 = 灰描边点
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            pending -> c.brand.copy(alpha = 0.4f)
+                            active -> c.brand
+                            else -> c.labelTertiary
+                        },
+                    ),
+            )
+            Text(
+                "计划",
+                fontSize = 13.sp,
+                color = if (active) c.brand else c.labelSecondary,
+                maxLines = 1,
+            )
+        }
     }
 }

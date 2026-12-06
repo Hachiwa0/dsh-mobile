@@ -96,6 +96,8 @@ import cloud.chii.dshmobile.domain.UsageView
 import cloud.chii.dshmobile.domain.ChatNodeFolder
 import cloud.chii.dshmobile.domain.parseApprovalView
 import cloud.chii.dshmobile.domain.parseQuestionsView
+import cloud.chii.dshmobile.store.planReviewLabelsOf
+import cloud.chii.dshmobile.store.questionTimedWait
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ChatNodeRenderers
 import cloud.chii.dshmobile.model.SendState
@@ -505,14 +507,25 @@ private fun ComposerZone(
                 )
             }
         } else {
+            // 任务 3.7：QuestionComposer 接管（全屏 sheet + 草稿持久 + 计划评审并入）
             val question = pendingMap.values.firstOrNull { it.kind == "user-questions/request" }
             if (question != null) {
-                parseQuestionsView(question.payload)?.let { qv ->
-                    QuestionCard(
+                val qv = parseQuestionsView(question.payload)
+                if (qv != null) {
+                    // 草稿 prune（对齐原生 draft-store.prune）：只保留仍在待交互层的 eventId，
+                    // 提交/取消成功（settle）后草稿随事件一并清除；提交失败卡片仍在，草稿保留
+                    LaunchedEffect(pendingMap.keys) {
+                        cloud.chii.dshmobile.store.QuestionDraftStore.prune(pendingMap.keys)
+                    }
+                    QuestionComposer(
+                        eventId = question.eventId,
                         questions = qv.questions,
                         busy = question.eventId in busyIds,
                         onSubmit = { json -> vm.answerQuestions(question.eventId, json) },
                         onCancel = { vm.cancelQuestions(question.eventId) },
+                        // 任务 3.4 第 3 点并入：intent=plan-review → 评审条（approve/decline 标签按名应答）
+                        planReview = planReviewLabelsOf(question.payload),
+                        timedWait = questionTimedWait(question.payload),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
@@ -601,6 +614,9 @@ private fun ComposerBar(
     val permCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
     val permLoading by vm.permissionLoading.collectAsStateWithLifecycle()
     val permError by vm.permissionError.collectAsStateWithLifecycle()
+    // 任务 3.4「计划模式」：chip 状态源（宿主 plan/mode 回执为准；pending = /plan 在途）
+    val planActive by vm.planModeActive.collectAsStateWithLifecycle()
+    val planPending by vm.planModePending.collectAsStateWithLifecycle()
     // §5：模型 pill 文案 "{模型} · {effort名|默认}"（selection.effort 为 id，经目录映射显示名）
     val modelLabel = remember(meta.selection, meta.model, catalog) {
         val sel = meta.selection
@@ -646,6 +662,10 @@ private fun ComposerBar(
         onPermissionSelect = { vm.selectPermission(it) },
         onPermissionOpen = { vm.loadPermissions() },
         onPickImage = onPickImage,
+        // 任务 3.4「计划模式」：chip 开关 wire = commands/execute '/plan[ off]'（ChatStore.setPlanMode）
+        planActive = planActive,
+        planPending = planPending,
+        onTogglePlan = { vm.setPlanMode(it) },
         onSlashCommand = { cmd ->
             when (cmd) {
                 // C8：goal/plan/feedback/export/compact 全部走 commands/execute（send 的 "/" 分流）；

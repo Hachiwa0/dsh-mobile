@@ -112,13 +112,13 @@ class AppViewModel(
     val currentGoal get() = chatStore.goalTodo.currentGoal
     fun goalEdit(objective: String) = chatStore.goalEdit(objective); fun goalPause() = chatStore.goalPause()
     fun goalResume() = chatStore.goalResume(); fun goalClear() = chatStore.goalClear()
+    // 任务 3.4「计划模式」：composer 计划 chip（active/pending 两流 + 开关动作，权威以宿主 plan/mode 回执为准）
+    val planModeActive get() = chatStore.planMode.active
+    val planModePending get() = chatStore.planMode.pending
+    fun setPlanMode(on: Boolean) = chatStore.setPlanMode(on)
 
-    fun refreshSessions() = sessionStore.refreshSessions()
-    fun search(query: String) = sessionStore.search(query)
-    fun clearSearch() = sessionStore.clearSearch()
-    fun setPinned(sessionId: String, pinned: Boolean) = sessionStore.setPinned(sessionId, pinned)
-    fun setArchived(sessionId: String, archived: Boolean) = sessionStore.setArchived(sessionId, archived)
-    fun renameSession(sessionId: String, title: String) = sessionStore.renameSession(sessionId, title)
+    fun refreshSessions() = sessionStore.refreshSessions(); fun search(q: String) = sessionStore.search(q); fun clearSearch() = sessionStore.clearSearch()
+    fun setPinned(s: String, p: Boolean) = sessionStore.setPinned(s, p); fun setArchived(s: String, a: Boolean) = sessionStore.setArchived(s, a); fun renameSession(s: String, t: String) = sessionStore.renameSession(s, t)
     fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet()
     fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet()
     fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId)

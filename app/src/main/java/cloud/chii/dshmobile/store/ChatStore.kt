@@ -122,6 +122,23 @@ internal class ChatStore(private val ctx: StoreContext) {
         },
     )
 
+    // ---- 计划模式投影（任务 3.4）：plan/mode 事件折叠 + /plan 开关（commands/execute）----
+    // store 层解析（约束：plan 事件的新 wire 解析放 store 层，不动 domain/ 与 reducer）。
+    val planMode = PlanModeStore(
+        scope = ctx.scope,
+        sessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
+
+    /** 计划模式开关（composer 计划 chip；权威状态以宿主 plan/mode 回执事件为准）。 */
+    fun setPlanMode(on: Boolean) = planMode.toggle(on) { ok, err ->
+        if (ok) chatNotice.value = if (on) "已进入计划模式" else "已退出计划模式"
+        else chatError.value = AppError(ErrKind.Server, err ?: "计划模式切换失败")
+    }
+
     // ---- 消息动作栏（任务 3.8）：复制（UI 本地）/ 赞踩（feedback）/ 分支（fork）----
 
     /** seq → 助手消息 id：从 follow 帧旁路收集（reducer 只落 key="a<seq>"，id 不进 domain/）。 */
@@ -428,6 +445,8 @@ internal class ChatStore(private val ctx: StoreContext) {
                     }
                     // 任务 3.2/3.3：同帧透传给 Todo/Goal 投影（独立解析 todo/write、goal/change）
                     goalTodo.observeFrame(f.json)
+                    // 任务 3.4：同帧透传给计划模式投影（plan/mode 折叠，含快照 records）
+                    planMode.observeFrame(f.json)
                     // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
                     // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
                     if (frameClearsDraft(f.json)) drainDeltas()
@@ -521,6 +540,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         queue.items.value = emptyList() // 镜像随会话流关闭清空（重连由新 baseline 重建）
         queue.opError.value = null
         goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
+        planMode.reset() // 任务 3.4：计划模式投影随会话流关闭清空（重连由快照重建）
         collectJob?.cancel()
         collectJob = null
         while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }

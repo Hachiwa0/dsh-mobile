@@ -36,13 +36,13 @@ import cloud.chii.dshmobile.model.NodeKeys
  */
 
 /** 原位替换同 key 项；不存在则追加（todo 卡与 job 结算的「同 key 覆盖」语义）。 */
-internal fun SessionReducer.upsert(item: ChatItem) {
+private fun SessionReducer.upsert(item: ChatItem) {
     val i = _items.indexOfFirst { it.key == item.key }
     if (i >= 0) _items = _items.set(i, item) else _items = _items.add(item)
 }
 
 /** 从 message.content 内容块数组抽取 type=text 文本（换行拼接）。 */
-internal fun textOfContent(d: kotlinx.serialization.json.JsonObject?): String? =
+private fun textOfContent(d: kotlinx.serialization.json.JsonObject?): String? =
     (d?.get("message")?.obj() ?: d)?.get("content")?.let { c ->
         (c as? kotlinx.serialization.json.JsonArray).orEmpty()
             .filterIsInstance<kotlinx.serialization.json.JsonObject>()

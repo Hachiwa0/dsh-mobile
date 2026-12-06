@@ -1,0 +1,133 @@
+package cloud.chii.dshmobile.domain
+
+import cloud.chii.dshmobile.data.long
+import cloud.chii.dshmobile.data.obj
+import cloud.chii.dshmobile.data.str
+import cloud.chii.dshmobile.model.ChatItem
+import kotlinx.collections.immutable.mutate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+// 任务 1.5（审计方案 §5 阶段 1.5）：turn 归属/折叠相关逻辑外迁 —— 以 [SessionReducer]
+// 的扩展函数实现（做法同 SessionReducerEvents.kt / SessionReducerStream.kt）。
+// 覆盖：普通用户消息（含 steering 判定）、compact-checkpoint 与 summary 配对回填（B4/卡2）、
+// trigger 行（B5）、turn/end 的 reason 解析与回合折叠 ProcessGroup（B3）。
+// 代码体自 SessionReducer.kt 原样搬移，行为不变。
+
+// B5 维持丢弃的注入类 source.kind（差异清单 §0：良性注入不渲染 trigger 行）。
+private val droppedSourceKinds = setOf("runtime-context", "skill-catalog", "time-context")
+
+// 普通用户消息（source.kind=user）：气泡 + 图片 + 乐观项对账（原 user/message 分支，行为不变）。
+internal fun SessionReducer.onUserMessage(seq: Long, d: JsonObject): ApplyResult {
+    val text = (d["content"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+        .filterIsInstance<JsonObject>()
+        .filter { it.str("type") == "text" }
+        .joinToString("") { it.str("text").orEmpty() }
+    // fix（图片被丢）：user/message 的图片引用同样生成独立 AttachmentImage（key=img<seq>-<i>）
+    val images = parseImageAttachments(d, seq)
+    if (text.isEmpty() && images.isEmpty()) return ApplyResult.NONE // 纯图无文本不再整条丢弃
+    // 任务 1.3：turn 进行中且本回合已有用户消息 → 本次是插话（SteeringRow，同 key 前缀）
+    val steering = running && turnUserSeen
+    if (text.isNotEmpty()) {
+        _items = _items.add(
+            if (steering) ChatItem.SteeringRow(key = "u$seq", text = text)
+            else ChatItem.User(key = "u$seq", text = text),
+        )
+    }
+    turnUserSeen = true
+    // §8.2：follow 流确认同文本 → 移除乐观项（快照 records 与实时事件都经过这里）
+    markCommitted(text)
+    images.forEach { _items = _items.add(it) }
+    return ApplyResult.IMMEDIATE
+}
+
+// B4 压缩检查点：user/message 且 source.kind=compact-checkpoint —— 不是普通用户消息，
+// 不得渲染成用户气泡（现状 bug）；与前面最近的 compaction/summary 按 compactionId 配对，
+// 配对成功落计数版 CompactionMarker，否则落「上下文已压缩」无计数版。
+internal fun SessionReducer.onCompactionCheckpoint(seq: Long, d: JsonObject): ApplyResult {
+    val compactionId = d.str("compactionId") ?: d["source"].obj()?.str("compactionId") ?: ""
+    val pending = pendingCompactions.remove(compactionId)
+    _items = _items.add(ChatItem.CompactionMarker(
+        key = "cp$seq",
+        compactionId = compactionId,
+        itemCount = pending?.itemCount,
+        tokenCount = pending?.tokenCount,
+        summaryText = pending?.summaryText,
+    ))
+    // 卡2：checkpoint 先到（summary 未配对）→ 登记「待 summary 的 marker」，summary 到达时回填
+    if (pending == null) markersAwaitingSummary[compactionId] = seq
+    return ApplyResult.IMMEDIATE
+}
+
+// 卡2 回填：compactionId 存在未配对 marker（markersAwaitingSummary 登记）→ 在 _items 里
+// 原位补计数/tokens/摘要并摘除登记；无登记或 marker 已不在（快照重置）返回 false。
+internal fun SessionReducer.backfillMarker(compactionId: String, pc: PendingCompaction): Boolean {
+    val awaitingSeq = markersAwaitingSummary.remove(compactionId) ?: return false
+    val i = _items.indexOfFirst { it is ChatItem.CompactionMarker && it.key == "cp$awaitingSeq" }
+    if (i < 0) return false
+    val m = _items[i] as ChatItem.CompactionMarker
+    _items = _items.set(i, m.copy(
+        itemCount = pc.itemCount, tokenCount = pc.tokenCount, summaryText = pc.summaryText,
+    ))
+    return true
+}
+
+// B5 trigger 行（对标 chat/turn-trigger.ts）：非用户、非检查点的 user/message ——
+// 注入类 kind（runtime-context/skill-catalog/time-context）与映射表外的 kind 维持丢弃；
+// retry 且 content 空 → 不显示；其余按 kind 映射小行灰字。
+internal fun SessionReducer.onTriggerMessage(seq: Long, d: JsonObject, sourceKind: String?): ApplyResult {
+    if (sourceKind == null || sourceKind in droppedSourceKinds) return ApplyResult.NONE
+    val source = d["source"].obj()
+    val reason = source?.str("reason") ?: source?.str("stopReason")
+    val label = triggerLabel(sourceKind, reason) ?: return ApplyResult.NONE
+    if (sourceKind == "retry") {
+        // retry 且 content 空 → 不显示（对标 turn-trigger.ts:46 continuation compact 行）
+        val text = (d["content"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .filterIsInstance<JsonObject>()
+            .filter { it.str("type") == "text" }
+            .joinToString("") { it.str("text").orEmpty() }
+        if (text.isEmpty() && parseImageAttachments(d, seq).isEmpty()) return ApplyResult.NONE
+    }
+    _items = _items.add(ChatItem.TriggerRow(key = "tr$seq", label = label, kind = sourceKind, reason = reason))
+    return ApplyResult.IMMEDIATE
+}
+
+// turn/end 的 reason：兼容字符串与 {kind} 对象两种形态（原生 turn.end.data.reason.kind）。
+internal fun endReason(d: JsonObject?): String? {
+    if (d == null) return null
+    val r = d["reason"] ?: return null
+    return when (r) {
+        is JsonPrimitive -> r.contentOrNull
+        is JsonObject -> r.str("kind")
+        else -> null
+    }
+}
+
+// B3 回合折叠：把该回合（tool/call data.turn 相同值）的工具行从 items 中收起，在首个
+// 工具行原位落一个 ProcessGroup（Immediate 级结构事件）；行间非工具项（助手消息等）不动。
+// @return 是否发生了折叠（无可折叠行返回 false）。
+internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: Long?): Boolean {
+    val idxs = _items.withIndex()
+        .filter { (it.value as? ChatItem.ToolResult)?.turn == turnNo }
+        .map { it.index }
+    if (idxs.isEmpty()) return false
+    val folded = idxs.map { _items[it] as ChatItem.ToolResult }
+    val group = ChatItem.ProcessGroup(
+        key = "pg$turnNo",
+        turn = turnNo,
+        title = processGroupTitle(folded.map { it.name }, reason, durationMs),
+        durationMs = durationMs,
+        items = folded,
+        autoExpand = reason == "aborted" || reason == "interrupted" || reason == "error",
+    )
+    _items = _items.mutate { list ->
+        // 审查修复 D-m14（防御）：回合号理论上单调，但若重放/异常路径导致同 key 组
+        // 已存在，LazyColumn duplicate-key 会直接崩——先摘旧组再插新组
+        val oldIdx = list.indexOfFirst { it is ChatItem.ProcessGroup && it.key == group.key }
+        if (oldIdx >= 0) list.removeAt(oldIdx)
+        for (i in idxs.asReversed()) list.removeAt(i)
+        list.add(idxs.first(), group)
+    }
+    return true
+}

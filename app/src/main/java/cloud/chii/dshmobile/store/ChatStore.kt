@@ -14,6 +14,7 @@ import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.data.bool
 import cloud.chii.dshmobile.domain.AppError
 import cloud.chii.dshmobile.domain.ApplyResult
+import cloud.chii.dshmobile.domain.addOlder
 import cloud.chii.dshmobile.domain.ChatMeta
 import cloud.chii.dshmobile.domain.ConnState
 import cloud.chii.dshmobile.domain.ErrKind

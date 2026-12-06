@@ -49,3 +49,11 @@
 - 0.4 文档纠偏：撤回无证据结论；追问 payload 换为源码核实事实；审计方案入库。
 - 5.1（提前）：golden 回放防线（两份抓包，未知事件白名单+节点快照断言）；顺带修 turn 计时壁钟泄漏。
 - 质量：109 测试全绿（+20）、AppViewModel 299 行、check.sh ALL PASS。
+
+## 2026-12-06（晚）· 阶段 1「transcript 节点模型」完成（5 卡）
+- 1.1 ChatNode 键控模型（双写过渡，投影收口三入口，golden 双写一致性断言）。
+- 1.3 补 13 类事件分支（plan/todo/goal/steering/审批记录/job/model-retry 等，22 条新单测）。
+- 1.4 流式协议分代修复（start/end 帧、revision/attemptId/nextIndex 守卫、snapshot 流恢复，对照原生 assistant-stream 实证）。
+- 1.2 消息列表切节点驱动渲染（registry 分派 + 原生 key 正名，ChatScreen -199 行）。
+- 1.5 SessionReducer 975→587 行（Parsers/Turn/History 主题外迁，纯移动零行为变化）。
+- 质量：148 测试全绿（阶段 1 +39）；COVERAGE.md 白名单建账（ChatScreen/SettingsScreen 带排期）。

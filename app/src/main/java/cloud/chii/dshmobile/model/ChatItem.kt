@@ -31,6 +31,26 @@ enum class ToolStatus { Running, Done, Error }
 @Immutable
 enum class SendState { Sending, Sent, Failed }
 
+/**
+ * 已发送用户消息里的 `@` 引用（指导书 A3，wire 形态见 domain/UserRefParser.kt 注释）：
+ * 解析在 reducer 侧（parseUserRefs 纯函数），refs 仅作渲染层 chip 的存在性标记——
+ * chip 的位置/label 由渲染层再取 parseUserRefs(text) 的 span（快照摘要不含 refs，golden 稳定）。
+ */
+@Immutable
+sealed interface UserRef
+
+/** `@path` / `@"path with spaces"`（不含尾 `/`）。 */
+@Immutable
+data class FileRef(val path: String) : UserRef
+
+/** `@path/`（带尾 `/` 的目录引用）。 */
+@Immutable
+data class FolderRef(val path: String) : UserRef
+
+/** `@[label](dsh-session:…)` 会话引用（[label] 为 mention 文案，[sessionId] 为解码后的会话 id）。 */
+@Immutable
+data class SessionRef(val label: String, val sessionId: String) : UserRef
+
 @Immutable
 sealed interface ChatItem {
     val key: String
@@ -40,6 +60,8 @@ sealed interface ChatItem {
         override val key: String,
         val text: String,
         val sendState: SendState? = null,
+        /** A3：content 里解析出的 `@` 引用（reducer 经 domain.parseUserRefs 产出；快照摘要不含本字段）。 */
+        val refs: List<UserRef> = emptyList(),
     ) : ChatItem
 
     data class Assistant(

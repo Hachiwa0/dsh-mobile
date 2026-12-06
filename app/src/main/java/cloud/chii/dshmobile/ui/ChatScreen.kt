@@ -1067,6 +1067,8 @@ private fun MessageList(
                 vm.openSubagentView(sid, childId) // 与 SubagentSheet.onOpen 同口径（Screen.Subagent 只读视图）
             }
             override fun openScheduleDrawer() = onOpenScheduleDrawer()
+            // A3：用户气泡里的会话引用 chip → 走既有 openChat 通道切会话
+            override fun openSession(sessionId: String) = vm.openChat(sessionId)
         }
     }
     CompositionLocalProvider(LocalChatNodeHost provides host) {

@@ -14,6 +14,7 @@
 | `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 707 | 会话列表实时化收尾后拆分 | 2027-02-28 |
 | `app/src/main/java/cloud/chii/dshmobile/ui/components/Composer.kt` | 605 | composer 上方栈重构后拆分 | 2027-02-28 |
 | `app/src/main/java/cloud/chii/dshmobile/store/SessionListStore.kt` | 605 | 会话列表实时化收尾后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt` | 607 | 批2 A2/A6 reducer 分支收敛：SessionReducerTurn/Events/Stream 子文件已就位，主干 when 瘦身后回线（批2 最后两卡时发现的原有超标，非新增） | 批2 |
 
 到期条件（check.sh 段 [d] 强制）只接受两种形式：日期 `YYYY-MM-DD`（已过即 FAIL，
 需拆分或重新登记并给理由）或批次名 `批1`/`批2`/`批3`（对应指导书批次；
@@ -39,6 +40,15 @@ IMAGE_OFFLOAD / TODO / PLAN_MODE）；`ChatNodeFolder.kindOf`、注册处、
 `SessionReducerEvents` 分支同步删除；`MiniNoteRow` 与 `noteIcon`（emoji 映射）整体删除
 （grep 只剩注释提及，0 定义）。注册节点数 21 → **17**（原生 15，指导书验收区间 15–18），
 `NodeRenderersRegistryTest` 断言常量集恰为 17 并守护四张实卡 key 不走 emoji 小行。
+
+## A3/A4 渲染层差异登记（指导书批 2，2026-12-07 执行登记）
+
+| 条目 | 当前形态 | 升级条件 |
+| --- | --- | --- |
+| 用户消息 file/folder 引用 chip 点击 | `workspaceFiles/*` 维持「不做」，chip 点击降级为**复制路径**（经宿主口 copyMessageText）；无只读预览页 | `workspaceFiles/read` 接入后，file chip 改开只读预览页（folder 维持复制路径） |
+| chip 图标 | chip 用底色 pill + accent 文案区分，未内嵌图标（Compose AnnotatedString 内联图标需 inlineContent 固定宽度占位，与换行/ellipsis 冲突） | 改 FlowRow 自绘 pill 后补图标 |
+| chip 内省略号 | chip 文案超预算（token 长度下限 16）静态截断为 `…` 结尾；非排版级 maxLines=1 + ellipsis | 同上（FlowRow pill 可用 Text overflow） |
+| 密钥打码显示原文 | 长按气泡临时显示原文，状态为组合内 remember（≈本会话有效），不持久化 | 如需会话级记忆，挂 UiPrefs 之外的内存 session 状态 |
 
 ## 登记表（人工维护，scripts/coverage.py 读取）
 

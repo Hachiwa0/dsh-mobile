@@ -30,9 +30,11 @@ internal fun SessionReducer.onUserMessage(seq: Long, d: JsonObject): ApplyResult
     // 任务 1.3：turn 进行中且本回合已有用户消息 → 本次是插话（SteeringRow，同 key 前缀）
     val steering = running && turnUserSeen
     if (text.isNotEmpty()) {
+        // A3：从 content 文本解析 @ 引用（文件/目录/会话），渲染层据此出 chip（wire 不变）
+        val refs = parseUserRefs(text).map { it.ref }
         _items = _items.add(
             if (steering) ChatItem.SteeringRow(key = "u$seq", text = text)
-            else ChatItem.User(key = "u$seq", text = text),
+            else ChatItem.User(key = "u$seq", text = text, refs = refs),
         )
     }
     turnUserSeen = true

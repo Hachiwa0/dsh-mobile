@@ -418,15 +418,19 @@ fun CompactionMarkerRow(item: ChatItem.CompactionMarker, modifier: Modifier = Mo
     }
 }
 
-/** 回合触发来源行（B5）：小行灰字+小图标，无交互（对标 TurnTriggerNodeView）。 */
+/** 回合触发来源行（B5）：小行灰字+小图标，无交互（对标 TurnTriggerNodeView）。A4：label 密钥打码。 */
 @Composable
 fun TriggerLine(item: ChatItem.TriggerRow, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
+    // A4：展示侧打码（渲染层 only，wire 不变；触发行无"显示原文"交互）
+    val masked = remember(item.label, c.codeBlockBg) {
+        cloud.chii.dshmobile.ui.components.maskedAnnotated(item.label, maskBg = c.codeBlockBg, maskFg = c.labelPrimary)
+    }
     Row(modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(triggerIcon(item.kind), null, tint = c.labelTertiary, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(5.dp))
         Text(
-            text = item.label,
+            text = masked,
             style = MaterialTheme.typography.labelSmall,
             color = c.labelTertiary,
             maxLines = 1,

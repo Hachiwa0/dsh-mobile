@@ -352,6 +352,8 @@ internal class ChatStore(private val ctx: StoreContext) {
                     OutgoingState.Sent -> SendState.Sent
                     OutgoingState.Failed -> SendState.Failed
                 },
+                // A3：乐观项同样解析 @ 引用（follow 确认后由 reducer 的 u<seq> 接管，口径一致）
+                refs = cloud.chii.dshmobile.domain.parseUserRefs(om.text).map { it.ref },
             )
         }) }
         chatTail.value = r.tailState()

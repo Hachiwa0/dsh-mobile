@@ -110,6 +110,12 @@ interface ChatNodeHost {
 
     // 打开定时任务抽屉（ScheduleSheet；SCHEDULE 卡点「查看」）。
     fun openScheduleDrawer()
+
+    // ---- A3「@ 引用 chip」宿主口扩展 ----
+
+    // 跳转到被引用的会话（UserBubble 会话 chip 点击；走既有 openChat 通道）。默认空实现：
+    // 仅 ChatScreen 注入真实宿主（其它宿主口消费者不涉会话跳转）。
+    fun openSession(sessionId: String) {}
 }
 
 // 宿主口的 CompositionLocal；未注入（如只读视图未接）时 renderer 走无动作降级。 
@@ -226,7 +232,12 @@ internal fun UserNode(item: ChatItem.User, onRetryById: (String) -> Unit) {
             .clickable(enabled = failed) { onRetryById(item.key.removePrefix("opt-")) },
         horizontalAlignment = Alignment.End,
     ) {
-        UserBubble(text = item.text, modifier = Modifier.widthIn(max = 320.dp))
+        UserBubble(
+            text = item.text,
+            modifier = Modifier.widthIn(max = 320.dp),
+            // A3：reducer 已解析的 @ 引用（refs 非空才启用 chip 渲染，乐观项同样生效）
+            enableRefs = item.refs.isNotEmpty(),
+        )
         when (item.sendState) {
             SendState.Sending -> StatusLine("发送中…", c.labelTertiary)
             SendState.Sent -> StatusLine("排队中…", c.labelTertiary)

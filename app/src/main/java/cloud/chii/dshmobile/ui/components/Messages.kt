@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -401,6 +402,10 @@ internal fun ToolResultGenericBody(item: ChatItem.ToolResult) {
 private fun DetailSection(label: String, text: String, textModifier: Modifier = Modifier) {
     val c = DshTheme.colors
     val clipboard = LocalClipboardManager.current
+    // A4：展示侧打码（等宽段替换），复制钮仍复制原文（主动复制视为知情，A4 要点 3）
+    val masked = remember(text, c.codeBlockBg, c.labelPrimary) {
+        maskedAnnotated(text, maskBg = c.codeBlockBg, maskFg = c.labelPrimary)
+    }
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -417,7 +422,7 @@ private fun DetailSection(label: String, text: String, textModifier: Modifier = 
             )
         }
         Text(
-            text = text,
+            text = masked,
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = c.labelPrimary,
             modifier = textModifier.fillMaxWidth(),

@@ -202,10 +202,15 @@ class GoldenReplayTest {
         )
     }
 
-    /** 节点序列摘要：key|类型|关键字段（UI 无关的确定性投影，供硬编码快照比对）。 */
+    /**
+     * 节点序列摘要：key|类型|关键字段（UI 无关的确定性投影，供硬编码快照比对）。
+     * 注意：ChatItem.User 的摘要**只取 text，不含 refs**（A3）——refs 是渲染层 chip 的
+     * 存在性标记（位置/label 由渲染层再取 parseUserRefs(text) 的 span），纳入摘要会让
+     * 快照因渲染功能而漂移；golden 回放断言保持"只看 reducer 文本态"的口径不变。
+     */
     private fun snapshotOf(items: List<ChatItem>): List<String> = items.map { it ->
         when (it) {
-            is ChatItem.User -> "${it.key}|User|${it.text}"
+            is ChatItem.User -> "${it.key}|User|${it.text}" // refs 故意不入摘要（见上注释）
             is ChatItem.Assistant -> "${it.key}|Assistant|" +
                 it.blocks.joinToString("§") { b ->
                     when (b) {

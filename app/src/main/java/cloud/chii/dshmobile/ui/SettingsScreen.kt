@@ -122,6 +122,11 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                             desc = "未授予通知权限：长回合保活降级为尽力而为",
                         ) { }
                     }
+                    // ---- A4 密钥脱敏说明（静态行，无控件：打码行为固定开启，不可配置）----
+                    SettingsRow(
+                        title = "密钥打码",
+                        desc = "已发送消息中的密钥会被自动打码（长按气泡可临时显示原文）",
+                    ) { }
                     // ---- 新会话默认权限模式（§1 default_permission：存 preset id；
                     //      新会话创建成功后经 SettingsStore.applyDefaultPermission 走 /permission 通道应用）----
                     val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()

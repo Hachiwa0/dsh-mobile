@@ -43,7 +43,10 @@ internal fun SessionReducer.addOlder(records: JsonArray, hasMore: Boolean): Appl
                         // fix：历史页用户图片同样生成 AttachmentImage（与实时路径一致）
                         val images = parseImageAttachments(d, seq)
                         if (text.isEmpty() && images.isEmpty()) continue
-                        if (text.isNotEmpty()) head = head.add(ChatItem.User(key = "u$seq", text = text))
+                        // A3：历史页同样解析 @ 引用（与实时路径 SessionReducerTurn 一致）
+                        if (text.isNotEmpty()) head = head.add(
+                            ChatItem.User(key = "u$seq", text = text, refs = parseUserRefs(text).map { it.ref }),
+                        )
                         images.forEach { head = head.add(it) }
                         changed = true
                     }

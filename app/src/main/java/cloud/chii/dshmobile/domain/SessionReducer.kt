@@ -571,8 +571,10 @@ class SessionReducer(val sessionId: String) {
                 // 统计：去重轮数 + 纯事件时间起点（无壁钟兜底；缺时间则 llm 跳过该回合内步骤）
                 if (turnNo != null) statTurnNumbers.add(turnNo) else statUntaggedTurns += 1
                 statTurnStartAt = statTime(ev, d)
-                // B6：epoch ms 计时起点（事件带时间则用事件时间，快照重放不受壁钟影响）
-                turnStartAt = eventTime(d) ?: System.currentTimeMillis()
+                // B6：epoch ms 计时起点（golden 实证 wire 的 turn/start 时间在事件级 time 字段
+                // 而 data 无 time，故用 statTime 的事件级兜底；修复前回退壁钟会让 B3 折叠
+                // 的 durationMs 与 runningSinceMs 依赖处理时刻，回放不确定）
+                turnStartAt = statTime(ev, d) ?: System.currentTimeMillis()
                 return ApplyResult.FRAME
             }
             "turn/end" -> {
@@ -587,7 +589,9 @@ class SessionReducer(val sessionId: String) {
                 statStepLastMsgAt = null
                 statTurnStartAt = null
                 val d = ev["data"].obj()
-                val endedAt = eventTime(d) ?: System.currentTimeMillis()
+                // golden 实证 turn/end 的时间同样在事件级 time（行为变化：durationMs 由
+                // 抓包事件时间差推导，而非 reducer 处理的壁钟差——回放可复现）
+                val endedAt = statTime(ev, d) ?: System.currentTimeMillis()
                 // B3：本回合已完成工具行折叠为 ProcessGroup —— 结构事件走 Immediate 级发布；
                 // 无可折叠行时维持 Frame（仅 running 标志变化）
                 val turnNo = d?.long("turn") ?: lastSeenTurn

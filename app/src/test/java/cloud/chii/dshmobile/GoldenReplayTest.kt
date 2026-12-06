@@ -1,0 +1,278 @@
+package cloud.chii.dshmobile
+
+import cloud.chii.dshmobile.domain.SessionReducer
+import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.ContentBlock
+import cloud.chii.dshmobile.model.ToolStatus
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 任务 5.1（审计方案风险节要求提前到阶段 0）：Golden 回放测试。
+ *
+ * 素材：spike/golden 目录下的 local-follow.jsonl 与 public-deflate-tool-follow.jsonl
+ * 回放方式：逐行解析 jsonl，按抓包顺序把
+ *   - kind=event          → applyFrame({type:"event", event:…})
+ *   - kind=assistant-stream → applyFrame({type:"assistant-stream", frame:…})
+ * 喂给 [SessionReducer]（与 SessionReducerTest 的喂法一致）。
+ *
+ * 稳定性：回放是纯函数式的——不走网络、不看壁钟。reducer 的计时（turn 起点/durationMs）
+ * 已改为事件级时间兜底（见 SessionReducer.kt 内注释），快照断言不含任何时间文本以外的
+ * 壁钟产物；流式草稿不进断言（提交后的 items 才是权威面）。
+ *
+ * 注：抓包里的 kind=snapshot 行是 spike 采集时的「摘要」（只有 records 条数，无完整
+ * records 载荷），无法重放，回放时跳过并计数；会话内容全部由后续 kind=event 增量覆盖。
+ */
+class GoldenReplayTest {
+
+    private val json = Json
+
+    // ==================== 未知事件白名单（审计方案 §2 未处理事件清单） ====================
+
+    /**
+     * 抓包中存在、reducer 当前「不渲染」的顶层事件类型白名单。
+     * 每个条目必须注释为什么暂不渲染；回放断言「实际未见处理的事件 ⊆ 本清单」，
+     * 出现清单外新事件 = reducer 静默吞掉了未知类型，测试立即失败（防止将来 wire
+     * 新增事件被无声丢弃）。
+     */
+    private val unknownEventWhitelist: Set<String> = setOf(
+        // 用户 prompt 的 inbox 拼接日志（inserted/removedCount），内容已由 user/message 事件呈现
+        "agent/inbox/spliced",
+        // 系统提示词回显（整段 system prompt，超长且非对话内容）
+        "system/message",
+        // 请求诊断：本次 LLM 请求的路由/工具表头部
+        "request/header",
+        // 请求诊断：provider/model/上下文窗口
+        "request/context",
+        // 会话标题 LLM 请求的内部参数（标题结果由 session/title 事件呈现）
+        "session/title-llm-request",
+        // 后台任务注册（bash 等工具的 job 台账；工具行由 tool/call|tool/result 呈现）
+        "job/registered",
+        // 后台任务结算（同上；isError 判定已由 tool/result 覆盖）
+        "job/settled",
+    )
+
+    /**
+     * assistant-stream 内层 chunk 类型白名单：reducer 只消费 delta/usage 四类，
+     * 其余（块边界/结束帧）无需渲染 —— finish 后 assistant/message 会提交完整块。
+     */
+    private val streamChunkWhitelist: Set<String> = setOf(
+        "text-delta", "reasoning-delta", "tool-call-delta", "usage", // reducer 消费
+        "block-start", "block-end", "finish", // 块边界/结束帧：提交由 assistant/message 兜底
+    )
+
+    /** reducer onEvent 已识别（有专门分支）的顶层事件类型——与 SessionReducer.kt when 分支一一对应。 */
+    private val reducerHandledEvents: Set<String> = setOf(
+        "user/message", "assistant/message", "tool/call", "tool/result",
+        "step/start", "step/end", "turn/start", "turn/end",
+        "command/run", "command/done", "compaction/summary", "session/title",
+    )
+
+    // ==================== 回放骨架 ====================
+
+    /** 一次回放的观测结果。 */
+    private class Replay(
+        val items: List<ChatItem>,
+        val title: String?,
+        val running: Boolean,
+        /** 顶层事件里 reducer 未识别的类型集合（= 应落入白名单的）。 */
+        val unhandledEventTypes: Set<String>,
+        /** 流式 chunk 类型集合（应 ⊆ streamChunkWhitelist）。 */
+        val chunkTypes: Set<String>,
+        val eventCount: Int,
+        val streamFrameCount: Int,
+        val snapshotStubCount: Int,
+    )
+
+    /** 在仓库内向上定位 spike/golden/<name>（gradle 单测工作目录是 app/，需回退一级）。 */
+    private fun goldenFile(name: String): File {
+        var dir = File(System.getProperty("user.dir"))
+        repeat(4) {
+            val f = File(dir, "spike/golden/$name")
+            if (f.isFile) return f
+            val parent = dir.parentFile ?: return@repeat
+            dir = parent
+        }
+        throw IllegalStateException("找不到 golden 文件 spike/golden/$name（工作目录 ${System.getProperty("user.dir")}）")
+    }
+
+    /** 全量回放一个 golden jsonl：逐行、按抓包顺序喂 reducer。 */
+    private fun replay(name: String): Replay {
+        val r = SessionReducer("golden-$name")
+        val eventTypes = linkedSetOf<String>()
+        val chunkTypes = linkedSetOf<String>()
+        var events = 0
+        var streamFrames = 0
+        var snapshotStubs = 0
+        for (line in goldenFile(name).readLines()) {
+            if (line.isBlank()) continue
+            val rec = json.parseToJsonElement(line).jsonObject
+            when (rec["kind"]?.toString()?.trim('"')) {
+                "event" -> {
+                    val ev = rec["event"] as? JsonObject ?: continue
+                    events++
+                    ev["type"]?.toString()?.trim('"')?.let { eventTypes += it }
+                    // 回放不抛异常：任何解析/折叠异常直接让测试红（applyFrame 内不吞异常）
+                    r.applyFrame(buildJsonObject {
+                        put("type", "event")
+                        put("event", ev)
+                    })
+                }
+                "assistant-stream" -> {
+                    val frame = rec["frame"] as? JsonObject ?: continue
+                    streamFrames++
+                    if (frame["type"]?.toString()?.trim('"') == "chunk") {
+                        (frame["chunk"] as? JsonObject)?.get("type")?.toString()
+                            ?.trim('"')?.let { chunkTypes += it }
+                    }
+                    r.applyFrame(buildJsonObject {
+                        put("type", "assistant-stream")
+                        put("frame", frame)
+                    })
+                }
+                // snapshot 行是采集摘要（无完整 records），无法重放——跳过并计数
+                "snapshot" -> snapshotStubs++
+                else -> { /* list/create/prompt 等采集侧动作行，不进 reducer */ }
+            }
+        }
+        return Replay(
+            items = r.items(),
+            title = r.meta().title,
+            running = r.meta().running,
+            unhandledEventTypes = eventTypes - reducerHandledEvents,
+            chunkTypes = chunkTypes,
+            eventCount = events,
+            streamFrameCount = streamFrames,
+            snapshotStubCount = snapshotStubs,
+        )
+    }
+
+    /** 节点序列摘要：key|类型|关键字段（UI 无关的确定性投影，供硬编码快照比对）。 */
+    private fun snapshotOf(items: List<ChatItem>): List<String> = items.map { it ->
+        when (it) {
+            is ChatItem.User -> "${it.key}|User|${it.text}"
+            is ChatItem.Assistant -> "${it.key}|Assistant|" +
+                it.blocks.joinToString("§") { b ->
+                    when (b) {
+                        is ContentBlock.Reasoning -> "reasoning:${b.text.take(20)}"
+                        is ContentBlock.Text -> "text:${b.text}"
+                        is ContentBlock.ToolCall -> "tool-call:${b.name}:${b.callId}"
+                    }
+                }
+            is ChatItem.ToolResult -> "${it.key}|ToolResult|${it.name}:${it.status}:${it.callId}"
+            is ChatItem.ProcessGroup -> "${it.key}|ProcessGroup|${it.title}#turn${it.turn}#" +
+                it.items.joinToString("§") { t -> "${t.key}|${t.name}|${t.status}" }
+            is ChatItem.CommandRow -> "${it.key}|CommandRow|${it.name}"
+            is ChatItem.CompactionMarker -> "${it.key}|CompactionMarker|${it.compactionId}"
+            is ChatItem.TriggerRow -> "${it.key}|TriggerRow|${it.label}"
+            is ChatItem.System -> "${it.key}|System|${it.text.take(40)}"
+            is ChatItem.AttachmentImage -> "${it.key}|AttachmentImage|${it.attachmentId}"
+        }
+    }
+
+    /** 通用断言：无白名单外未知事件 + chunk 白名单 + 快照残根计数。 */
+    private fun assertReplayHealthy(rp: Replay, goldenName: String) {
+        assertTrue(
+            "$goldenName 出现白名单外未知事件（reducer 静默吞掉）：${rp.unhandledEventTypes}",
+            rp.unhandledEventTypes.all { it in unknownEventWhitelist },
+        )
+        assertTrue(
+            "$goldenName 出现白名单外流式 chunk 类型：${rp.chunkTypes - streamChunkWhitelist}",
+            rp.chunkTypes.all { it in streamChunkWhitelist },
+        )
+        assertEquals("$goldenName snapshot 摘要残根应为 1 行", 1, rp.snapshotStubCount)
+        assertTrue("$goldenName 应有事件被回放", rp.eventCount > 0)
+    }
+
+    // ==================== golden 1：local-follow（无工具的纯文本回合） ====================
+
+    /** local-follow：一次「请只回复一个字：好」的完整回合（user→reasoning+text 提交）。 */
+    @Test
+    fun `local-follow 全量回放节点序列快照`() {
+        val rp = replay("local-follow.jsonl")
+        assertReplayHealthy(rp, "local-follow.jsonl")
+        // 节点序列（人工核对：用户气泡在首、最后一条是助手消息、无工具/无 Error 行）
+        assertEquals(
+            listOf(
+                "u9|User|请只回复一个字：好",
+                "a18|Assistant|reasoning:The user asks for ex§text:好",
+            ),
+            snapshotOf(rp.items),
+        )
+        // 标题取最后一个 session/title（人工核对与抓包一致）
+        assertEquals("单字回复测试", rp.title)
+        // 结尾是助手消息且无 Error 状态行
+        assertTrue("最后一条应为助手消息", rp.items.last() is ChatItem.Assistant)
+        assertTrue("不应出现 Error 状态的工具行", rp.items.none {
+            it is ChatItem.ToolResult && it.status == ToolStatus.Error
+        })
+    }
+
+    // ==================== golden 2：public-deflate-tool-follow（带工具调用回合） ====================
+
+    /** public-deflate：bash 工具回合——工具行折叠为 ProcessGroup 且 output/arguments 已回填（0.1 字段链路）。 */
+    @Test
+    fun `public-deflate-tool-follow 全量回放节点序列快照`() {
+        val rp = replay("public-deflate-tool-follow.jsonl")
+        assertReplayHealthy(rp, "public-deflate-tool-follow.jsonl")
+        // 节点序列（人工核对：用户气泡在首；第一段助手消息含 reasoning + tool-call 块；
+        // turn/end 后工具行原位折叠为 ProcessGroup「执行了命令，用时 4秒」（事件时间差
+        // 1796366524925-1796366520824≈4.1s）；最后一条是助手消息「完成」；无 Error 状态行）
+        assertEquals(
+            listOf(
+                "u9|User|请用 bash 工具执行 `ls -la` 查看当前目录，然后只回复两个字：完成",
+                "a18|Assistant|reasoning:The user wants me to§tool-call:bash:call_13abd3767eb5416eb6beb9fb",
+                "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done",
+                "a25|Assistant|text:完成",
+            ),
+            snapshotOf(rp.items),
+        )
+        assertEquals("执行 ls 命令查看目录", rp.title)
+    }
+
+    /** 0.1 字段链路验证：折叠组内 ToolItem 的 output/arguments 已被真实抓包数据填充。 */
+    @Test
+    fun `public-deflate 工具行的 output 与 arguments 已回填`() {
+        val rp = replay("public-deflate-tool-follow.jsonl")
+        val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        val tool = group.items.single() as ChatItem.ToolResult
+        assertEquals(ToolStatus.Done, tool.status)
+        // arguments：tool/call 的原始入参 JSON（非截断摘要）
+        assertNotNull("arguments 应被填充（0.1 字段链路）", tool.arguments)
+        assertTrue(tool.arguments!!.contains("ls -la"))
+        assertTrue(tool.arguments!!.contains("\"command\""))
+        // output：tool/result message.content 的真输出文本
+        assertNotNull("output 应被填充（0.1 字段链路）", tool.output)
+        assertTrue(tool.output!!.startsWith("总计 8"))
+        assertTrue(tool.output!!.contains("drwx"))
+        // meta（工具私有 payload）原样保存；无错误
+        assertNotNull(tool.meta)
+        assertEquals(null, tool.errorMessage)
+    }
+
+    /** 回放为纯函数式：同一 golden 回放两次，节点序列完全一致（无壁钟/随机性泄漏）。 */
+    @Test
+    fun `回放可复现两次回放快照一致`() {
+        for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
+            assertEquals(snapshotOf(replay(name).items), snapshotOf(replay(name).items))
+        }
+    }
+
+    /** 回放收束：抓包都以 turn/end 结束 → reducer 不应残留未提交流式草稿（running=false）。 */
+    @Test
+    fun `回放结束后无残留流式草稿`() {
+        for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
+            val rp = replay(name)
+            assertFalse("$name 结束后仍在 running（draft 未被 turn/end 收束）", rp.running)
+        }
+    }
+}

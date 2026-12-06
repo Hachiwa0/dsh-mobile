@@ -12,7 +12,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +30,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +62,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -77,8 +75,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -97,27 +93,25 @@ import cloud.chii.dshmobile.domain.ModelSel
 import cloud.chii.dshmobile.domain.OlderState
 import cloud.chii.dshmobile.domain.TailState
 import cloud.chii.dshmobile.domain.UsageView
+import cloud.chii.dshmobile.domain.ChatNodeFolder
 import cloud.chii.dshmobile.domain.parseApprovalView
 import cloud.chii.dshmobile.domain.parseQuestionsView
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.ChatNodeRenderers
 import cloud.chii.dshmobile.model.SendState
 import cloud.chii.dshmobile.model.Usage
-import cloud.chii.dshmobile.ui.components.AssistantBlock
-import cloud.chii.dshmobile.ui.components.CommandRowView
+import cloud.chii.dshmobile.ui.components.ChatNodeHost
 import cloud.chii.dshmobile.ui.components.ComposerCard
 import cloud.chii.dshmobile.ui.components.ComposerDock
-import cloud.chii.dshmobile.ui.components.CompactionMarkerRow
 import cloud.chii.dshmobile.ui.components.ContextMeter
 import cloud.chii.dshmobile.ui.components.GlmDialogRows
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
+import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
-import cloud.chii.dshmobile.ui.components.ProcessGroupRow
 import cloud.chii.dshmobile.ui.components.SlashCommand
-import cloud.chii.dshmobile.ui.components.ToolResultRow
-import cloud.chii.dshmobile.ui.components.TriggerLine
-import cloud.chii.dshmobile.ui.components.UserBubble
 import cloud.chii.dshmobile.ui.components.formatTokens
 import cloud.chii.dshmobile.ui.components.glmDialogFailed
+import cloud.chii.dshmobile.ui.components.installChatNodeRenderers
 import cloud.chii.dshmobile.domain.SendPhase
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.coroutines.CoroutineScope
@@ -159,6 +153,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val snackbar = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // 任务 1.2：进入聊天页前装好 node renderer 注册表（幂等，重复注册只覆盖同名 kind）
+    remember { installChatNodeRenderers() }
 
     var showUsageDetail by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
@@ -850,7 +846,7 @@ private fun ConnectionSettingsDialog(
     )
 }
 
-/** 消息流：只有本组件 collect items；tail 独立叶子组件；顶部为「加载更早」行（§8.3）。 */
+/** 消息流（任务 1.2 起节点驱动）：只有本组件 collect items；tail 独立叶子组件；顶部为「加载更早」行（§8.3）。 */
 @Composable
 private fun MessageList(
     vm: AppViewModel,
@@ -862,13 +858,18 @@ private fun MessageList(
     modifier: Modifier = Modifier,
 ) {
     val items by itemsFlow.collectAsStateWithLifecycle()
+    // 任务 1.2：渲染数据源切到节点流——由 ChatNodeFolder 纯投影派生 ChatNode 序列
+    //（与 SessionReducer.nodes 是同一投影函数；此处直接从 items 投影是因为 store 层乐观项
+    // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store/* 本卡冻结——reducer 把乐观项
+    // 收编进自身后，这里可无缝换成直读 reducer.nodes，分派逻辑零改动）
+    val nodes = remember(items) { ChatNodeFolder.project(items) }
     val olderState by vm.olderState.collectAsStateWithLifecycle()
     val olderAvailable by vm.olderAvailable.collectAsStateWithLifecycle()
     // 审查条目1：尾部锚点加入 tail 增长信号（块数 + 末块长度组合 key）——
     // 只用 lastOrNull()?.key 会在流式增长（同一 Assistant 项追加内容）时漏跟随；
     // 加载更早是头插，不改变尾部锚点，避免把用户拽回底部
     val tail by tailFlow.collectAsStateWithLifecycle()
-    val tailAnchor = items.lastOrNull()?.key
+    val tailAnchor = nodes.lastOrNull()?.key
     val tailGrowth = tail?.let { t ->
         val last = t.blocks.lastOrNull()
         t.blocks.size to when (last) {
@@ -886,10 +887,10 @@ private fun MessageList(
         kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才提交并触发下方锚定
         settledIme = imeBottom
     }
-    // 列表结构 = older 行 + items + tail 行 → 尾部索引为 items.size + 1；目标恒为最后一个 item
+    // 列表结构 = older 行 + nodes + tail 行 → 尾部索引为 nodes.size + 1；目标恒为最后一个 item
     LaunchedEffect(tailAnchor, tailGrowth, following, settledIme) {
-        if (following && items.isNotEmpty() && imeBottom == settledIme) {
-            val index = items.size + 1
+        if (following && nodes.isNotEmpty() && imeBottom == settledIme) {
+            val index = nodes.size + 1
             if (!anchored) {
                 listState.scrollToItem(index) // 首次定位：不动画，避免长列表滚动动画穿屏
                 anchored = true
@@ -898,60 +899,37 @@ private fun MessageList(
             }
         }
     }
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "older", contentType = "older") {
-            OlderRow(
-                available = olderAvailable,
-                state = olderState,
-                onLoad = { vm.loadOlder() },
-            )
+    // 任务 1.2：renderer 宿主口（user 乐观项重试 / attachment-image 读回经 vm 动作）
+    val host = remember(vm) {
+        object : ChatNodeHost {
+            override fun retryUserById(id: String) = vm.retryById(id)
+            override suspend fun readAttachmentBitmap(att: ChatItem.AttachmentImage) = vm.readAttachmentBitmap(att)
+            override fun cachedAttachment(attachmentId: String) = vm.imageCache.get(attachmentId)
+            override fun cacheAttachment(attachmentId: String, bitmap: Bitmap) = vm.imageCache.put(attachmentId, bitmap)
         }
-        items(items, key = { it.key }, contentType = { it::class.simpleName }) { item ->
-            when (item) {
-                is ChatItem.User -> UserItem(item, onRetryById = { id -> vm.retryById(id) }) // 审查条目11：opt 项按 id 重试（key 去掉 opt- 前缀）
-                is ChatItem.Assistant -> AssistantBlock(blocks = item.blocks, streaming = item.streaming)
-                is ChatItem.ToolResult -> ToolResultRow(item = item)
-                is ChatItem.AttachmentImage -> AttachmentImageView(item = item, vm = vm) // S3.6
-                // ---- B1-B5 新折叠面（对标原生 process group / command / compaction / trigger）----
-                is ChatItem.ProcessGroup -> ProcessGroupRow(item)
-                is ChatItem.CommandRow -> CommandRowView(item)
-                is ChatItem.CompactionMarker -> CompactionMarkerRow(item)
-                is ChatItem.TriggerRow -> TriggerLine(item)
-                is ChatItem.System -> Text(
-                    text = item.text,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DshTheme.colors.labelTertiary,
+    }
+    CompositionLocalProvider(LocalChatNodeHost provides host) {
+        LazyColumn(
+            state = listState,
+            modifier = modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "older", contentType = "older") {
+                OlderRow(
+                    available = olderAvailable,
+                    state = olderState,
+                    onLoad = { vm.loadOlder() },
                 )
-                // ---- 任务 1.3（阶段 1.3）新增事件分支：最简渲染（复杂卡片归阶段 2/3）----
-                is ChatItem.SteeringRow -> SteeringRowView(item)
-                is ChatItem.PlanModeRow -> MiniNoteRow(
-                    icon = "🗒",
-                    text = if (item.active) "计划模式已开启" else "计划模式已关闭",
-                )
-                is ChatItem.TodoCard -> TodoCardView(item)
-                is ChatItem.GoalRow -> MiniNoteRow(
-                    icon = "🎯",
-                    text = when (item.operation) {
-                        "create" -> "创建目标：${item.objective ?: ""}"
-                        "edit" -> "目标已更新：${item.objective ?: ""}"
-                        "pause" -> "目标已暂停"
-                        "resume" -> "目标已恢复"
-                        "complete" -> "目标已完成"
-                        "block" -> "目标受阻"
-                        "clear" -> "目标已清除"
-                        else -> "目标变更：${item.operation}"
-                    },
-                )
-                is ChatItem.NoteRow -> MiniNoteRow(icon = noteIcon(item.nodeKind), text = item.text)
             }
-        }
-        item(key = "tail", contentType = "tail") {
-            StreamingTail(tailFlow)
+            // 节点驱动分派：key 直接做 LazyColumn key，渲染全部委托 registry（视觉零回归：
+            // 各 kind 注册的 renderer 与旧 when 分支体调用同一 composable、同一参数）
+            items(nodes, key = { it.key }, contentType = { it.kind }) { node ->
+                ChatNodeRenderers.registry.get(node.kind).Render(node)
+            }
+            item(key = "tail", contentType = "tail") {
+                StreamingTail(tailFlow)
+            }
         }
     }
 }
@@ -985,87 +963,6 @@ private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) 
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("加载更早", style = MaterialTheme.typography.labelMedium, color = c.accent)
-        }
-    }
-}
-
-/**
- * 用户项（S2 §8.2 接线）：opt- 乐观项在气泡下方加状态行——
- * Sending→「发送中…」、Sent→「排队中…」、Failed→ 红色「未送达 · 点按重试」（整项可点重试）。
- * 审查条目11：重试按 id（key 去掉 "opt-" 前缀）而非文本，避免同文本多条乐观项错位。
- */
-@Composable
-private fun UserItem(item: ChatItem.User, onRetryById: (String) -> Unit) {
-    val c = DshTheme.colors
-    val failed = item.sendState == SendState.Failed
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = failed) { onRetryById(item.key.removePrefix("opt-")) },
-        horizontalAlignment = Alignment.End,
-    ) {
-        UserBubble(text = item.text, modifier = Modifier.widthIn(max = 320.dp))
-        when (item.sendState) {
-            SendState.Sending -> StatusLine("发送中…", c.labelTertiary)
-            SendState.Sent -> StatusLine("排队中…", c.labelTertiary)
-            SendState.Failed -> StatusLine("未送达 · 点按重试", c.error)
-            null -> { /* 正式消息：无状态行 */ }
-        }
-    }
-}
-
-@Composable
-private fun StatusLine(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        modifier = Modifier.padding(top = 2.dp, end = 4.dp),
-    )
-}
-
-/**
- * 接收端图片（S3.6 §14.4）：首次进入组合经 vm.readAttachmentBitmap（rpc "session/attachment"）
- * 取 base64 → BitmapFactory → Image；命中 vm.imageCache（T3.2 实例化缓存）直接显示。加载中按 W:H 比例占位，失败显示文案。
- */
-@Composable
-private fun AttachmentImageView(item: ChatItem.AttachmentImage, vm: AppViewModel) {
-    val c = DshTheme.colors
-    var bitmap by remember(item.attachmentId) { mutableStateOf<Bitmap?>(vm.imageCache.get(item.attachmentId)) }
-    var failed by remember(item.attachmentId) { mutableStateOf(false) }
-    LaunchedEffect(item.attachmentId) {
-        if (bitmap == null) {
-            val bmp = vm.readAttachmentBitmap(item)
-            if (bmp != null) {
-                vm.imageCache.put(item.attachmentId, bmp)
-                bitmap = bmp
-            } else {
-                failed = true
-            }
-        }
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap!!.asImageBitmap(),
-            contentDescription = "图片",
-            contentScale = ContentScale.FillWidth,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(DshRadius.card)),
-        )
-    } else {
-        // 加载中：按 W:H 比例的占位框；失败：错误文案
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(item.width.toFloat() / item.height.toFloat())
-                .clip(RoundedCornerShape(DshRadius.card))
-                .background(c.codeBlockBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (failed) {
-                Text("图片加载失败", style = MaterialTheme.typography.bodySmall, color = c.labelTertiary)
-            } else {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
-            }
         }
     }
 }
@@ -1272,99 +1169,3 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
-// ==================== 任务 1.3（阶段 1.3）新增事件分支的最简渲染 ====================
-
-/**
- * 插话行（对标原生 steering 节点）：样式近似用户气泡，前缀「插话」标记；
- * 交互升级（可编辑/撤回）归阶段 3.1 QueueDock。
- */
-@Composable
-private fun SteeringRowView(item: ChatItem.SteeringRow) {
-    Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "插话",
-            style = MaterialTheme.typography.labelSmall,
-            color = DshTheme.colors.labelTertiary,
-            modifier = Modifier.padding(end = 4.dp),
-        )
-        UserBubble(text = item.text, modifier = Modifier.widthIn(max = 320.dp))
-    }
-}
-
-/** 单行小记录：图标 + 中文一句话（transcript 记录行的统一最简形态）。 */
-@Composable
-private fun MiniNoteRow(icon: String, text: String) {
-    val c = DshTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(icon, style = MaterialTheme.typography.labelSmall)
-        Text(text, style = MaterialTheme.typography.labelSmall, color = c.labelTertiary)
-    }
-}
-
-/** NoteRow 的 nodeKind → 图标（最简形态用字符图标；正式图标映射归阶段 2 渲染器切换）。 */
-private fun noteIcon(nodeKind: String): String = when (nodeKind) {
-    cloud.chii.dshmobile.model.NodeKeys.MODEL_SELECTION -> "🤖"
-    cloud.chii.dshmobile.model.NodeKeys.PERMISSION_PRESET -> "🛡"
-    cloud.chii.dshmobile.model.NodeKeys.APPROVAL -> "✋"
-    cloud.chii.dshmobile.model.NodeKeys.MODEL_RETRY -> "🔁"
-    cloud.chii.dshmobile.model.NodeKeys.IMAGE_OFFLOAD -> "🖼"
-    cloud.chii.dshmobile.model.NodeKeys.JOB -> "⚙"
-    cloud.chii.dshmobile.model.NodeKeys.SCHEDULE -> "⏰"
-    cloud.chii.dshmobile.model.NodeKeys.SUBAGENT_CATALOG -> "🧩"
-    else -> "•"
-}
-
-/**
- * todo 清单卡（todo/write 整表快照）：首行计数「完成 n · 进行 n · 待办 n」，
- * 逐条状态点 + 文本；新事件同 key 覆盖旧状态（最新状态单卡）。完整面板归阶段 3.2。
- */
-@Composable
-private fun TodoCardView(item: ChatItem.TodoCard) {
-    val c = DshTheme.colors
-    val done = item.todos.count { it.status == "completed" }
-    val doing = item.todos.count { it.status == "in_progress" }
-    val pending = item.todos.count { it.status == "pending" }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(c.labelPrimary.copy(alpha = 0.04f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(
-            "清单 · 完成 $done · 进行 $doing · 待办 $pending",
-            style = MaterialTheme.typography.labelMedium,
-            color = c.labelSecondary,
-        )
-        item.todos.forEach { t ->
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    when (t.status) {
-                        "completed" -> "✓"
-                        "in_progress" -> "▶"
-                        else -> "○"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when (t.status) {
-                        "completed" -> c.accent
-                        "in_progress" -> c.labelPrimary
-                        else -> c.labelTertiary
-                    },
-                )
-                Text(
-                    t.content,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (t.status == "completed") c.labelTertiary else c.labelPrimary,
-                )
-            }
-        }
-    }
-}

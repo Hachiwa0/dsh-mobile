@@ -34,22 +34,36 @@ data class ChatNode(
     val payload: Any?,
 )
 
-/** node kind 常量（与旧 ChatItem 各子类一一对应；见 ChatNodeFolder 的对应表）。 */
+// 任务 1.2 正名对照（不改 reducer 行为，只改常量取值；映射见各行注释）：
+// 原生 register-node-renderers.ts 注册的 20 个 node key =
+// user / assistant-step / tool-call / command / command-input / compaction /
+// manual-compaction / context / model-retry / question-reply / steering /
+// system-prompt / turn-error / turn-max-tokens / turn-process / turn-tail /
+// turn-trigger / workflow-run / unknown，另有 goal / plan 等扩展节点族。
+// 本 App 尚无事件输入的 key（登记阶段后续，不造假渲染器）：
+//  - command-input（原生命令输入行）、manual-compaction（手动压缩触发）
+//  - context（上下文注入消息）、question-reply（追问答复，交互卡归阶段 3）
+//  - turn-error / turn-max-tokens / turn-tail（回合错误/截断/收尾行）
+//  - workflow-run（工作流回合）、unknown（未知事件兜底，registry fallback 已承担占位）
 object NodeKeys {
-    const val USER = "user" // 旧 ChatItem.User（user/message source.kind=user）
-    const val ASSISTANT_STEP = "assistant-step" // 旧 ChatItem.Assistant（assistant/message 提交）
-    const val TOOL_CALL = "tool-call" // 旧 ChatItem.ToolResult（tool/call + tool/result 折叠）
-    const val PROCESS_GROUP = "process-group" // 旧 ChatItem.ProcessGroup（turn/end 回合折叠）
-    const val COMMAND = "command" // 旧 ChatItem.CommandRow（command/run|done）
-    const val COMPACTION = "compaction" // 旧 ChatItem.CompactionMarker（压缩检查点）
-    const val TRIGGER = "trigger" // 旧 ChatItem.TriggerRow（B5 触发来源行）
-    const val SYSTEM = "system" // 旧 ChatItem.System
-    const val ATTACHMENT_IMAGE = "attachment-image" // 旧 ChatItem.AttachmentImage（S3.6 图片引用）
+    const val USER = "user" // 旧 ChatItem.User（user/message source.kind=user）＝原生 user
+    const val ASSISTANT_STEP = "assistant-step" // 旧 ChatItem.Assistant（assistant/message 提交）＝原生 assistant-step
+    const val TOOL_CALL = "tool-call" // 旧 ChatItem.ToolResult（tool/call + tool/result 折叠）＝原生 tool-call
+    // 正名：旧 "process-group" → 原生 "turn-process"（turn/end 回合工具折叠，TurnProcessNodeView）
+    const val PROCESS_GROUP = "turn-process"
+    const val COMMAND = "command" // 旧 ChatItem.CommandRow（command/run|done）＝原生 command
+    const val COMPACTION = "compaction" // 旧 ChatItem.CompactionMarker（压缩检查点）＝原生 compaction
+    // 正名：旧 "trigger" → 原生 "turn-trigger"（B5 触发来源行，TurnTriggerNodeView）
+    const val TRIGGER = "turn-trigger"
+    // 正名：旧 "system" → 原生 "system-prompt"（system/message 系统行，SystemPromptNodeView）
+    const val SYSTEM = "system-prompt"
+    const val ATTACHMENT_IMAGE = "attachment-image" // 旧 ChatItem.AttachmentImage（S3.6 图片引用，App 扩展 kind）
     // ---- 任务 1.3（阶段 1.3）新增事件分支的 node kind（能对上原生 key 的用原生名）----
     const val STEERING = "steering" // ChatItem.SteeringRow（turn 中后到的用户消息，原生 steering 节点）
-    const val PLAN_MODE = "plan-mode" // ChatItem.PlanModeRow（plan/mode）
+    // 正名：旧 "plan-mode" → 原生扩展节点族 "plan"（plan/mode 事件）
+    const val PLAN_MODE = "plan"
     const val TODO = "todo" // ChatItem.TodoCard（todo/write 整表快照，同 key 覆盖）
-    const val GOAL = "goal" // ChatItem.GoalRow（goal/change）
+    const val GOAL = "goal" // ChatItem.GoalRow（goal/change，原生扩展节点族 goal）
     const val MODEL_SELECTION = "model-selection" // ChatItem.NoteRow（model/selection）
     const val PERMISSION_PRESET = "permission-preset" // ChatItem.NoteRow（permission/preset）
     const val APPROVAL = "approval" // ChatItem.NoteRow（approval/asked|decided 记录行；交互卡归阶段 3）

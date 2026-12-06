@@ -2,7 +2,10 @@ package cloud.chii.dshmobile.ui.components.toolviews
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -26,6 +29,12 @@ import kotlinx.serialization.json.jsonPrimitive
 
 // 防御式解析共用的宽松 JSON 配置：容错未知键、宽松引号；失败返回 null，绝不抛。
 private val lenientJson = Json { isLenient = true; ignoreUnknownKeys = true }
+
+// 严格字符串读取：只接受 JSON string（对齐 dsh-tool-fs 的 typeof === 'string' 校验）。
+// 注意 JsonNull 也是 JsonPrimitive（content == "null"），数字 123 的 content == "123"，
+// 都必须在这里挡掉，否则 null/数字会被误当成文本参与统计。
+internal fun JsonElement?.strictString(): String? =
+    (this as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
 
 // 把 meta 原样字符串解析成 JsonObject；null/空串/畸形 JSON 一律 null（调用方自行降级）。
 internal fun parseMetaObject(metaJson: String?): JsonObject? {
@@ -126,8 +135,8 @@ fun diffStatFromMeta(metaJson: String?): DiffStat? {
     var any = false
     for (d in diffs) {
         val obj = d as? JsonObject ?: return null
-        val oldText = obj["oldText"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-        val newText = obj["newText"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: return null
+        val oldText = obj["oldText"].strictString()   // null 字面量 / 非字符串 → null（纯新增）
+        val newText = obj["newText"].strictString() ?: return null
         val stat = countDiffLines(oldText, newText)
         added += stat.added
         removed += stat.removed

@@ -5,6 +5,7 @@ import cloud.chii.dshmobile.ui.components.toolviews.bashCommand
 import cloud.chii.dshmobile.ui.components.toolviews.countDiffLines
 import cloud.chii.dshmobile.ui.components.toolviews.diffStatFromMeta
 import cloud.chii.dshmobile.ui.components.toolviews.looksLikeUnifiedDiff
+import cloud.chii.dshmobile.ui.components.toolviews.needsCapsule
 import cloud.chii.dshmobile.ui.components.toolviews.mutationPath
 import cloud.chii.dshmobile.ui.components.toolviews.parseBashExit
 import cloud.chii.dshmobile.ui.components.toolviews.readSummary
@@ -80,38 +81,38 @@ class ToolViewDataTest {
     fun `parseBashExit 尾部 exit code 标记被剥出`() {
         val info = parseBashExit("out line\n[exit code: 2]", null)
         assertEquals("out line", info.output)
-        assertTrue(info.needsCapsule())
+        assertTrue(info.exit.needsCapsule())
     }
 
     @Test
     fun `parseBashExit 零退出码不出胶囊`() {
         val info = parseBashExit("ok\n[exit code: 0]", null)
         assertEquals("ok", info.output)
-        assertFalse(info.needsCapsule())
+        assertFalse(info.exit.needsCapsule())
     }
 
     @Test
     fun `parseBashExit 信号与缺失码出胶囊`() {
         val s = parseBashExit("x\n[killed by signal: SIGKILL]", null)
-        assertTrue(s.needsCapsule())
+        assertTrue(s.exit.needsCapsule())
         val m = parseBashExit("y\n[exit code: null]", null)
-        assertTrue(m.needsCapsule())
+        assertTrue(m.exit.needsCapsule())
     }
 
     @Test
     fun `parseBashExit 无标记 - 按 golden 实样视为成功不出胶囊`() {
         // golden public-deflate-tool-follow.jsonl 的 bash result：正文末尾无标记行
         val info = parseBashExit("总计 8\ndrwx------ 2 hachiware hachiware 4096\n", """{"cwd":"/tmp/ws"}""")
-        assertFalse(info.needsCapsule())
+        assertFalse(info.exit.needsCapsule())
         assertEquals("总计 8\ndrwx------ 2 hachiware hachiware 4096\n", info.output)
     }
 
     @Test
     fun `parseBashExit 空输出与畸形 meta 不 crash`() {
-        assertFalse(parseBashExit(null, null).needsCapsule())
-        assertFalse(parseBashExit("", "not json").needsCapsule())
+        assertFalse(parseBashExit(null, null).exit.needsCapsule())
+        assertFalse(parseBashExit("", "not json").exit.needsCapsule())
         // meta 兼容路径：output 无标记但 meta 带 exitCode
-        assertTrue(parseBashExit("boom", """{"exitCode":127}""").needsCapsule())
+        assertTrue(parseBashExit("boom", """{"exitCode":127}""").exit.needsCapsule())
     }
 
     // ---- read / fs 路径与摘要的防御式解析 ----

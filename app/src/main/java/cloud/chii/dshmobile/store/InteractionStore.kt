@@ -215,9 +215,14 @@ internal class InteractionStore(
         // 注意：pending 不清空（§14.7 全局队列；重开流后按 eventId 去重）
     }
 
-    /** 审批应答（§14.1）：outcome value = "allowed-once" | "rejected"；成功后 settle。 */
+    /**
+     * 审批应答（§14.1）：outcome value = "allowed-once" | "rejected"；成功后 settle。
+     * wire 事实（任务 3.6 核实）：ApprovalOutcome 封闭联合只有这四个值
+     * （dsh-user-approval/src/types.ts:34），交互通道没有"始终允许"——见 ApprovalCard.kt 注释。
+     * value 组包收敛到 [approvalOutcomeValue] 纯函数，供 ApprovalWireTest 直接断言。
+     */
     fun answerApproval(eventId: String, allowed: Boolean) {
-        answerInteraction(eventId, JsonPrimitive(if (allowed) "allowed-once" else "rejected"))
+        answerInteraction(eventId, approvalOutcomeValue(allowed))
     }
 
     /** 追问应答（§14.2）：outcome value = {"answers":[…]}（QuestionCard 组包）。 */
@@ -259,6 +264,17 @@ internal class InteractionStore(
         }
     }
 }
+
+/**
+ * 审批应答 outcome value 的唯一组包点（任务 3.6 提纯）：
+ *  - 允许 → "allowed-once"（一次性授权，服务端唯一 grant，dsh-user-approval/src/index.ts:238）；
+ *  - 拒绝 → "rejected"。
+ * 顶层纯函数便于单测对 wire 字面量断言（ApprovalWireTest）；[$events] 应答帧的外层包装
+ * （{clientId,eventId,outcome:{kind:"result",value}}）在 InteractionsClient.result 组装，
+ * exactKeys 严禁多带字段（InteractionsClient.kt 头注释）。
+ */
+internal fun approvalOutcomeValue(allowed: Boolean): JsonPrimitive =
+    JsonPrimitive(if (allowed) "allowed-once" else "rejected")
 
 /**
  * session/state 权威快照的安卓侧投影（任务 0.2；原生 SessionState 子集）：

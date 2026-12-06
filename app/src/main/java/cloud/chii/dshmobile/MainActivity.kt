@@ -90,6 +90,13 @@ class MainActivity : ComponentActivity() {
                                 items = items,
                                 loading = view.loading,
                                 error = view.error,
+                                // 任务 4.6 活化：多级面包屑 / external 标记 / 可续聊 composer / Stop
+                                crumbs = view.crumbs,
+                                external = view.external,
+                                canContinue = view.canContinue,
+                                running = view.running,
+                                onSend = { vm.sendToSubagent(it) },
+                                onStop = { vm.stopSubagent() },
                                 readAttachment = readAtt,
                                 onClose = { vm.closeSubagentView() },
                             )

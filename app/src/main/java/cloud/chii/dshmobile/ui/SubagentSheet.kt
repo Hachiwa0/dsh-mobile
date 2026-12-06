@@ -137,10 +137,10 @@ private fun SubagentRow(e: SubagentEntryUi, onOpen: () -> Unit) {
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 状态点（running 蓝=done色 / idle 灰，口径同会话行）
+        // 运行态绿点（任务 4.6：running → c.success 绿点；空闲 → 灰点，口径同会话行）
         Box(
             Modifier.size(8.dp).clip(CircleShape)
-                .background(if (e.running) c.done else c.labelTertiary),
+                .background(if (e.running) c.success else c.labelTertiary),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -167,7 +167,7 @@ private fun SubagentRow(e: SubagentEntryUi, onOpen: () -> Unit) {
             Text(
                 text = "运行中",
                 style = MaterialTheme.typography.labelSmall,
-                color = c.done,
+                color = c.success, // 任务 4.6：运行态统一绿色（与左侧绿点同色）
                 modifier = Modifier
                     .padding(start = 8.dp)
                     .clip(CircleShape) // 胶囊徽标（§6.2 pill 阶梯以 CircleShape 达成）
@@ -175,13 +175,27 @@ private fun SubagentRow(e: SubagentEntryUi, onOpen: () -> Unit) {
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
+        // 任务 4.6：external 子智能体带「外部子智能体」标记（不可续聊，进视图保持只读）
+        if (e.external) {
+            Text(
+                text = "外部子智能体",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.labelTertiary,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clip(CircleShape)
+                    .background(c.bgLayer)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 
-/** mode 中文标签（catalog.ts：one-shot | continuable | unknown；external 不会到达）。 */
+/** mode 中文标签（catalog.ts：one-shot | continuable | unknown；任务 4.6：external 行进列后补「外部」）。 */
 private fun modeLabel(mode: String?): String = when (mode) {
     "one-shot" -> "一次性"
     "continuable" -> "可延续"
+    "external" -> "外部"
     "unknown" -> "未知"
     else -> "未知"
 }

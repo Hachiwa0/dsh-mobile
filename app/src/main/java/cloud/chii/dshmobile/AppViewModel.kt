@@ -121,8 +121,9 @@ class AppViewModel(
 
     fun refreshSessions() = sessionStore.refreshSessions(); fun search(q: String) = sessionStore.search(q); fun clearSearch() = sessionStore.clearSearch()
     fun setPinned(s: String, p: Boolean) = sessionStore.setPinned(s, p); fun setArchived(s: String, a: Boolean) = sessionStore.setArchived(s, a); fun renameSession(s: String, t: String) = sessionStore.renameSession(s, t)
-    fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet(); fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet()
-    fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId); fun closeSubagentView() = sessionStore.subagent.closeSubagentView()
+    fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet(); fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet(); fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId); fun closeSubagentView() = sessionStore.subagent.closeSubagentView() // 任务 4.6：续聊= session/prompt 到子会话 id，Stop= session/cancel（两次点击在 UI 层）
+    fun sendToSubagent(text: String) = sessionStore.subagent.sendToChild(text); fun stopSubagent() = sessionStore.subagent.stopChild()
+
 
     fun send(text: String, images: List<PendingImage> = emptyList()) = chatStore.send(text, images)
     fun retryById(id: String) = chatStore.retryById(id)

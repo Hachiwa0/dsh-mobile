@@ -49,6 +49,8 @@ data class SubagentEntryUi(
     val mode: String?,
     val createdAt: Long?,
     val running: Boolean,
+    // 任务 4.6：external 子智能体不再从弹层剔除，改为带标记进列表（保持只读，不可续聊）
+    val external: Boolean = false,
 )
 
 /** 子智能体弹层数据（SubagentSheetContent 消费）。 */
@@ -62,11 +64,22 @@ data class SubagentSheetUi(
     val failed: Boolean = false,
 )
 
-/** 子智能体只读视图状态（Screen.Subagent 消费）。 */
+/**
+ * 子智能体视图状态（任务 4.6 从只读改活；Screen.Subagent 消费）。
+ */
 data class SubagentViewUi(
     val title: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    // 任务 4.6：多级面包屑（根 → … → 当前子会话；数据 = session/list parentSessionId 链 +
+    // catalog label；做到实际数据支持的层级，链不完整时以 id 短前缀兜底）
+    val crumbs: List<String> = emptyList(),
+    /** external 子智能体 = 不可续聊，保留只读并显示「外部子智能体」标记 */
+    val external: Boolean = false,
+    /** 可续聊（external=false 且 mode=continuable，见 canContinueSubagent）→ 显示 composer */
+    val canContinue: Boolean = false,
+    /** 子会话运行中（follow meta）→ 显示 Stop 按钮 */
+    val running: Boolean = false,
 )
 
 /** 搜索视图（SearchOutcome + loading 位；null = 未在搜索）。 */

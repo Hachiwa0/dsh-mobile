@@ -56,7 +56,8 @@ mux open {endpoint:"$events", payload:{args:{}}} → item: {type:"ready",clientI
 事件名："approval/request"（request={toolName,callId?,reason?,displayReason?}）、"user-questions/request"（request 含问题组：多问题、multiSelect、选项、custom、intent 如 plan-review）
 应答（unary）：POST /api/$events/result  args={"clientId","eventId","outcome":...}
 - 审批：outcome={"kind":"result","value":"allowed-once"} 或 {"kind":"result","value":"rejected"}
-- 追问：outcome={"kind":"result","value":{...答案 JSON...}}（参考 Web：{"answers":[{"id":"q1","selected":["A"],"custom":"…"}]}，以 Web 端 dsh-client-ui-user-questions 为准，答不上就传与 Web 完全相同的 JSON 结构）
+- 追问提交 payload（已核实，原生 `dsh-client-ui-user-questions/src/client/QuestionComposer.tsx:384-394`，类型 `QuestionAnswer`）：
+  `{ answers: [{ id, selected: string[], custom?: string }] }`；跳过 = `{ id, selected: [] }`（不带 custom）；单选题填自定义文本时 `selected` 置空、仅传 `custom`；多选题 `custom` 不传。
 UI 规格：修改计划-v2 §14.1-14.2（审批卡在 composer 区上方一次一张；追问卡多问题逐个答）。
 
 ## prompt 图片内联（发送）
@@ -136,7 +137,7 @@ P2 = 记录在案、明确不做/暂缓。
 | B4 | **/compact 无反馈**：命令 run/done 事件被丢弃；压缩检查点被当普通用户消息渲染成巨型指令气泡 | P0 | 新增事件：`command/run`→命令行"compact · 正在压缩…"（Running）；`command/done`→结算（success→收起为完成态，error→错误文案）；`source.kind=='compact-checkpoint'` 的 user/message → CompactionMarker 行"上下文已压缩 · 已压缩 N 条（约 X tokens）"，点开看 summary（配对 compaction/summary 的 shadowedSeqs.size/shadowedTokenCount/summary blocks） |
 | B5 | **无 trigger 行**：goal/计划/定时/subagent 唤醒的回合开头原生有"自动化任务"等来源行，安卓静默丢弃 | P1 | `user/message` 且 source.kind 非 user/runtime-context 时按 kind 映射小行（goal→"继续执行目标"、schedule→"自动化任务"、subagent(+reason)→"子任务状态更新/已完成任务"、job→"后台任务状态更新"、agent-message→"收到任务消息"、retry+空 content→不显示） |
 | B6 | 流式尾无用时（原生"深度求索中，用时 X ···"+鲸尾） | P1 | StreamingTail 加运行计时（turn/start 起算），保留呼吸光标 |
-| B7 | reasoning 行"思考中…"文案已对齐（原生 reasoning 行内同理） | — | 已达标，不动 |
+| B7 | reasoning 行"思考中…"文案已对齐 | — | 有依据：`domain/ChatModels.kt` 文案表与原生 locale 词典逐条核对（见审计报告 §3.6 对该表的正面评价）；不动 |
 | B8 | 逐回合 usage 面板、消息级 fork/反馈 | P2 | 不做 |
 
 ## 3. 子智能体可见性
@@ -151,8 +152,8 @@ P2 = 记录在案、明确不做/暂缓。
 
 ## 4. 其他确认过无需改的
 
-- 会话页主列表结构（user 气泡/助手平铺/工具行展开）形态已对标；
-- 模型选择 sheet、审批/问题卡、附件、用量条 —— 已达标；
+- ~~会话页主列表结构（user 气泡/助手平铺/工具行展开）形态已对标~~（**2026-12-06 审计撤回**：工具行无真实输出，见审计 §3.1）；
+- ~~模型选择 sheet、审批/问题卡、附件、用量条 —— 已达标~~（**2026-12-06 审计撤回**：见 `docs/plans/原生对齐审计与重构方案-20261206.md` §3.1/§3.2——审批归属前提错误、工具行无真实输出；模型选择/附件/用量条未带证据，按未验证处理）
 - `session/list` 的 `projections.values` sequenced 包装解析两种形态已正确；
 - clientId 代际重投递设计正确（不动）。
 

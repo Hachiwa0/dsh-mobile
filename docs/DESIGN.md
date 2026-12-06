@@ -14,16 +14,11 @@
 - 附件/图片（LruImages）、GLM 额度面板（待 T5.1 移出主界面）
 - 崩溃收集 CrashHook；单元测试约 1,253 行
 
-## 未实现（对照 docs/plans/整改方案-20261205.md 验收清单）
+## 未实现（2026-12-06 按当前代码核实更新；整改方案-20261205 的旧清单大多已落地，此处只列真实缺口）
 
-- 直连 DSH 配对（CookieJar，接受启动 URL `?t=`；A8）——现只认 `dg_token` + 个人域名默认值（A11 未达）
-- 双模式配对 UI 与错误分型（403/TLS/超时/令牌无效）（T4.2）
-- Gradle wrapper、官方仓库解耦、CI（A4/A5）
-- README/LICENSE/CHANGELOG、自适应图标、network_security_config（阶段 2）
-- 架构：AppViewModel 1,710 行未拆（A6 要求 ≤300）；全局单例 InteractionCenter/LruImages 未治理；data 层空 catch 未收口（T3.x）
-- 背压：frames 无有界队列（T3.4）
-- GLM 额度移出主界面、默认关闭（A12）
-- versionName 单一真源已在 T0.4 落地，文档引用同步中（A10）
+- 直连 DSH 配对**已落地**（T4.1，`?t=` 配对 + CookieJar）；真机端到端（A8）仍待用户实机验证
+- 旧清单中已落地并从本清单移除：Gradle wrapper/CI（GitHub Actions 绿）、签名出仓、README/LICENSE/CHANGELOG、自适应图标、AppViewModel ≤300 行、version.properties 单一真源、GLM 额度移入设置页、data 层空 catch 收口（check.sh 门禁）
+- 真实缺口（见 `docs/plans/原生对齐审计与重构方案-20261206.md`）：工具真实输出（0.1 整改中）、审批归属（0.2 整改中）、wire 契约层（0.3）、transcript 节点模型（阶段 1）、工具视图（阶段 2）、真队列/todo/goal/plan（阶段 3）、目录实时化/jobs/schedule（阶段 4）、golden 回放与 COVERAGE CI 门禁（阶段 5）
 
 ## 明确不做（边界）
 

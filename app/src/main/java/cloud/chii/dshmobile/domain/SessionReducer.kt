@@ -93,6 +93,12 @@ class SessionReducer(val sessionId: String) {
     // A2.1：同 turn 重试链聚合表（turn → 尝试列表），读写见 SessionReducerEvents.kt。
     internal val pendingRetries = LinkedHashMap<Long, MutableList<ChatItem.RetryAttempt>>()
 
+    // A5：workspace/changes 待拉取坐标表（turn → 事件 seq）与已落权威卡的 turn 集合，
+    // 读写见 SessionReducerChanges.kt（事件只带 {turn}，清单由 ChatStore 旁路经
+    // api/changes.summary 拉回后 applyChangesSummary 落权威卡）。
+    internal val pendingChangesAnnouncements = LinkedHashMap<Long, Long>()
+    internal val authoritativeTurns: MutableSet<Long> = mutableSetOf()
+
     // ---- 会话统计（对标 dsh-client-ui-chat StatsPills.tsx deriveStats 的事件折叠降级）----
     // 纯事件时间（data.time/at/timestamp → 事件级 time/at），绝不引入壁钟：快照重放结果稳定。
     // 事件流无 delta 时间戳 → ttft 不统计（恒 0，胶囊该行自然隐藏）；decodeMs 以 llmMs 之和近似，
@@ -583,6 +589,8 @@ class SessionReducer(val sessionId: String) {
             "job/settled" -> return onJobSettled(ev["data"].obj())
             "schedule/change" -> return onScheduleChange(seq, ev["data"].obj())
             "subagent/catalog" -> return onSubagentCatalog(ev["data"].obj())
+            // A5：workspace/changes 权威源——只登记坐标，清单由 ChatStore 旁路拉 summary
+            "workspace/changes" -> return onWorkspaceChanges(seq, ev["data"].obj())
             else -> return ApplyResult.NONE // 未识别事件（含良性注入）静默跳过
         }
     }

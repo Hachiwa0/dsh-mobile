@@ -250,17 +250,44 @@ sealed interface ChatItem {
     data class System(override val key: String, val text: String) : ChatItem
 
     /**
-     * 任务 4.7「turn 尾变更文件卡」：回合结束时聚合的本回合成功 write / edit / apply_patch
-     * 调用路径集合（对标原生 dsh-client-ui-deliverables 的 turn-tail 挂载产物）。
-     * 原生是 turn-tail 挂载点（dsh-client-ui-chat 的 ConversationTurnDataMap.deliverables），
-     * 安卓无 turn-tail 挂载点 → 由 reducer 在 turn/end 时产出本 ChatItem 卡（见
-     * domain/SessionReducerDeliverables.kt 的聚合口径注释）。
-     * [paths] 保 first-seen 顺序、已去重（同回合先写后改同一文件只算一条）；空列表不落卡。
+     * 变更卡来源（指导书 A5）：
+     *  - [WorkspaceChanges]：权威源——Host 的 workspace/changes 事件（经 api/changes.summary
+     *    读回的 git 派生全集，含 bash 改动），不标任何角标；
+     *  - [ToolAggregate]：兜底——旧版 Host 无 workspace/changes 事件时由工具入参聚合
+     *    （write/edit/apply_patch），卡片加「仅工具调用」小提示（防误当全集）。
+     */
+    enum class DeliverableSource { ToolAggregate, WorkspaceChanges }
+
+    /**
+     * 单个变更文件条目（A5 权威源；wire 见 dsh-workspace-changes/src/types.ts
+     * WorkspaceChangedFile，行数实抓自本机原生会话日志）。added/deleted 为 0 表示
+     * 二进制或超大文件（binary/oversized 标记区分）。
+     */
+    data class ChangedFile(
+        val path: String,
+        /** 工作目录相对展示路径（原生 display；缺失时回退 path）。 */
+        val display: String? = null,
+        val added: Int = 0,
+        val deleted: Int = 0,
+        val binary: Boolean = false,
+        val oversized: Boolean = false,
+    )
+
+    /**
+     * 任务 4.7「turn 尾变更文件卡」：回合结束时落卡的变更文件清单。
+     * A5 升级：`workspace/changes` 事件 + api/changes.summary 读回的路径列表为权威源
+     * （含 bash 改动），工具入参聚合（write/edit/apply_patch）降级为兜底并带角标。
+     * [paths] 保序去重（权威源按原生 display 序；兜底 first-seen）；空列表不落卡。
+     * [files] 仅权威源携带（兜底为空表）；[source] 区分来源（原生 ChangedFiles.tsx）。
      */
     data class DeliverablesCard(
         override val key: String,
         val turn: Long,
         val paths: List<String>,
+        /** 权威源条目（含 added/deleted 行数）；兜底卡为空列表。 */
+        val files: List<ChangedFile> = emptyList(),
+        /** 卡片来源：权威（不标角标）/兜底（标「仅工具调用」）。 */
+        val source: DeliverableSource = DeliverableSource.ToolAggregate,
     ) : ChatItem
 
     /**

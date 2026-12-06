@@ -104,12 +104,23 @@ object DeliverablesFold {
  * 重复 key（与 foldTurn 的 D-m14 防御同款）。
  */
 internal fun SessionReducer.emitTurnDeliverables(turnNo: Long) {
+    // A5：权威卡已落地（或坐标已登记、等 summary 覆盖）→ 兜底聚合让位，不覆盖权威清单。
+    // 但若权威 summary 最终拉不到（旧 Host / 拉取失败），turn/end 时无权威卡 → 仍落兜底。
+    if (turnNo in authoritativeTurns) return
+    val hasAuthoritative = _items.any { it is ChatItem.DeliverablesCard && it.turn == turnNo && it.source == ChatItem.DeliverableSource.WorkspaceChanges }
+    if (hasAuthoritative) return
     val paths = turnMutationPaths(_items, turnNo)
     if (paths.isEmpty()) return
     val key = "tt$turnNo"
     _items = _items.mutate { list ->
         val oldIdx = list.indexOfFirst { it is ChatItem.DeliverablesCard && it.key == key }
         if (oldIdx >= 0) list.removeAt(oldIdx)
-        list.add(ChatItem.DeliverablesCard(key = key, turn = turnNo, paths = paths))
+        // 兜底卡：source=ToolAggregate（renderer 加「仅工具调用」角标，防误当全集）
+        list.add(ChatItem.DeliverablesCard(
+            key = key,
+            turn = turnNo,
+            paths = paths,
+            source = ChatItem.DeliverableSource.ToolAggregate,
+        ))
     }
 }

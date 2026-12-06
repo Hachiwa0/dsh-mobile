@@ -165,6 +165,26 @@ class DshGateway(
     }
 
     /**
+     * A5：GET api/changes.summary?sessionId=..&seq=.. —— workspace/changes 事件宣告的
+     * turn 变更文件清单（权威源；原生 dsh-client-ui-deliverables src/changes.ts
+     * CHANGED_FILES_PATH 同款路由，鉴权同 rpc：网关模式带 dg_token，直连走 CookieJar）。
+     * @return 响应体 JsonObject；HTTP 非 2xx / 解析失败 / 断连一律 null（调用方维持兜底卡）。
+     */
+    fun changesSummary(sessionId: String, seq: Long): JsonObject? = runCatching {
+        val url = "$base/api/changes.summary".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("sessionId", sessionId)
+            ?.addQueryParameter("seq", seq.toString())
+            ?.build() ?: return@runCatching null
+        val req = Request.Builder().url(url).get()
+            .apply { if (mode == GatewayMode.GATEWAY) header("Cookie", "dg_token=$dgToken") }
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return@runCatching null
+            json.parseToJsonElement(res.body?.string().orEmpty()) as? JsonObject
+        }
+    }.getOrNull()
+
+    /**
      * 打开一条 mux 逻辑流。回调在 OkHttp 线程；onEnd(error=null) 表示正常收尾。
      * error 帧透传 code（格式 "code: message"，调用方按 "gateway/" 前缀分型）。
      * @return 流句柄（含 streamId，供 closeStream 发 cancel 帧）。

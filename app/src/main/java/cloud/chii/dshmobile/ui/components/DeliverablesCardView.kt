@@ -34,7 +34,9 @@ import cloud.chii.dshmobile.ui.icons.DshIcons
 
 /**
  * 任务 4.7「turn 尾变更文件卡」渲染（ChatItem.DeliverablesCard，node key = turn-tail）：
- * 折叠卡列出本回合 write / edit / apply_patch 产出的文件路径；默认只展示前
+ * 折叠卡列出本回合变更文件路径。A5 起区分来源：权威（workspace/changes + api/changes.summary，
+ * 含 bash 改动，逐行附 +added/−deleted）不标角标；兜底（工具入参聚合，write/edit/apply_patch）
+ * 标题下加「仅工具调用」小提示。默认只展示前
  * [cloud.chii.dshmobile.domain.DeliverablesFold.LIMIT] 行（方案口径：四行后折叠计数），
  * 超出折叠为「还有 N 个文件」计数行，点按展开/收起全部路径。
  * 与原生 turn-tail 的差异：原生挂在回合尾挂载点 + 文件可点开预览；手机端只保留
@@ -72,6 +74,27 @@ internal fun DeliverablesCardView(item: ChatItem.DeliverablesCard) {
                     color = c.labelTertiary,
                 )
             }
+            // A5：来源区分——兜底卡（仅工具入参聚合）加「仅工具调用」小提示，
+            // 防止用户把不含 bash 改动的清单误当全集；权威卡（workspace/changes）不标。
+            if (item.source == ChatItem.DeliverableSource.ToolAggregate) {
+                Text(
+                    text = "仅工具调用，bash 改动可能未计入",
+                    fontSize = 11.sp,
+                    color = c.labelTertiary,
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            // 权威卡逐行附行数（+added/−deleted，来自 git 派生 summary；二进制/超大不显示）
+            val countOf: (String) -> String? = when (item.source) {
+                ChatItem.DeliverableSource.WorkspaceChanges -> { p ->
+                    item.files.firstOrNull { (it.display ?: it.path) == p }
+                        ?.let { f ->
+                            if (f.binary || f.oversized) "（二进制/超大）"
+                            else "+${f.added} −${f.deleted}"
+                        }
+                }
+                ChatItem.DeliverableSource.ToolAggregate -> { _ -> null }
+            }
             Spacer(Modifier.height(4.dp))
             // 路径行：点按复制路径（与消息复制共用宿主剪贴板通道由调用方注入时才可用，
             // 这里直接用 LocalClipboardManager——卡为叶子渲染器，不回宿主）
@@ -99,6 +122,15 @@ internal fun DeliverablesCardView(item: ChatItem.DeliverablesCard) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    // A5：权威源的行数角标（兜底卡不带——工具聚合无行数信息）
+                    countOf(p)?.let {
+                        Text(
+                            text = it,
+                            fontSize = 11.sp,
+                            color = c.labelTertiary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             // 折叠计数行 / 已复制回显

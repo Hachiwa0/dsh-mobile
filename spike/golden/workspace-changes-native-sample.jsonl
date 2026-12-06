@@ -1,0 +1,15 @@
+{"type":"workspace/changes","seq":1174,"time":1794727097918,"data":{"turn":1}}
+{"type":"workspace/changes","seq":1483,"time":1794730622700,"data":{"turn":4}}
+{"type":"workspace/changes","seq":1583,"time":1794734416957,"data":{"turn":6}}
+{"type":"workspace/changes","seq":1724,"time":1794741488539,"data":{"turn":8}}
+# 说明（指导书 A5 实抓样本）：
+# - 上面 4 行为实抓事件（本机原生 dsh 会话日志 session-d5e98c22-b638-449e-a3eb-0f553761d957
+#   /session.v4.jsonl.zstd 解压 grep）：workspace/changes 的 data 只有 {turn:number}，
+#   文件清单不在事件里。
+# - 文件清单由 Host 服务侧 GET api/changes.summary?sessionId=..&seq=.. 提供（原生
+#   dsh-client-ui-deliverables/src/changes.ts CHANGED_FILES_PATH + changes-summary.ts），
+#   summary 形状按原生源码推导（ChangesSummary = Pick<WorkspaceChangesSummary,...>）：
+#   {"turn":1,"total":2,"added":12,"deleted":3,"files":[
+#     {"path":"a.md","display":"a.md","added":10,"deleted":2},
+#     {"path":"b.bin","display":"b.bin","added":0,"deleted":0,"binary":true}]}
+#   ← 该 summary 块为源码推导的测试样例（待实抓 summary 复核），见 docs/COVERAGE.md 登记行。

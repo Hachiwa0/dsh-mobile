@@ -28,6 +28,8 @@ import cloud.chii.dshmobile.domain.SessionReducer
 import cloud.chii.dshmobile.domain.SessionStatsView
 import cloud.chii.dshmobile.domain.TailState
 import cloud.chii.dshmobile.domain.UsageView
+import cloud.chii.dshmobile.domain.applyChangesSummary
+import cloud.chii.dshmobile.domain.drainPendingChanges
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.SendState
 import kotlinx.collections.immutable.PersistentList
@@ -496,6 +498,11 @@ internal class ChatStore(private val ctx: StoreContext) {
                         chatNotice.value = n
                         cur.transientNotice.value = null
                     }
+                    // A5：workspace/changes 权威源旁路——事件只带 {turn}，清单在 Host 服务侧，
+                    // 在此取走坐标、IO 线程 GET api/changes.summary，回主线程落权威卡。
+                    // 拉取失败保持兜底卡（仅工具聚合 + 角标），不打断聊天流。
+                    val pending = cur.drainPendingChanges()
+                    if (pending.isNotEmpty()) fetchChangesSummaries(g, sessionId, gen, cur, pending)
                     if (connState.value == ConnState.Connecting) {
                         connState.value = ConnState.Live
                         attempts = 0
@@ -512,6 +519,32 @@ internal class ChatStore(private val ctx: StoreContext) {
      *  - err 带 "gateway/" 前缀 code：Unauthorized → 报"请重新配对"，Protocol → 只报错，均不重连；
      *  - 其余错误 → 指数退避重连，累计 6 次仍失败 → 置 Offline。
      */
+    /**
+     * A5：逐坐标拉取 workspace/changes 宣告的 turn 变更清单（IO 线程 GET，回主线程
+     * applyChangesSummary 落权威卡并 publish）。代际守卫：旧流迟到响应直接丢弃，
+     * reducer 换代后不再写。拉取失败静默（兜底卡维持原样）。
+     */
+    private fun fetchChangesSummaries(
+        g: DshGateway,
+        sessionId: String,
+        gen: Long,
+        cur: SessionReducer,
+        pending: Map<Long, Long>,
+    ) {
+        for ((turn, seq) in pending) {
+            ctx.scope.launch(Dispatchers.IO) {
+                val body = runCatching { g.changesSummary(sessionId, seq) }.getOrNull() ?: return@launch
+                launch(Dispatchers.Main) {
+                    // 回到主线程后校验代际 + 仍是同一 reducer 实例（单线程写约定）
+                    if (gen != streamGen || intentionalClose) return@launch
+                    if (reducer !== cur || cur.sessionId != sessionId) return@launch
+                    cur.applyChangesSummary(turn, body)
+                    publish(ApplyResult.IMMEDIATE)
+                }
+            }
+        }
+    }
+
     private fun handleStreamEnd(gen: Long, err: String?, sessionId: String) {
         // C2：子智能体只读视图期间父会话 follow 流仍在 —— 视图parentId==会话id 也算"在线"
         val inSubagentView = (ctx.screen.value as? Screen.Subagent)?.parentId == sessionId

@@ -100,3 +100,15 @@
 - B2 消灭永久豁免：白名单「到期条件」列（日期或批1/2/3），阶段引用/过期/缺到期即 FAIL；排期 ≤6。
 - B3 构建可复现：jvmToolchain(21) + wrapper 8.14.3 + daemon-jvm.properties；默认 JDK25 shell 实测 testDebugUnitTest 跑通（340 测试）。
 - 340 测试全绿；真机项（锁屏不断流/通知停止/10s 消失）待用户实机核。
+
+## 2026-12-07 · 阶段 6 批 2/批 3 完成（指导书 12 项全部落地）
+- A2 四节点实卡化（重试聚合/job 停止+流/子智能体树/schedule 卡）+ A8 七节点降噪（甲删三/乙聚合二/丙迁移二），节点 21→17，emoji 渲染路径清零。
+- A5 workspace/changes 权威变更卡（事件坐标 {turn} 实抓 + changes.summary 拉取，工具聚合降级兜底）。
+- A3 @ 引用 chip（文法对齐原生 grammar.ts/uri.ts；session 点跳、file/folder 复制降级登记）。
+- A4 密钥脱敏：30 条凭证格式移植（保留前 8 位口径），渲染层打码长按显原文，wire 不变。
+- A6 计划正文卡（exit_plan_mode 的 tool/call args.plan 为持久正文源，与评审卡去重）。
+- A7 反馈弹窗：双向+7 分类+8192B 上限+冲突刷新，撤回语义保持。
+- B4 observeState 长流替代 15s 轮询（代际守卫+退避重连，grep delay(15_000) 零命中）。
+- B5 提交纪律门禁 [f] + WORKLOG 纠错（e125db4 的 -199 为误写，实测 -81）。
+- 过程修复：gradlew IPv6 注入限 WSL2（CI 下载不可达）、SecretMask 敏感检查误报两处。
+- 390 测试全绿；SessionReducer 597 行回红线内；AppViewModel 300 行整。

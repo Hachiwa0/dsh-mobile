@@ -231,6 +231,8 @@ class GoldenReplayTest {
             is ChatItem.SteeringRow -> "${it.key}|SteeringRow|${it.text}"
             is ChatItem.GoalRow -> "${it.key}|GoalRow|${it.operation}:${it.objective ?: "-"}"
             is ChatItem.NoteRow -> "${it.key}|NoteRow|${it.nodeKind}|${it.text}"
+            // A6：计划正文卡摘要（标题 + callId；正文不入摘要——快照只需确定性投影）
+            is ChatItem.PlanCard -> "${it.key}|PlanCard|${it.callId}|${it.title ?: "-"}"
             // ---- A8/A2 后新增类型 ----
             is ChatItem.ApprovalGroup -> "${it.key}|ApprovalGroup|${it.rows.size}"
             is ChatItem.GoalGroup -> "${it.key}|GoalGroup|${it.rows.size}"

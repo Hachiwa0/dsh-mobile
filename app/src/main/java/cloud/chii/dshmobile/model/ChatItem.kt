@@ -269,6 +269,23 @@ sealed interface ChatItem {
         val childCreatedAt: Long?,
     )
 
+    /**
+     * A6「计划正文卡」（对标原生 turn-tail 挂载点的 PlanCards + PlanPreview）：
+     * exit_plan_mode 工具提交的计划全文卡——markdown 正文 + 首个 `#` 标题。
+     * 正文持久源 = tool/call 事件的 data.arguments JSON 里的 plan 字段
+     * （原生 PKGS/dsh-plan-mode + dsh-client-ui-plan/src/client/plan.ts 的
+     * submittedPlan 同款口径；评审通道 question.detail 只是临时文档的另一呈现）。
+     * 去重：评审请求在途时本卡隐藏（只显评审卡），评审结束（应答/取消）后本卡保留留档。
+     */
+    data class PlanCard(
+        override val key: String,
+        val turn: Long?,
+        val callId: String,
+        /** 正文首个 `#` 标题（原生 firstHeading 同款；缺失时 UI 回退「执行计划」）。 */
+        val title: String?,
+        val markdown: String,
+    ) : ChatItem
+
     data class System(override val key: String, val text: String) : ChatItem
 
     /**

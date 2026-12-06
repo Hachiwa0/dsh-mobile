@@ -44,4 +44,4 @@ jobs:
         run: ./gradlew assembleRelease -PallowUnsignedRelease=true
 
       - name: No secrets tracked
-        run: '! git ls-files | grep -Ei "keystore|\.jks|token|secret|\.apk$"'
+        run: '! git ls-files | grep -Ei "keystore|\.jks|token|secret|\.apk$" | grep -viE "SecretMask|keystore.properties.example"'

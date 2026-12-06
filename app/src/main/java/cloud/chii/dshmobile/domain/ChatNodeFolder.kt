@@ -44,6 +44,8 @@ object ChatNodeFolder {
         is ChatItem.SubagentCatalogCard -> NodeKeys.SUBAGENT_CATALOG
         // 任务 4.7：turn 尾变更文件卡（原生 turn-tail 节点的 reducer 产物形态）
         is ChatItem.DeliverablesCard -> NodeKeys.TURN_TAIL
+        // A6：计划正文卡（原生 turn-tail 挂载点 PlanCards 的 reducer 产物形态）
+        is ChatItem.PlanCard -> NodeKeys.PLAN
     }
 
     /**

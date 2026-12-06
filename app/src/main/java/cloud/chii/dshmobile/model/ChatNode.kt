@@ -74,6 +74,10 @@ object NodeKeys {
     // 任务 4.7：turn 尾变更文件卡（ChatItem.DeliverablesCard）。原生同名 key "turn-tail"
     // 由挂载点承载；安卓改为 reducer 在 turn/end 产出（差异见 ChatItem.DeliverablesCard 注释）。
     const val TURN_TAIL = "turn-tail"
+    // A6「计划正文卡」：原生 turn-tail 挂载点的 PlanCards（dsh-client-ui-plan PlanCard.tsx）
+    // 对应面；安卓由 reducer 在 exit_plan_mode tool/call 时落 ChatItem.PlanCard（正文持久源
+    // = 入参 plan 字段，与原生 plan.ts submittedPlan 同款）。用原生同名词族 "plan"。
+    const val PLAN = "plan"
 }
 
 /**

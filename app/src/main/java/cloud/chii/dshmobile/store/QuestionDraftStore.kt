@@ -122,6 +122,18 @@ internal fun questionTimedWait(payload: kotlinx.serialization.json.JsonObject?):
     return !t.isString && t.content == "true"
 }
 
+/**
+ * A6 去重口：评审载荷里的计划调用 id（intent.callId；原生 PlanReviewOpen 以 callId
+ * 定位已提交计划）。非评审载荷 / 缺 callId（临时文档评审）返回 null。
+ */
+internal fun planReviewCallIdOf(payload: kotlinx.serialization.json.JsonObject?): String? {
+    val q = (payload?.get("questions") as? kotlinx.serialization.json.JsonArray)
+        ?.firstOrNull() as? kotlinx.serialization.json.JsonObject ?: return null
+    val intent = q["intent"] as? kotlinx.serialization.json.JsonObject ?: return null
+    if (intent.str("kind") != "plan-review") return null
+    return intent.str("callId")
+}
+
 /** 计划全文（评审卡正文 = question.detail 的 markdown；取首个 # 标题做卡题）。
  *  MULTILINE：`$` 锚到行尾（标题独占一行；原生 firstHeading 逐行扫描同语义）。 */
 internal fun planTitleOf(planMarkdown: String): String? =

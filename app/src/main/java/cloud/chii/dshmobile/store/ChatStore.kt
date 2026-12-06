@@ -6,6 +6,7 @@ import cloud.chii.dshmobile.Screen
 import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
+import cloud.chii.dshmobile.data.GatewayException
 import cloud.chii.dshmobile.data.MuxStream
 import cloud.chii.dshmobile.data.RemoteSpec
 import cloud.chii.dshmobile.data.AssistantActionWire
@@ -23,6 +24,8 @@ import cloud.chii.dshmobile.domain.ModelSel
 import cloud.chii.dshmobile.domain.OlderState
 import cloud.chii.dshmobile.domain.OutgoingState
 import cloud.chii.dshmobile.domain.Publication
+import cloud.chii.dshmobile.domain.markSending // 批 3：外迁 Outgoing.kt（extension 需显式导入）
+import cloud.chii.dshmobile.domain.restoreOutgoings // 批 3：外迁 Outgoing.kt（extension 需显式导入）
 import cloud.chii.dshmobile.domain.SendPhase
 import cloud.chii.dshmobile.domain.SessionReducer
 import cloud.chii.dshmobile.domain.SessionStatsView
@@ -202,29 +205,21 @@ internal class ChatStore(private val ctx: StoreContext) {
     private var forkInFlight = false
 
     /**
-     * 赞踩（messageFeedback/put|delete，wire 见 AssistantActionWire）：
+     * 赞踩（messageFeedback/put|delete，wire 见 AssistantActionWire；A7 弹窗对齐后的提交口）：
      *  - 首次动作先 list 播种（拿已记录评级与 version，controller.ts 的 ensure 对应面）；
-     *  - 点已记录的同向评级 → delete 撤回（ifVersion=观察版本）；
-     *  - 否则 put 记录（ifVersion=既有版本或 null；原生 👍/👎 均弹理由弹窗，本端简化登记：
-     *    👍 直接提交无 note，👎 由 UI 层弹可选理由输入后带 note 提交——空理由等价原生空草稿）。
-     * 成功/失败经 chatNotice 一句话反馈。
+     *  - 点已记录的同向评级 → delete 撤回（ifVersion=观察版本；UI 层已保证不弹窗直撤）；
+     *  - 否则 put 记录（ifVersion=既有版本或 null；note/category 由 FeedbackDialog 收集）。
+     * 结果反馈（A7 全部可见）：成功 =「感谢你的反馈」；冲突（version-conflict）= 原生
+     * error.conflict 文案 + 重拉 list 刷新本地评级（feedbackVersions 复用）；其余失败 =
+     * error.generic 同义文案，绝不静默。
      */
-    fun submitFeedback(messageId: String, positive: Boolean, note: String?) {
+    fun submitFeedback(messageId: String, positive: Boolean, note: String?, category: String? = null) {
         val g = ctx.holder.gateway ?: return
         val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
         ctx.scope.launch(Dispatchers.IO) {
             runCatching {
                 // 播种：拿权威评级与版本（后续 put/delete 的 ifVersion 依据）
-                if (!feedbackSeeded) {
-                    val listed = g.rpc(
-                        RemoteSpec.MESSAGE_FEEDBACK_LIST,
-                        RemoteSpec.MESSAGE_FEEDBACK_LIST.wrap(AssistantActionWire.feedbackList(sid)),
-                    )
-                    val entries = AssistantActionWire.parseFeedbackList(listed["value"].obj())
-                    feedbackVersions.value = entries.mapValues { it.value.version }
-                    feedbackRatings.value = entries.mapValues { it.value.rating }
-                    feedbackSeeded = true
-                }
+                if (!feedbackSeeded) seedFeedback(g, sid)
                 val curRating = feedbackRatings.value[messageId]
                 if (curRating == (if (positive) "positive" else "negative")) {
                     // 同向重复点按 = 撤回（controller.ts retract 对应面；缺版本则放弃撤回）
@@ -241,28 +236,55 @@ internal class ChatStore(private val ctx: StoreContext) {
                         chatNotice.value = "已撤回反馈"
                     }
                 } else {
-                    val res = g.rpc(
-                        RemoteSpec.MESSAGE_FEEDBACK_PUT,
-                        RemoteSpec.MESSAGE_FEEDBACK_PUT.wrap(
-                            AssistantActionWire.feedbackPut(sid, messageId, positive, note, feedbackVersions.value[messageId]),
-                        ),
-                    )
-                    val item = AssistantActionWire.parseFeedbackItem(res["value"].obj())
-                    withContext(Dispatchers.Main) {
-                        if (item != null) {
-                            feedbackRatings.value = feedbackRatings.value + (messageId to item.rating)
-                            feedbackVersions.value = feedbackVersions.value + (messageId to item.version)
-                            chatNotice.value = "已记录反馈"
-                        } else {
-                            // 业务失败（version-conflict / target-not-found …）：一句话提示
-                            chatNotice.value = "反馈提交失败"
+                    try {
+                        val res = g.rpc(
+                            RemoteSpec.MESSAGE_FEEDBACK_PUT,
+                            RemoteSpec.MESSAGE_FEEDBACK_PUT.wrap(
+                                AssistantActionWire.feedbackPut(sid, messageId, positive, note, feedbackVersions.value[messageId], category),
+                            ),
+                        )
+                        val item = AssistantActionWire.parseFeedbackItem(res["value"].obj())
+                        withContext(Dispatchers.Main) {
+                            if (item != null) {
+                                feedbackRatings.value = feedbackRatings.value + (messageId to item.rating)
+                                feedbackVersions.value = feedbackVersions.value + (messageId to item.version)
+                                chatNotice.value = "感谢你的反馈" // 原生 toast.recorded
+                            } else {
+                                // 业务失败（无条目回值）：原生 error.generic 同义文案，可见不静默
+                                chatNotice.value = AssistantActionWire.FEEDBACK_FAILURE_NOTICE
+                            }
                         }
+                    } catch (e: GatewayException) {
+                        if (AssistantActionWire.isFeedbackConflict(e.code)) {
+                            // A7 冲突对账：原生 controller.ts:210 用 error.current 原位对账；
+                            // 安卓 rpc 层 error 不带 current → 等价重拉 list 刷新本地评级
+                            seedFeedback(g, sid)
+                            withContext(Dispatchers.Main) {
+                                chatNotice.value = AssistantActionWire.FEEDBACK_CONFLICT_NOTICE
+                            }
+                        } else throw e
                     }
                 }
             }.onFailure { e ->
-                withContext(Dispatchers.Main) { chatError.value = classify(e) }
+                withContext(Dispatchers.Main) {
+                    // A7：提交失败必须有可见错误（snackbar chatError + 一句话提示，不许静默）
+                    chatNotice.value = AssistantActionWire.FEEDBACK_FAILURE_NOTICE
+                    chatError.value = classify(e)
+                }
             }
         }
+    }
+
+    /** feedback list 播种/刷新（播种与冲突对账共用；把权威评级与版本整体覆盖本地镜像）。 */
+    private suspend fun seedFeedback(g: DshGateway, sid: String) {
+        val listed = g.rpc(
+            RemoteSpec.MESSAGE_FEEDBACK_LIST,
+            RemoteSpec.MESSAGE_FEEDBACK_LIST.wrap(AssistantActionWire.feedbackList(sid)),
+        )
+        val entries = AssistantActionWire.parseFeedbackList(listed["value"].obj())
+        feedbackVersions.value = entries.mapValues { it.value.version }
+        feedbackRatings.value = entries.mapValues { it.value.rating }
+        feedbackSeeded = true
     }
 
     /**

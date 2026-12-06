@@ -1053,8 +1053,9 @@ private fun MessageList(
             override fun cachedAttachment(attachmentId: String) = vm.imageCache.get(attachmentId)
             override fun cacheAttachment(attachmentId: String, bitmap: Bitmap) = vm.imageCache.put(attachmentId, bitmap)
             override fun copyMessageText(text: String) = vm.copyMessageText(text)
-            override fun submitFeedback(messageId: String, positive: Boolean, note: String?) =
-                vm.submitFeedback(messageId, positive, note)
+            // A7：赞踩提交带分类（FeedbackDialog 收集；撤回传 null）
+            override fun submitFeedback(messageId: String, positive: Boolean, note: String?, category: String?) =
+                vm.submitFeedback(messageId, positive, note, category)
             override val feedbackRatings = vm.feedbackRatings
             override fun forkSession(atSeq: Long?) = vm.forkSession(atSeq)
             override fun assistantMessageId(seq: Long) = vm.assistantMessageId(seq)
@@ -1069,6 +1070,12 @@ private fun MessageList(
             override fun openScheduleDrawer() = onOpenScheduleDrawer()
             // A3：用户气泡里的会话引用 chip → 走既有 openChat 通道切会话
             override fun openSession(sessionId: String) = vm.openChat(sessionId)
+            // A6 去重口：该计划（callId）的评审请求是否仍在途——在途只显评审卡、计划卡隐藏
+            override fun hasPendingPlanReview(callId: String): Boolean =
+                vm.pendingInteractions.value.values.any {
+                    it.kind == "user-questions/request" &&
+                        cloud.chii.dshmobile.store.planReviewCallIdOf(it.payload) == callId
+                }
         }
     }
     CompositionLocalProvider(LocalChatNodeHost provides host) {

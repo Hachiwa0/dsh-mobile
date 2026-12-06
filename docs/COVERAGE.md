@@ -40,6 +40,36 @@ IMAGE_OFFLOAD / TODO / PLAN_MODE）；`ChatNodeFolder.kindOf`、注册处、
 `SessionReducerEvents` 分支同步删除；`MiniNoteRow` 与 `noteIcon`（emoji 映射）整体删除
 （grep 只剩注释提及，0 定义）。注册节点数 21 → **17**（原生 15，指导书验收区间 15–18），
 `NodeRenderersRegistryTest` 断言常量集恰为 17 并守护四张实卡 key 不走 emoji 小行。
+批 3 A6 追记：原生同名词族 `plan` 以**计划正文卡**回归（`NodeKeys.PLAN` + `ChatItem.PlanCard`，
+exit_plan_mode tool/call 落卡，与被删的 PLAN_MODE 自造行不同源），注册节点数 17 → **18**，
+仍在 15–18 验收区间；`NodeCardsFoldTest` 常量集断言同步更新。
+
+## A6 计划正文卡（指导书批 3，2026-12-07 执行登记）
+
+| 项 | 结论 |
+| --- | --- |
+| 正文持久源 | **exit_plan_mode 的 tool/call 事件**：`data.arguments`（JSON 字符串）里的 `plan` 字段为全文，卡题取首个 `#` 行标题——与原生 `PKGS/dsh-client-ui-plan/src/client/plan.ts` 的 `submittedPlan` 同口径（`PKGS/dsh-plan-mode/src/types.ts` 只有 active/pending 投影，无正文）。评审通道 `question.detail` 只是临时文档的另一呈现，非持久源 |
+| 卡形态 | 原生 turn-tail 挂载点 `PlanCards`（`dsh-client-ui-plan/PlanCard.tsx`）对应面：markdown 图标 + 计划标题 + 「查看计划」，点开全屏 bottom sheet 经 `MarkdownText` 渲染（可滚动，代码块可复制）。安卓由 reducer 在 tool/call 时落 `ChatItem.PlanCard`（同 `DeliverablesCard` 的"turn-tail 安卓落卡"先例），渲染在 `ui/components/PlanCardView.kt` |
+| 与评审卡去重 | 评审请求在途（`user-questions/request` intent=plan-review 且 `intent.callId` 匹配）时计划卡隐藏、只显评审卡（评审卡已含全文）；评审结束（应答/取消）后计划卡回到 transcript 留档。宿主口 `ChatNodeHost.hasPendingPlanReview` |
+| 无标题计划 | 原生 `submittedPlan` 无 `#` 标题即返回 undefined 不落卡；安卓放宽为正文可用即落卡、标题回退「执行计划」（无评审计划也应可回看），差异登记于此 |
+| 已知缺口 | 子代理 PTC dispatch（`tool/ptc-dispatch[-start]`）帧本端不消费（登记为排期），该路径提交的计划无正文卡；无评审计划的直接 `/plan` 提交若走 PTC 亦无卡位——wire 对这些路径本就不经 `tool/call` 通道下发，原生安卓同源不可得 |
+
+## A7 反馈弹窗对齐（指导书批 3，2026-12-07 执行登记）
+
+- 👍/👎 均弹同一 `FeedbackDialog`（标题「提交反馈」= 原生 `dialog.title`）：分类 chip 组
+  逐条对照 `dsh-client-ui-message-feedback/locales.ts` category.* zh 词典（7 类，含「其他」，
+  wire 值 = `dsh-command-feedback` FEEDBACK_CATEGORIES）+ 详情输入（`dialog.hint` 同文案）；
+  详情上限 8192 UTF-8 字节（宿主 `dsh-web-app/cordis.patch.yml` maxNoteBytes），超限显示
+  原生 `error.noteTooLarge` 同款文案且提交闸关闭。
+- 已评级再点同向 = 直接撤回不弹窗（原生 action.likeActive/dislikeActive，保持既有正确行为）。
+- 冲突（`messageFeedback/put` 回 `version-conflict`）：提示原生 `error.conflict` 逐字文案
+  「这条反馈已在别处改动，已显示最新状态」，并重拉 `messageFeedback/list` 刷新本地
+  评级与 `feedbackVersions`（原生 controller.ts 用 error.current 原位对账；安卓 rpc 层
+  把 error 抛成 `GatewayException` 不带 current，等价以 list 全量刷新，语义一致）。
+- 提交失败必可见：无条目回值/传输失败均落 `chatNotice`「反馈保存失败」+ `chatError`，
+  不静默。anchor：`ChatStore.submitFeedback` + `AssistantActionWire.FEEDBACK_*` +
+  `ui/components/NodeRenderers.kt`（AssistantActionsBar/FeedbackDialog）。
+
 
 ## A3/A4 渲染层差异登记（指导书批 2，2026-12-07 执行登记）
 
@@ -78,7 +108,7 @@ IMAGE_OFFLOAD / TODO / PLAN_MODE）；`ChatNodeFolder.kindOf`、注册处、
 | `session/initializeDefaultModel` | endpoint | 不做 | 模型默认值初始化属宿主首启流程，手机不代劳 |
 | `session/observeEvent` | endpoint | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
 | `session/observeProjections` | endpoint | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
-| `session/observeState` | endpoint | 排期 | running/pending 权威源收尾（session/state 已覆盖；observeState 对应指导书 B4）→ 到期 批3 |
+| `session/observeState` | endpoint | 已覆盖 | observeState 长流订阅（openStream + 代际守卫 + 退避重连，指导书 B4）；15s 轮询已删除 |
 | `session/openWorkspacePath` | endpoint | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
 | `session/wait` | endpoint | 不做 | 手机端以推送事件驱动 UI，不主动阻塞等待会话静止 |
 | `session/workspacePathApplications` | endpoint | 不做 | 同 openWorkspacePath 家族：宿主桌面 open-in-app 专属 |
@@ -182,7 +212,7 @@ IMAGE_OFFLOAD / TODO / PLAN_MODE）；`ChatNodeFolder.kindOf`、注册处、
 | `session/modelCatalog` | 已覆盖 | data/RemoteSpec.kt:88 |
 | `session/observeEvent` | 不做 | 会话打开统一走 `session/follow`（含快照+事件），不叠加第二订阅通道 |
 | `session/observeProjections` | 不做 | 投影变化经 `session/follow` 与 `session/projections` 覆盖 |
-| `session/observeState` | 排期 | running/pending 权威源收尾（session/state 已覆盖；observeState 对应指导书 B4）→ 到期 批3 |
+| `session/observeState` | 已覆盖 | observeState 长流订阅（openStream + 代际守卫 + 退避重连，指导书 B4）；15s 轮询已删除 |
 | `session/openWorkspacePath` | 不做 | 同 `session/canOpenWorkspacePath`：宿主路径打开在手机无意义 |
 | `session/page` | 已覆盖 | data/RemoteSpec.kt:68 |
 | `session/projections` | 已覆盖 | data/RemoteSpec.kt:65 |

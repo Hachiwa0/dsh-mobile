@@ -249,6 +249,16 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
          */
         val SESSION_CONTROL = RemoteSpec("session/control", NO_WRAP)
 
+        /**
+         * session/observeState：会话被动状态全量替换流（openStream 用，指导书 B4）。
+         * 原生 wire 基准（dsh-api-session-controller/src/index.ts:586 @Remote({mode:'stream'})）：
+         * args 包 `request`（SessionStateRequest = {sessionId}，types.ts:624-626），
+         * 与 session/follow 同款信封；帧 item value 即完整 SessionState 对象
+         * （state/controller.ts:45-48 逐帧 yield 全量替换，首帧即当前值）：
+         * {cursor,active,running,queue,pendingInput:["approval"|"question"|"other"]}。
+         */
+        val SESSION_OBSERVE_STATE = RemoteSpec("session/observeState", wrappedIn("request"))
+
         /** $events：交互事件流，args 为空对象且不包装。 */
         val EVENTS_STREAM = RemoteSpec("\$events", NO_WRAP)
     }

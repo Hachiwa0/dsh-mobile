@@ -1,6 +1,7 @@
 package cloud.chii.dshmobile.domain
 
 import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.mutate
 
 /**
  * 乐观发送状态机（修改计划-v2 §8.2）：
@@ -21,3 +22,23 @@ data class OutgoingMessage(
     val text: String,
     val state: OutgoingState,
 )
+
+/**
+ * 重连换新 reducer 实例时搬运未确认乐观项（§8.3 对账：不丢已显示消息）。
+ * 批 3 自 SessionReducer.kt 原样外迁（同主题乐观发送；`outgoings` 字段随写点 internal 化，
+ * 行为逐字一致，纯移动零逻辑改动）。
+ */
+fun SessionReducer.restoreOutgoings(pending: List<OutgoingMessage>) {
+    if (pending.isEmpty()) return
+    outgoings = outgoings.mutate { it.addAll(pending) }
+}
+
+/**
+ * 重试：Failed → Sending（原地复活，不新增项、不改变顺序）。
+ * 批 3 自 SessionReducer.kt 原样外迁（同主题乐观发送，行为逐字一致，纯移动零逻辑改动）。
+ */
+fun SessionReducer.markSending(id: String) {
+    val i = outgoings.indexOfFirst { it.id == id && it.state == OutgoingState.Failed }
+    if (i < 0) return
+    outgoings = outgoings.set(i, outgoings[i].copy(state = OutgoingState.Sending))
+}

@@ -1,5 +1,7 @@
 # WORKLOG
 
+> 纪律（指导书 B5）：提交信息禁止手写行数增减（如「-199 行」），量化声明只引用 `scripts/check.sh` / `wc -l` 的实测值；`scripts/check.sh` 段 [f] 强制。下表「一行结果」为工具实测值口径。
+
 日期 | 任务号 | 一行结果 | commit
 ---|---|---|---
 2026-12-05 | 基线修复 | 修复 12-05 半成品遗留的 20+ 处编译错误，test+debug+release 全绿（不改行为） | 389c27a
@@ -55,6 +57,7 @@
 - 1.3 补 13 类事件分支（plan/todo/goal/steering/审批记录/job/model-retry 等，22 条新单测）。
 - 1.4 流式协议分代修复（start/end 帧、revision/attemptId/nextIndex 守卫、snapshot 流恢复，对照原生 assistant-stream 实证）。
 - 1.2 消息列表切节点驱动渲染（registry 分派 + 原生 key 正名，ChatScreen -199 行）。
+  - 更正：e125db4 提交信息中的 -199 为误写，实测 -81（1252 → 1171）；见 check.sh [f] 纪律。
 - 1.5 SessionReducer 975→587 行（Parsers/Turn/History 主题外迁，纯移动零行为变化）。
 - 质量：148 测试全绿（阶段 1 +39）；COVERAGE.md 白名单建账（ChatScreen/SettingsScreen 带排期）。
 

@@ -5,7 +5,10 @@
 #  c) git 追踪文件里不得出现敏感文件（keystore|jks|token|secret|apk）；
 #  d) app/src/main/java 下 .kt 单文件 ≤600 行（docs/COVERAGE.md 白名单豁免，5.3），
 #     并校验豁免到期条件（日期/批次 批1-批3）与登记表「排期」上限（B2）；
-#  e) 环境自检：java 主版本 ∈[17,24]、Android SDK 存在（B3）。
+#  e) 环境自检：java 主版本 ∈[17,24]、Android SDK 存在（B3）；
+#  f) 提交信息纪律（B5）：最近一次提交信息不得手写行数增减（如 "-199 行"），
+#     量化声明只引用 check.sh 实测值；可用 CHECK_COMMIT_MSG=<文本> 环境变量
+#     模拟测试（不真提交），缺省扫 `git log -1 --format=%B`。
 # 用法：scripts/check.sh   （在仓库根目录执行；退出码 0 = 通过）
 set -u
 cd "$(dirname "$0")/.."
@@ -184,6 +187,25 @@ else
   java_ok=0
 fi
 [ "$java_ok" -ne 1 ] && fail=1
+
+echo "== [f] 提交信息纪律检查（B5：量化声明只由工具产出） =="
+# 只扫最近一次提交信息本体（git log -1 --format=%B），不扫 WORKLOG/docs 里的历史行数描述。
+# CHECK_COMMIT_MSG 环境变量可注入模拟提交信息自测（不真提交）。
+commit_msg="${CHECK_COMMIT_MSG:-$(git log -1 --format=%B 2>/dev/null || true)}"
+if [ -z "$commit_msg" ]; then
+  echo "OK: 无提交信息可扫（空仓库/环境变量未设）"
+else
+  # 手写行数模式：`-199 行` / `+50 行` / `199 行` / `-199行`（数字紧跟可选正负号 + 可选空格 + 行）
+  handwritten=$(printf '%s\n' "$commit_msg" | grep -nE -- '[-+]?[0-9]+ ?行' || true)
+  if [ -n "$handwritten" ]; then
+    echo "FAIL: 提交信息含手写行数声明（文档替代验证的微型复发）："
+    printf '%s\n' "$handwritten" | sed 's/^/  /'
+    echo "  处理：删掉手写数字，如需量化请引用 scripts/check.sh / wc -l 的实测值。"
+    fail=1
+  else
+    echo "OK: 提交信息无手写行数声明"
+  fi
+fi
 
 if [ "$fail" -ne 0 ]; then
   echo "== check.sh: FAIL =="

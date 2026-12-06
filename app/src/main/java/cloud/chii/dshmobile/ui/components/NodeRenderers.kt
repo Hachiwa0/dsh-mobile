@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,9 +80,9 @@ interface ChatNodeHost {
     // 复制助手消息全文（宿主侧写剪贴板 + 一句话提示；renderer 不碰 ClipboardManager）。
     fun copyMessageText(text: String)
 
-    // 赞踩提交：positive=👍/negative=👎；note 仅负向可选理由（原生 👍/👎 均弹理由弹窗，
-    // 本端简化：👍 直接提交，👎 弹可选理由输入——由 renderer 弹窗，宿主只收最终值）。
-    fun submitFeedback(messageId: String, positive: Boolean, note: String?)
+    // 赞踩提交（A7 弹窗对齐）：positive=👍/negative=👎；note 可选详情、category 可选分类
+    //（两者均由 FeedbackDialog 收集，renderer 只收最终值；已评级同向点按 = UI 层直撤不弹窗）。
+    fun submitFeedback(messageId: String, positive: Boolean, note: String?, category: String? = null)
 
     // messageId → 已记录评级（"positive"/"negative"，null = 未记录）：驱动已评实心态与撤回。
     val feedbackRatings: kotlinx.coroutines.flow.StateFlow<Map<String, String>>
@@ -116,6 +120,11 @@ interface ChatNodeHost {
     // 跳转到被引用的会话（UserBubble 会话 chip 点击；走既有 openChat 通道）。默认空实现：
     // 仅 ChatScreen 注入真实宿主（其它宿主口消费者不涉会话跳转）。
     fun openSession(sessionId: String) {}
+
+    // ---- A6「计划正文卡」宿主口扩展 ----
+
+    /** 该计划的评审请求是否仍在途（true = 只显评审卡，本卡隐藏去重；评审结束转 false）。 */
+    fun hasPendingPlanReview(callId: String): Boolean = false
 }
 
 // 宿主口的 CompositionLocal；未注入（如只读视图未接）时 renderer 走无动作降级。 
@@ -210,6 +219,11 @@ fun installChatNodeRenderers() {
     // 原生为 turn-tail 挂载点承载，安卓改为 reducer 落卡，差异见 ChatItem.DeliverablesCard 注释）
     r.register(NodeKeys.TURN_TAIL) { node ->
         DeliverablesCardView(payloadOf(node) as ChatItem.DeliverablesCard)
+    }
+    // plan（A6 计划正文卡）：markdown 图标 + 计划标题 + 「查看计划」，点开全屏 sheet 渲染
+    // 正文（可滚动可复制）；评审请求在途时隐藏（只显评审卡，去重），评审结束本卡保留留档
+    r.register(NodeKeys.PLAN) { node ->
+        PlanCardView(payloadOf(node) as ChatItem.PlanCard)
     }
 }
 
@@ -348,8 +362,8 @@ internal fun goalNoteText(item: ChatItem.GoalRow): String = when (item.operation
 // 任务 3.8「消息动作栏」（原生 conversation.chat.assistant-actions 槽对应面）：
 // 已提交完成的助手消息块底部一行三枚 16dp tertiary 小图标钮——
 //  - 复制：最终 text blocks 全文（reasoning 不含），经宿主口写剪贴板；
-//  - 👍/👎：messageFeedback/put|delete（👍 直接提交；👎 弹可选理由输入后提交；
-//    点已记录的同向评级 = 撤回，已评实心填充）；
+//  - 👍/👎：A7 弹窗对齐——双向均弹同一 FeedbackDialog（标题「提交反馈」+ 分类 chip 组 +
+//    详情输入）；已评级再点同向 = 直接撤回（不弹窗，原生 action.*Active 语义）；
 //  - 分支：session/fork（atSeq = 该消息 seq），宿主 fork 成功后切新会话。
 // streaming 草稿不渲染动作栏（由注册处 if(!streaming) 保证）；宿主未注入或消息 id
 // 未捕获到时整行不渲染。
@@ -363,10 +377,8 @@ internal fun AssistantActionsBar(item: ChatItem.Assistant) {
     val c = DshTheme.colors
     val ratings by host.feedbackRatings.collectAsState()
     val myRating = ratings[messageId]
-    // 负向反馈的可选理由输入弹窗（原生 👍/👎 均弹 FeedbackDialog；本端简化登记：仅 👎 弹、
-    // 理由可选、空理由 = 原生空草稿直接提交）
-    var dislikeNoteOpen by remember { mutableStateOf(false) }
-    var dislikeNote by remember { mutableStateOf("") }
+    // A7：👍/👎 共用 FeedbackDialog（pendingDirection 非空即弹窗；提交时带分类与详情）
+    var pendingDirection by remember { mutableStateOf<Boolean?>(null) }
 
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -379,43 +391,140 @@ internal fun AssistantActionsBar(item: ChatItem.Assistant) {
         ActionIcon(
             DshIcons.Like, if (myRating == "positive") "撤回赞" else "赞",
             active = myRating == "positive",
-        ) { host.submitFeedback(messageId, positive = true, note = null) }
+        ) {
+            // 已评同向 = 直接撤回（原生 action.likeActive；不再弹窗）
+            if (myRating == "positive") host.submitFeedback(messageId, positive = true, note = null)
+            else pendingDirection = true
+        }
         ActionIcon(
             DshIcons.Dislike, if (myRating == "negative") "撤回踩" else "踩",
             active = myRating == "negative",
         ) {
             if (myRating == "negative") host.submitFeedback(messageId, positive = false, note = null)
-            else dislikeNoteOpen = true
+            else pendingDirection = false
         }
         ActionIcon(DshIcons.Fork, "分支会话") { host.forkSession(seq) }
     }
 
-    if (dislikeNoteOpen) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { dislikeNoteOpen = false },
-            title = { Text("反馈理由（可选）", style = MaterialTheme.typography.titleSmall) },
-            text = {
+    pendingDirection?.let { positive ->
+        FeedbackDialog(
+            positive = positive,
+            onDismiss = { pendingDirection = null },
+            onSubmit = { note, category ->
+                pendingDirection = null
+                host.submitFeedback(messageId, positive = positive, note = note, category = category)
+            },
+        )
+    }
+}
+
+/**
+ * A7 反馈弹窗（原生 dsh-client-ui-message-feedback FeedbackDialog 对应面）：
+ * 标题「提交反馈」（dialog.title）+ 分类 chip 组（category.* zh 词典，含「其他」）+
+ * 详情输入（dialog.hint 提示；UTF-8 字节上限 8192 = 宿主 maxNoteBytes，超限显示
+ * 「描述太长，请缩短后再提交」且不提交）。提交/取消关闭弹窗；提交结果由 store 层
+ * 经 chatNotice/chatError 可见反馈（成功「感谢你的反馈」/失败「反馈保存失败」/
+ * 冲突「这条反馈已在别处改动，已显示最新状态」）。
+ */
+@Composable
+private fun FeedbackDialog(
+    positive: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (note: String?, category: String?) -> Unit,
+) {
+    val c = DshTheme.colors
+    var category by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf("") }
+    // 超限判定（原生 note-too-large → error.noteTooLarge 同款文案）：实时提示且闸住提交
+    val tooLarge = AssistantActionWire.noteTooLarge(note.ifBlank { null })
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("提交反馈", style = MaterialTheme.typography.titleSmall) },
+        text = {
+            Column {
+                Text(
+                    "反馈分类",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.labelSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                // 分类 chip 组：单选（原生 dialog.categories；key 为 wire 值）
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CategoryChips(
+                        entries = AssistantActionWire.FEEDBACK_CATEGORIES.take(4),
+                        selected = category,
+                        onSelect = { category = if (category == it) null else it },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CategoryChips(
+                        entries = AssistantActionWire.FEEDBACK_CATEGORIES.drop(4),
+                        selected = category,
+                        onSelect = { category = if (category == it) null else it },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "反馈详情",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.labelSecondary,
+                )
+                Spacer(Modifier.height(4.dp))
                 androidx.compose.material3.OutlinedTextField(
-                    value = dislikeNote,
-                    onValueChange = { dislikeNote = it },
+                    value = note,
+                    onValueChange = { note = it },
                     placeholder = { Text("说说哪里不满意…", style = MaterialTheme.typography.bodySmall) },
+                    supportingText = {
+                        if (tooLarge) {
+                            // 原生 error.noteTooLarge 同款文案
+                            Text("描述太长，请缩短后再提交", style = MaterialTheme.typography.labelSmall, color = c.error)
+                        }
+                    },
+                    isError = tooLarge,
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    dislikeNoteOpen = false
-                    host.submitFeedback(messageId, positive = false, note = dislikeNote.ifBlank { null })
-                    dislikeNote = ""
-                }) { Text("提交") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    dislikeNoteOpen = false
-                    dislikeNote = ""
-                }) { Text("取消") }
-            },
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    // 原生 dialog.hint：提交内容含当前对话日志
+                    "填写详情以帮助我们改进体验，提交内容会包括当前对话的日志",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.labelTertiary,
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                onClick = { onSubmit(note.trim().ifBlank { null }, category) },
+                enabled = !tooLarge, // 超限不提交（原生提交闸同款）
+            ) { Text("提交") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+// 分类 chip 单行（FeedbackDialog 内部件）：选中 accent 实底，未选描边灰字。
+@Composable
+private fun CategoryChips(
+    entries: List<Pair<String, String>>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+) {
+    val c = DshTheme.colors
+    entries.forEach { (key, label) ->
+        val active = selected == key
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) c.onBrandPrimary else c.labelSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(DshRadius.pill))
+                .background(if (active) c.brandPrimary else c.bgBase)
+                .clickable { onSelect(key) }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }
 }

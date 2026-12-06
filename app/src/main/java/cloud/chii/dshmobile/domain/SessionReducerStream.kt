@@ -129,6 +129,18 @@ private fun SessionReducer.applyStreamChunk(chunk: JsonObject): ApplyResult {
     }
 }
 
+/**
+ * 最近一次请求的 prompt 规模（= 压力），口径同 ContextPressureProjection.pressureTokens。
+ * 批 3 自 SessionReducer.kt 原样外迁（同主题 usage 折叠；`contextUsed` 字段随写点 internal 化，
+ * 行为逐字一致，纯移动零逻辑改动）。
+ */
+internal fun SessionReducer.updateContext(u: JsonObject) {
+    val input = u.long("inputTokens") ?: 0L
+    val read = u.long("cacheReadTokens") ?: 0L
+    val write = u.long("cacheWriteTokens") ?: 0L
+    if (input + read + write > 0) contextUsed = input + read + write
+}
+
 private fun SessionReducer.draftAppend(chunk: JsonObject, kind: String, text: String) {
     val idx = (chunk.long("index") ?: 0L).toInt()
     val acc = draft.getOrPut(idx)  { SessionReducer.DraftAcc(kind) }

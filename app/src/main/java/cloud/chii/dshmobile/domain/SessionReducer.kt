@@ -44,7 +44,9 @@ class SessionReducer(val sessionId: String) {
     private var extraUsage = Usage.ZERO
     private var baselineAsOf = -1L
     private var window: Long? = null
-    private var contextUsed: Long? = null
+    // internal（批 3 A6 行数红线）：唯一写点 updateContext 外迁 SessionReducerStream.kt
+    //（extension 需访问），语义不变
+    internal var contextUsed: Long? = null
 
     /** 已应用的最后事件 seq（去重：重连重放/快照 records 不重复折叠）。 */
     private var lastSeq = -1L
@@ -55,7 +57,8 @@ class SessionReducer(val sessionId: String) {
     internal var oldestSeq = -1L
 
     // ---- 乐观发送（§8.2）：与 items 并行的发送管线，事件确认后移除（见 domain/Outgoing.kt）----
-    private var outgoings: PersistentList<OutgoingMessage> = persistentListOf()
+    // internal（批 3 行数红线）：restoreOutgoings 外迁 Outgoing.kt（扩展需访问），语义不变
+    internal var outgoings: PersistentList<OutgoingMessage> = persistentListOf()
 
     // ---- 流式草稿（TailState）----
     // 任务 1.4：internal 化 —— assistant-stream 的 start/end/chunk 分代守卫与 snapshot
@@ -282,13 +285,6 @@ class SessionReducer(val sessionId: String) {
         outgoings = outgoings.set(i, outgoings[i].copy(state = OutgoingState.Failed))
     }
 
-    /** 重试：Failed → Sending（原地复活，不新增项、不改变顺序）。 */
-    fun markSending(id: String) {
-        val i = outgoings.indexOfFirst { it.id == id && it.state == OutgoingState.Failed }
-        if (i < 0) return
-        outgoings = outgoings.set(i, outgoings[i].copy(state = OutgoingState.Sending))
-    }
-
     /**
      * follow 流确认（user/message 同文本事件）：只对账 Sending/Sent（fix：文本匹配
      * 误删 Failed 项会让可重试消息凭空消失），Failed 不参与对账；多条同文本删最早一条。
@@ -299,12 +295,6 @@ class SessionReducer(val sessionId: String) {
         }
         if (i < 0) return
         outgoings = outgoings.mutate { it.removeAt(i) }
-    }
-
-    /** 重连换新 reducer 实例时搬运未确认乐观项（§8.3 对账：不丢已显示消息）。 */
-    fun restoreOutgoings(pending: List<OutgoingMessage>) {
-        if (pending.isEmpty()) return
-        outgoings = outgoings.mutate { it.addAll(pending) }
     }
 
     /** mux item value：{type:'snapshot'|'event'|'assistant-stream', …} */
@@ -443,6 +433,13 @@ class SessionReducer(val sessionId: String) {
                     turn = turn,
                     arguments = d.str("arguments"),
                 ))
+                // A6 计划正文卡：exit_plan_mode 提交的计划全文落卡（正文持久源 = 入参 plan 字段，
+                // 与原生 plan.ts submittedPlan 同口径；同 callId 幂等，快照重放不重复落卡）
+                if (d.str("name") == "exit_plan_mode" && _items.none { it.key == "plan$callId" }) {
+                    parseSubmittedPlan(callId, turn, d.str("arguments"))?.let { plan ->
+                        _items = _items.add(plan)
+                    }
+                }
                 return ApplyResult.IMMEDIATE
             }
 
@@ -595,13 +592,6 @@ class SessionReducer(val sessionId: String) {
         }
     }
 
-    // 任务 1.4：onStreamFrame/draftAppend 移至 SessionReducerStream.kt（start/end 分代守卫）
-
-    /** 最近一次请求的 prompt 规模（= 压力），口径同 ContextPressureProjection.pressureTokens。 */
-    internal fun updateContext(u: JsonObject) {
-        val input = u.long("inputTokens") ?: 0L
-        val read = u.long("cacheReadTokens") ?: 0L
-        val write = u.long("cacheWriteTokens") ?: 0L
-        if (input + read + write > 0) contextUsed = input + read + write
-    }
+    // 任务 1.4：onStreamFrame/draftAppend 移至 SessionReducerStream.kt（start/end 分代守卫）；
+    // 批 3：updateContext（压力投影唯一写点）同主题外迁 SessionReducerStream.kt（usage 扩展）
 }

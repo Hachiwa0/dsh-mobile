@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +56,62 @@ class AssistantActionWireTest {
             """{"request":${noNote}}""",
             RemoteSpec.MESSAGE_FEEDBACK_PUT.wrap(noNote).toString(),
         )
+        // A7：选中分类 → category 原样携带（controller.ts:201 `{} : {category}` 同款）
+        val withCategory = AssistantActionWire.feedbackPut("s1", "m1", positive = true, note = null, ifVersion = null, category = "task-result")
+        assertEquals("task-result", withCategory.jsonObject["category"]?.toString()?.trim('"'))
+        // A7：未选分类 → category 不携带（与原生 undefined 等价）
+        assertNull(noNote.jsonObject["category"])
+    }
+
+    // ---- A7 弹窗对齐：分类词典 / note 上限 / 冲突识别与刷新 ----
+
+    @Test
+    fun feedbackCategories_matchNativeDictionary() {
+        // 对照原生 FEEDBACK_CATEGORIES（dsh-command-feedback/src/index.ts:30）的 key 全集与顺序
+        assertEquals(
+            listOf(
+                "task-result", "instruction-following", "product-interaction", "service-stability",
+                "resource-cost", "security-privacy-permission", "other",
+            ),
+            AssistantActionWire.FEEDBACK_CATEGORIES.map { it.first },
+        )
+        // zh 词典 category.*（locales.ts）逐条对照
+        assertEquals(
+            listOf("任务结果", "指令理解与遵循", "产品功能与交互", "稳定性和速度", "资源使用与费用", "安全隐私与权限", "其他"),
+            AssistantActionWire.FEEDBACK_CATEGORIES.map { it.second },
+        )
+    }
+
+    @Test
+    fun noteTooLarge_matchesHostMaxNoteBytes() {
+        // 宿主 maxNoteBytes=8192（dsh-web-app/cordis.patch.yml）；UTF-8 字节口径
+        assertFalse(AssistantActionWire.noteTooLarge(null))
+        assertFalse(AssistantActionWire.noteTooLarge("  "))
+        assertFalse(AssistantActionWire.noteTooLarge("正常长度"))
+        // 精确边界（UTF-8 字节）：8192 字节 = 2730 个「好」（每字 3 字节 = 8190）+ 2 个 ASCII
+        val boundary = "好".repeat(2730) + "ab"
+        assertFalse(AssistantActionWire.noteTooLarge(boundary))
+        assertTrue(AssistantActionWire.noteTooLarge(boundary + "c"))
+        // 上限常量与宿主配置一致
+        assertEquals(8192, AssistantActionWire.FEEDBACK_MAX_NOTE_BYTES)
+    }
+
+    @Test
+    fun feedbackConflict_detectedAndCopyRegistered() {
+        // 冲突信封 {ok:false,error:{code:"version-conflict"}} → code 解析 + 判定
+        val result = buildJsonObject {
+            put("ok", false)
+            putJsonObject("error") { put("code", "version-conflict"); put("message", "stale") }
+        }
+        assertEquals("version-conflict", AssistantActionWire.parseFeedbackError(result))
+        assertTrue(AssistantActionWire.isFeedbackConflict(AssistantActionWire.parseFeedbackError(result)))
+        // 非冲突失败码与正常信封不误判
+        assertFalse(AssistantActionWire.isFeedbackConflict("target-not-found"))
+        assertNull(AssistantActionWire.parseFeedbackError(null))
+        assertNull(AssistantActionWire.parseFeedbackError(buildJsonObject { put("ok", true) }))
+        // 冲突处理语义（store 层）：提示文案 + 重拉 list 刷新（parseFeedbackList 即刷新路径）
+        assertEquals("这条反馈已在别处改动，已显示最新状态", AssistantActionWire.FEEDBACK_CONFLICT_NOTICE)
+        assertEquals("反馈保存失败", AssistantActionWire.FEEDBACK_FAILURE_NOTICE)
     }
 
     @Test

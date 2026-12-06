@@ -18,8 +18,42 @@ import kotlinx.serialization.json.putJsonObject
  */
 object AssistantActionWire {
 
+    /**
+     * 反馈分类全集（A7，对照原生 dsh-command-feedback/src/index.ts:30 FEEDBACK_CATEGORIES
+     * 的产品呈现顺序；中文标签对照 dsh-client-ui-message-feedback/src/client/locales.ts
+     * 的 category.* zh 词典）。key 为 wire 值，label 为展示文案。
+     */
+    val FEEDBACK_CATEGORIES: List<Pair<String, String>> = listOf(
+        "task-result" to "任务结果",
+        "instruction-following" to "指令理解与遵循",
+        "product-interaction" to "产品功能与交互",
+        "service-stability" to "稳定性和速度",
+        "resource-cost" to "资源使用与费用",
+        "security-privacy-permission" to "安全隐私与权限",
+        "other" to "其他",
+    )
+
+    /**
+     * 单条反馈 note 的 UTF-8 字节上限（A7：宿主 dsh-web-app/cordis.patch.yml 配置
+     * maxNoteBytes: 8192；超限原生回 note-too-large → locales error.noteTooLarge 文案）。
+     */
+    const val FEEDBACK_MAX_NOTE_BYTES = 8192
+
+    /** noteTooLarge 判定（A7）：非空 note 的 UTF-8 字节数超上限 → 提交前拦截。 */
+    fun noteTooLarge(note: String?): Boolean =
+        !note.isNullOrBlank() && note.toByteArray(Charsets.UTF_8).size > FEEDBACK_MAX_NOTE_BYTES
+
+    /** 冲突码判定（A7）：宿主 version-conflict → 原生 error.conflict 文案提示 + 刷新本地评级。 */
+    fun isFeedbackConflict(code: String?): Boolean = code == "version-conflict"
+
+    /** A7 冲突提示（原生 locales error.conflict 逐字）。 */
+    const val FEEDBACK_CONFLICT_NOTICE = "这条反馈已在别处改动，已显示最新状态"
+
+    /** A7 提交失败提示（原生 locales error.generic 同义文案；失败必须可见）。 */
+    const val FEEDBACK_FAILURE_NOTICE = "反馈保存失败"
+
     /** 一条已记录的消息反馈（原生 MessageFeedbackItem 的手机端子集）。 */
-    data class FeedbackEntry(val rating: String, val note: String?, val version: String)
+    data class FeedbackEntry(val rating: String, val note: String?, val version: String, val category: String? = null)
 
     // ---- feedback 请求构造（信封由 RemoteSpec.wrap 再包 `request`）----
 
@@ -29,18 +63,20 @@ object AssistantActionWire {
     }
 
     /**
-     * put：{sessionId, messageId, rating, note?, ifVersion}——
+     * put：{sessionId, messageId, rating, note?, category?, ifVersion?}——
      * rating ∈ "positive"|"negative"；note 仅在非空白文本时携带（controller.ts:193-198
-     * 的 `entry.text === undefined ? {} : {note}` 等价）；ifVersion 为观察版本，无则 null
-     * （controller.ts:199 `observed?.version ?? null`）。
+     * 的 `entry.text === undefined ? {} : {note}` 等价）；category 仅在选中分类时携带
+     * （A7，controller.ts:201 `entry.category === undefined ? {} : {category}` 同款）；
+     * ifVersion 为观察版本，无则 null（controller.ts:199 `observed?.version ?? null`）。
      */
-    fun feedbackPut(sessionId: String, messageId: String, positive: Boolean, note: String?, ifVersion: String?): JsonObject {
+    fun feedbackPut(sessionId: String, messageId: String, positive: Boolean, note: String?, ifVersion: String?, category: String? = null): JsonObject {
         val trimmed = note?.trim().orEmpty()
         return buildJsonObject {
             put("sessionId", sessionId)
             put("messageId", messageId)
             put("rating", if (positive) "positive" else "negative")
             if (trimmed.isNotEmpty()) put("note", trimmed)
+            if (category != null) put("category", category)
             if (ifVersion != null) put("ifVersion", ifVersion) else put("ifVersion", kotlinx.serialization.json.JsonNull)
         }
     }
@@ -61,7 +97,7 @@ object AssistantActionWire {
             val id = it.str("messageId") ?: continue
             val rating = it.str("rating") ?: continue
             val version = it.str("version") ?: continue
-            out[id] = FeedbackEntry(rating, it.str("note"), version)
+            out[id] = FeedbackEntry(rating, it.str("note"), version, it.str("category"))
         }
         return out
     }
@@ -72,8 +108,17 @@ object AssistantActionWire {
         val id = item.str("messageId") ?: return null
         val rating = item.str("rating") ?: return null
         val version = item.str("version") ?: return null
-        return FeedbackEntry(rating, item.str("note"), version)
+        return FeedbackEntry(rating, item.str("note"), version, item.str("category"))
     }
+
+    /**
+     * 业务失败信封解析（A7）：rpc result 的 {ok:false,error:{code}} 形态 → error.code。
+     * 冲突（version-conflict）由调用方判 [isFeedbackConflict] 后走「提示 + list 刷新」路径
+     * （原生 controller.ts:210 用 error.current 原位对账；安卓 rpc 层把 error 抛成
+     * GatewayException 不带 current，等价做法 = 重拉 list 刷新本地评级）。
+     */
+    fun parseFeedbackError(result: JsonObject?): String? =
+        result?.get("error").obj()?.str("code")
 
     // ---- fork ----
 

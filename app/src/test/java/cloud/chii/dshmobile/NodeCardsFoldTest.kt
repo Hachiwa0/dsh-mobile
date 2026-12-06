@@ -79,11 +79,13 @@ class NodeCardsFoldTest {
             assertTrue("NodeKeys 不应再有已删除常量：$removed", removed !in names)
         }
         val values = NodeKeys::class.java.fields.filter { it.type == String::class.java }.map { it.get(null) as String }.toSet()
-        for (removed in setOf("model-selection", "permission-preset", "image-offload", "todo", "plan")) {
+        // A6 例外：原生同名词族 "plan" 以计划正文卡（ChatItem.PlanCard，exit_plan_mode
+        // tool/call 落卡）回归——与被删的 PLAN_MODE（自造 transcript 行）不同源，不算回流
+        for (removed in setOf("model-selection", "permission-preset", "image-offload", "todo")) {
             assertTrue("NodeKeys 值不应再有已删除 kind：$removed", removed !in values)
         }
-        // 注册节点数回落 17（原生 15，指导书验收区间 15–18）
-        assertEquals(17, values.size)
+        // 注册节点数 = 18（原生 15，指导书验收区间 15–18；17 + A6 的 plan）
+        assertEquals(18, values.size)
     }
 
     @Test

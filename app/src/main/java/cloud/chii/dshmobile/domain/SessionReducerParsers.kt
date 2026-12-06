@@ -51,6 +51,31 @@ internal fun eventTime(d: JsonObject?): Long? =
 internal fun statTime(ev: JsonObject, d: JsonObject?): Long? =
     d?.long("time") ?: d?.long("at") ?: d?.long("timestamp") ?: ev.long("time") ?: ev.long("at")
 
+/**
+ * A6 计划正文解析（对标原生 PKGS/dsh-client-ui-plan/src/client/plan.ts 的 submittedPlan）：
+ * exit_plan_mode 工具调用的入参 JSON（wire 里是 JSON 字符串）携带计划全文 `plan` 字段，
+ * 卡题取正文首个 `#` 标题（原生同款 `^#\s+` 首行匹配；无标题 → null，UI 回退默认题）。
+ * 纯函数：入参缺失/非 JSON/缺 plan 字段/空正文一律 null（不落卡，不抛异常）。
+ */
+internal fun parseSubmittedPlan(callId: String, turn: Long?, arguments: String?): ChatItem.PlanCard? {
+    if (arguments.isNullOrBlank()) return null
+    // arguments 为 JSON 字符串（原生 tool/call 形态）；解析失败按无正文处理
+    val args = runCatching {
+        kotlinx.serialization.json.Json.parseToJsonElement(arguments) as? JsonObject
+    }.getOrNull() ?: return null
+    val markdown = args.str("plan")?.takeIf { it.isNotBlank() } ?: return null
+    // MULTILINE：`^` 锚到每行行首（标题可在正文任意位置；与 store 层 planTitleOf 同口径，
+    // 原生 firstHeading 逐行扫描同语义）
+    val title = Regex("^#\\s+(\\S[^\r\n]*)", setOf(RegexOption.MULTILINE)).find(markdown.trim())?.groupValues?.get(1)?.trim()
+    return ChatItem.PlanCard(
+        key = "plan$callId",
+        turn = turn,
+        callId = callId,
+        title = title,
+        markdown = markdown,
+    )
+}
+
 // tool 失败判定（fix）：message.isError==true 优先（覆盖布尔与字符串两种形态），
 // 兼容旧协议顶层 error 字段存在且非 JsonNull。
 internal fun toolFailed(d: JsonObject): Boolean =

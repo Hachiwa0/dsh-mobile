@@ -4,9 +4,8 @@ import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.InteractionsClient
+import cloud.chii.dshmobile.data.MuxStream
 import cloud.chii.dshmobile.data.RemoteSpec
-import cloud.chii.dshmobile.data.bool
-import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.domain.AppError
 import cloud.chii.dshmobile.domain.ErrKind
 import cloud.chii.dshmobile.domain.PendingInteraction
@@ -22,10 +21,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.random.Random
@@ -63,10 +64,11 @@ internal class InteractionStore(
      * 权威会话状态快照（任务 0.2）：session/state rpc 返回的 SessionState
      * {cursor, active, running, queue, pendingInput}（dsh-api-session-controller
      * src/types.ts:611-621），按 sessionId 存最近一次读取结果。
-     * 订阅方式：session/observeState 为 mux 流式订阅（原生 @Remote{mode:'stream'}），
-     * 现有 mux 网关（DshGateway.openStream）通用支持；但徽标/运行态只需周期性权威值，
-     * 故按事件驱动接入：打开会话（follow 建立时）拉一次 + 轻量轮询 + 应答后即时刷新，
-     * 不为每个会话行维持一条 observeState 长流（避免 N 条 WS 逻辑流开销）。
+     * 订阅方式（指导书 B4 收尾）：session/observeState 为 mux 流式订阅
+     * （原生 @Remote({mode:'stream'})，帧 = 完整 SessionState 全量替换），
+     * 经 DshGateway.openStream 订阅，与 session/follow 同构（streamGen 代际守卫 +
+     * 指数退避重连，复用既有模式不新造）；打开会话时另拉一次 session/state 作
+     * 流建立前的首帧兜底，不再做 15s 轮询（徽标/运行态实时随流更新）。
      */
     val sessionStates = MutableStateFlow<Map<String, SessionRemoteState>>(emptyMap())
 
@@ -123,8 +125,8 @@ internal class InteractionStore(
                 if (event in SESSION_LIST_EVENTS) {
                     ctx.scope.launch(Dispatchers.Main) {
                         sessionList.onRemoteSessionEvent(event, args)
-                        // status 事件同步纠正已拉过快照会话的权威 running（与 session/state
-                        // 轮询"先到为准互相覆盖"：两边都是 Host 权威事实，乱序一次可接受）
+                        // status 事件同步纠正已观察会话的权威 running（与 observeState 长流
+                        // "先到为准互相覆盖"：两边都是 Host 权威事实，乱序一次可接受）
                         if (event == "api-session/status") {
                             val sid = (args.getOrNull(0) as? JsonPrimitive)?.content ?: return@launch
                             val running = (args.getOrNull(1) as? JsonPrimitive)?.content == "true"
@@ -154,17 +156,31 @@ internal class InteractionStore(
     /** T3.2：标记已结算（原 InteractionCenter.settle）。 */
     private fun settle(eventId: String) { pending.value = pending.value - eventId }
 
-    // ---- 权威状态源：session/state rpc（任务 0.2）----
+    // ---- 权威状态源：session/state 一次性拉取（首帧兜底） + session/observeState 长流（B4）----
     // 参数结构（原生 dsh-api-session-controller/src/index.ts `@Remote state(request:
-    // SessionStateRequest)`）：args 按参数名 request 包装 = {"request":{"sessionId":…}}；
-    // 与现有 session/cancel 调用同构（DshGateway.rpc 的 payload.args 包装不动）。
+    // SessionStateRequest)` / `@Remote({mode:'stream'}) observeState(request, signal)`）：
+    // args 按参数名 request 包装 = {"request":{"sessionId":…}}，与 session/follow 信封同构。
 
-    /** 当前轮询守卫（打开会话 → 拉一次 + 15s 轻轮询；切走/关流即停）。 */
+    /** 当前观察守卫（打开会话 → 拉一次 + observeState 长流；切走/关流即停）。 */
     private var stateWatchJob: Job? = null
 
+    /** observeState mux 流句柄（B4）；代际守卫防旧流迟到帧/迟到 onEnd 串扰。 */
+    private var stateStream: MuxStream? = null
+
     /**
-     * 拉一次指定会话的权威状态并写入 [sessionStates]；失败静默（徽标回退
-     * session/list 的旧值，不打断 UI）。
+     * 状态流代际号（口径同 ChatStore.streamGen）：每次重开 observeState 同步自增；
+     * 帧/迟到 onEnd 闭包捕获自己的 gen，处理前校验 gen==stateStreamGen 才生效。
+     */
+    @Volatile
+    private var stateStreamGen = 0L
+
+    /** 状态流退避重连协程（口径同 $events 流 scheduleInteractionsRetry）。 */
+    private var stateRetryJob: Job? = null
+    private var stateAttempts = 0
+
+    /**
+     * 拉一次指定会话的权威状态并写入 [sessionStates]（首帧兜底：observeState 流建立前
+     * 徽标不留空白）；失败静默（徽标回退 session/list 的旧值，不打断 UI）。
      */
     fun refreshSessionState(sessionId: String) {
         val g = ctx.holder.gateway ?: return
@@ -174,14 +190,7 @@ internal class InteractionStore(
                     put("sessionId", sessionId)
                 })
             }.onSuccess { result ->
-                val v = result["value"].obj() ?: return@onSuccess
-                val kinds = (v["pendingInput"] as? kotlinx.serialization.json.JsonArray)
-                    .orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
-                val state = SessionRemoteState(
-                    sessionId = sessionId,
-                    running = v.bool("running") == true,
-                    pendingInput = kinds,
-                )
+                val state = parseSessionStateValue(result["value"], sessionId) ?: return@onSuccess
                 // 网关可能已切换（重新配对）：过期结果丢弃
                 if (ctx.holder.gateway === g) {
                     sessionStates.value = sessionStates.value + (sessionId to state)
@@ -191,35 +200,87 @@ internal class InteractionStore(
     }
 
     /**
-     * 跟随 session/follow 生命周期接入权威状态（任务 0.2）：
-     * 打开会话时拉一次，之后 15s 轻轮询兜底（observeState 长流暂不接，见 sessionStates 注释；
-     * 审批应答成功后另有即时刷新，见 answerInteraction）。重复调用自动切换到新会话。
+     * 跟随 session/follow 生命周期接入权威状态（指导书 B4 收尾）：
+     * 打开会话时拉一次 session/state 作首帧兜底，再开一条 session/observeState 长流
+     * （与 session/follow 同构：代际守卫 + 指数退避重连；审批应答成功后另有即时刷新，
+     * 见 answerInteraction）。重复调用自动切换到新会话。
      */
-    /** 任务 0.2：徽标合并流——waterfall agentId 实时归属优先，session/state 权威 pendingInput 补齐（重启后错过的请求）。 */
+    /** 任务 0.2：徽标合并流——waterfall agentId 实时归属优先，权威 pendingInput 补齐（重启后错过的请求）。 */
     val pendingKindsBySession: Flow<Map<String, String>> = combine(
         pending.map { pendingKindBySession(it) },
         sessionStates.map { states -> states.mapValues { it.value.pendingInput } },
     ) { waterfall, remote -> mergePendingKindBySession(waterfall, remote) }
 
-    /** 任务 0.2：会话运行态权威覆盖（session/state 的 running）；已拉过快照的会话才出现。 */
+    /** 任务 0.2：会话运行态权威覆盖（observeState/state 的 running）；已观察过的会话才出现。 */
     val runningOverride: Flow<Map<String, Boolean>> =
         sessionStates.map { states -> states.mapValues { it.value.running } }
 
     fun watchSessionState(sessionId: String) {
+        // 先收掉旧流/旧重连（口径同 ChatStore.connect → closeChat）
         stateWatchJob?.cancel()
-        refreshSessionState(sessionId) // 打开即拉一次
-        stateWatchJob = ctx.scope.launch(Dispatchers.Main) {
-            while (isActive) {
-                delay(15_000)
-                refreshSessionState(sessionId)
+        stateRetryJob?.cancel()
+        stateRetryJob = null
+        ctx.holder.gateway?.closeStream(stateStream)
+        stateStream = null
+        val g = ctx.holder.gateway ?: return
+        refreshSessionState(sessionId) // 首帧兜底：流建立前徽标不留空白
+        val gen = ++stateStreamGen
+        stateAttempts = 0
+        stateStream = g.openStream(
+            endpoint = RemoteSpec.SESSION_OBSERVE_STATE.name,
+            args = RemoteSpec.SESSION_OBSERVE_STATE.wrap(buildJsonObject {
+                put("sessionId", sessionId)
+            }),
+            onFrame = { el ->
+                // OkHttp 线程 → 解析后收敛主线程落状态（reducer 式单线程写约定）
+                val state = parseSessionStateValue(el, sessionId) ?: return@openStream
+                ctx.scope.launch(Dispatchers.Main) {
+                    // 代际守卫：旧流迟到帧不落状态（fix 同 ChatStore）
+                    val next = applyStateFrame(
+                        current = sessionStates.value,
+                        frameGen = gen,
+                        liveGen = stateStreamGen,
+                        gatewayMatches = ctx.holder.gateway === g,
+                        state = state,
+                    ) ?: return@launch
+                    sessionStates.value = next
+                }
+            },
+            onEnd = { _ ->
+                // 断线退避重连（口径同 $events 流）；换会话/换网关/意图关闭则不重开
+                ctx.scope.launch(Dispatchers.Main) { scheduleStateRetry(g, sessionId, gen) }
+            },
+        )
+    }
+
+    /**
+     * observeState 流断线后的指数退避重开（0.5s → 10s + 抖动，口径同 follow/$events 重连）；
+     * 换网关（重新配对）、换代（切走会话）或已停止观察时不再重开。
+     */
+    private fun scheduleStateRetry(g: DshGateway, sessionId: String, gen: Long) {
+        if (ctx.holder.gateway !== g || gen != stateStreamGen || stateRetryJob?.isActive == true) return
+        stateRetryJob = ctx.scope.launch(Dispatchers.Main) {
+            val backoff = (500L * (1L shl stateAttempts.coerceAtMost(5))).coerceAtMost(10_000L)
+            delay(backoff + Random.nextLong(200))
+            stateAttempts++
+            if (ctx.holder.gateway === g && gen == stateStreamGen) {
+                // 重开新代际：closeStream 旧句柄后按同一会话重建（stateStreamGen 自增换代）
+                g.closeStream(stateStream)
+                stateStream = null
+                watchSessionState(sessionId)
             }
         }
     }
 
-    /** 停止权威状态轮询（关闭会话/断开配对时）。 */
+    /** 停止权威状态观察（关闭会话/断开配对时）：换代作废旧流迟到帧 + 关流 + 停重连。 */
     fun stopSessionStateWatch() {
         stateWatchJob?.cancel()
         stateWatchJob = null
+        stateRetryJob?.cancel()
+        stateRetryJob = null
+        stateStreamGen++ // 换代：在途帧/迟到 onEnd 全部作废
+        ctx.holder.gateway?.closeStream(stateStream)
+        stateStream = null
     }
 
     /** T3.2：解除配对时清空本实例队列（原 InteractionCenter.clearAll，时机不变）。 */
@@ -235,7 +296,7 @@ internal class InteractionStore(
         interactionsClient?.close()
         interactionsClient = null
         interactionBusy.value = emptySet()
-        stopSessionStateWatch() // follow 关闭即停权威状态轮询
+        stopSessionStateWatch() // follow 关闭即停权威状态观察（observeState 流随关）
         // 注意：pending 不清空（§14.7 全局队列；重开流后按 eventId 去重）
     }
 
@@ -287,6 +348,36 @@ internal class InteractionStore(
             )
         }
     }
+}
+
+/**
+ * 解析 observeState / session/state 的 SessionState 值对象为安卓侧投影（B4 纯函数，可单测）。
+ * 原生帧 item value 即 SessionState 本体（全量替换语义，无包裹层）：
+ * {cursor,active,running,queue,pendingInput:["approval"|"question"|"other",…]}。
+ * 非 JsonObject 或缺 running 字段返回 null（调用方丢弃该帧）。
+ */
+internal fun parseSessionStateValue(v: JsonElement?, sessionId: String): SessionRemoteState? {
+    val obj = v as? JsonObject ?: return null
+    val running = (obj["running"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() ?: return null
+    val kinds = (obj["pendingInput"] as? JsonArray)
+        .orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    return SessionRemoteState(sessionId = sessionId, running = running, pendingInput = kinds)
+}
+
+/**
+ * 代际守卫落状态（B4 纯函数，供单测断言「旧代帧不落状态」）：
+ * 帧代际不等于当前代际、或网关已切换（重新配对）→ 返回 null（丢弃）；
+ * 否则返回全量替换后的 sessionStates 映射。
+ */
+internal fun applyStateFrame(
+    current: Map<String, SessionRemoteState>,
+    frameGen: Long,
+    liveGen: Long,
+    gatewayMatches: Boolean,
+    state: SessionRemoteState,
+): Map<String, SessionRemoteState>? {
+    if (frameGen != liveGen || !gatewayMatches) return null
+    return current + (state.sessionId to state)
 }
 
 /**

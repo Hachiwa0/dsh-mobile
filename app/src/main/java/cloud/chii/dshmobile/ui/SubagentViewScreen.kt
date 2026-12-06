@@ -160,6 +160,8 @@ private fun SubagentItemView(
             style = MaterialTheme.typography.labelSmall,
             color = DshTheme.colors.labelTertiary,
         )
+        // 任务 1.3 新增类型：子会话只读视图不需要这些记录行，else 兜底不渲染
+        else -> {}
     }
 }
 

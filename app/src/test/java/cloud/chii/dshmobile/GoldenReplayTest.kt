@@ -55,18 +55,37 @@ class GoldenReplayTest {
     private val unknownEventWhitelist: Set<String> = setOf(
         // 用户 prompt 的 inbox 拼接日志（inserted/removedCount），内容已由 user/message 事件呈现
         "agent/inbox/spliced",
-        // 系统提示词回显（整段 system prompt，超长且非对话内容）
-        "system/message",
-        // 请求诊断：本次 LLM 请求的路由/工具表头部
+        // 请求诊断：本次 LLM 请求的路由/工具表头部（超长工具 schema 回显，log-only）
         "request/header",
-        // 请求诊断：provider/model/上下文窗口
+        // 请求诊断：provider/model/上下文窗口（已在快照 projections.modelSelection 投影，无需落行）
         "request/context",
         // 会话标题 LLM 请求的内部参数（标题结果由 session/title 事件呈现）
         "session/title-llm-request",
-        // 后台任务注册（bash 等工具的 job 台账；工具行由 tool/call|tool/result 呈现）
-        "job/registered",
-        // 后台任务结算（同上；isError 判定已由 tool/result 覆盖）
-        "job/settled",
+        // ---- 阶段 1.3 后仍登记「未实现但已知」的条目（含理由）----
+        // team/*（dsh-agent-team）：团队模式/成员快照/任务板，展示形态是任务板卡片 —— 阶段 4 团队外围
+        "team/mode", "team/member", "team/task",
+        // 子智能体描述符（随 catalog 事件由 subagent/catalog 行 + 阶段 4.6 子智能体面板覆盖）
+        "subagent/descriptor",
+        // 审批策略变更（dsh-user-approval approval/policy）：策略条而非审批记录行，归阶段 3.6
+        "approval/policy",
+        // 重试成功后的 attempt 启动标记（dsh-llm-retry retry-started）：llm/retry 行已覆盖重试感知
+        "llm/retry-started",
+        // 压缩生命周期括号（start/end/prune）：compaction/summary + compact-checkpoint 已覆盖展示
+        "compaction/start", "compaction/end", "compaction/prune",
+        // 沙箱模式变更（log-only 状态；无用户可感知文本形态，阶段 4 外围）
+        "sandbox/mode",
+        // 消息赞踩（dsh feedback）：消息动作栏归阶段 3.8
+        "feedback/record",
+        // agent 预设选择（快照 header.agentPreset 已投影）
+        "agent-preset/selected",
+        // 工作目录变更（log-only 状态行，阶段 4 外围）
+        "working-directory/change",
+        // 交付物登记（present 工具 → 交付卡归阶段 4.7）
+        "deliverables/presented",
+        // hook 调用审计（log-only，对用户不可感知）
+        "hook/invoked", "hook/result",
+        // workflow 工具审计（workflow-run 三层折叠已判掉，只读展示归阶段 4）
+        "tool-workflow/run-start", "tool-workflow/run-end", "tool-workflow/agent-start", "tool-workflow/agent-end",
     )
 
     /**
@@ -83,6 +102,11 @@ class GoldenReplayTest {
         "user/message", "assistant/message", "tool/call", "tool/result",
         "step/start", "step/end", "turn/start", "turn/end",
         "command/run", "command/done", "compaction/summary", "session/title",
+        // ---- 任务 1.3（阶段 1.3）新增分支 ----
+        "plan/mode", "todo/write", "goal/change", // steering 无独立 wire 类型（user/message 分支内判定）
+        "system/message", "developer/message", "model/selection", "permission/preset",
+        "approval/asked", "approval/decided", "assistant/attempt", "llm/retry",
+        "image/offload", "job/registered", "job/settled", "schedule/change", "subagent/catalog",
     )
 
     // ==================== 回放骨架 ====================
@@ -187,6 +211,18 @@ class GoldenReplayTest {
             is ChatItem.TriggerRow -> "${it.key}|TriggerRow|${it.label}"
             is ChatItem.System -> "${it.key}|System|${it.text.take(40)}"
             is ChatItem.AttachmentImage -> "${it.key}|AttachmentImage|${it.attachmentId}"
+            // ---- 任务 1.3（阶段 1.3）新增类型 ----
+            is ChatItem.SteeringRow -> "${it.key}|SteeringRow|${it.text}"
+            is ChatItem.PlanModeRow -> "${it.key}|PlanModeRow|${it.active}"
+            is ChatItem.TodoCard -> {
+                val done = it.todos.count { t -> t.status == "completed" }
+                val doing = it.todos.count { t -> t.status == "in_progress" }
+                val pending = it.todos.count { t -> t.status == "pending" }
+                "${it.key}|TodoCard|完成$done 进行$doing 待办$pending|" +
+                    it.todos.joinToString("§") { t -> "${t.status}:${t.content}" }
+            }
+            is ChatItem.GoalRow -> "${it.key}|GoalRow|${it.operation}:${it.objective ?: "-"}"
+            is ChatItem.NoteRow -> "${it.key}|NoteRow|${it.nodeKind}|${it.text}"
         }
     }
 
@@ -214,6 +250,8 @@ class GoldenReplayTest {
         // 节点序列（人工核对：用户气泡在首、最后一条是助手消息、无工具/无 Error 行）
         assertEquals(
             listOf(
+                // 任务 1.3：system/message 现在落 System 行（prompt 回显截断 160 字符）
+                "sys8|System|You are an AI agent powered by DeepSeek ",
                 "u9|User|请只回复一个字：好",
                 "a18|Assistant|reasoning:The user asks for ex§text:好",
             ),
@@ -240,9 +278,12 @@ class GoldenReplayTest {
         // 1796366524925-1796366520824≈4.1s）；最后一条是助手消息「完成」；无 Error 状态行）
         assertEquals(
             listOf(
+                // 任务 1.3：system/message 现在落 System 行；job/registered|settled 同 key 结算为一行
+                "sys8|System|You are an AI agent powered by DeepSeek ",
                 "u9|User|请用 bash 工具执行 `ls -la` 查看当前目录，然后只回复两个字：完成",
                 "a18|Assistant|reasoning:The user wants me to§tool-call:bash:call_13abd3767eb5416eb6beb9fb",
                 "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done",
+                "jobbash-86e9eceed2dd44c0|NoteRow|job|后台任务：ls -la [bash] → 已完成（exit code: 0）",
                 "a25|Assistant|text:完成",
             ),
             snapshotOf(rp.items),
@@ -320,6 +361,11 @@ class GoldenReplayTest {
             NodeKeys.USER, NodeKeys.ASSISTANT_STEP, NodeKeys.TOOL_CALL,
             NodeKeys.PROCESS_GROUP, NodeKeys.COMMAND, NodeKeys.COMPACTION,
             NodeKeys.TRIGGER, NodeKeys.SYSTEM, NodeKeys.ATTACHMENT_IMAGE,
+            // 任务 1.3（阶段 1.3）新增 kind
+            NodeKeys.STEERING, NodeKeys.PLAN_MODE, NodeKeys.TODO, NodeKeys.GOAL,
+            NodeKeys.MODEL_SELECTION, NodeKeys.PERMISSION_PRESET, NodeKeys.APPROVAL,
+            NodeKeys.MODEL_RETRY, NodeKeys.IMAGE_OFFLOAD, NodeKeys.JOB,
+            NodeKeys.SCHEDULE, NodeKeys.SUBAGENT_CATALOG,
         )
         for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
             val kinds = replay(name).nodes.map { it.kind }.toSet()

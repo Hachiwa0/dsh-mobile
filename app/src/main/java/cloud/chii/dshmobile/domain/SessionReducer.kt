@@ -33,10 +33,14 @@ import java.util.UUID
 class SessionReducer(val sessionId: String) {
 
     // ---- 已提交状态 ----
-    private var _items: PersistentList<ChatItem> = persistentListOf()
+    // 任务 1.3：改为 internal —— 新事件分支拆到 domain/SessionReducerEvents.kt 扩展函数
+    // （extension 无法访问 private），这是不破坏既有测试的最小改法；写点仍只允许经由
+    // 本类的既有入口与 SessionReducerEvents.kt 的事件分支。
+    internal var _items: PersistentList<ChatItem> = persistentListOf()
     private var title: String? = null
-    private var modelLabel: String? = null
-    private var selection: ModelSel? = null
+    // internal（任务 1.3）：SessionReducerEvents.kt 的 model/selection 分支要同步 meta
+    internal var modelLabel: String? = null
+    internal var selection: ModelSel? = null
     private var running = false
     private var baselineUsage: Usage? = null
     private var extraUsage = Usage.ZERO
@@ -65,6 +69,13 @@ class SessionReducer(val sessionId: String) {
     // ---- B3 回合归属/计时：turn/start 记 epoch ms（B6 runningSinceMs），turn/end 折叠本回合工具行 ----
     private var turnStartAt: Long? = null
     private var lastSeenTurn: Long? = null
+
+    /**
+     * 任务 1.3：本回合是否已有用户消息落面（steering 判定用）——turn 进行中再次到来的
+     * source.kind=user 消息是插话（对标原生 message.ts:96-117 的 steering 推导：
+     * 同一 turn 内第一条用户消息是普通 user，其余是 steering）。
+     */
+    internal var turnUserSeen = false
 
     // ---- 会话统计（对标 dsh-client-ui-chat StatsPills.tsx deriveStats 的事件折叠降级）----
     // 纯事件时间（data.time/at/timestamp → 事件级 time/at），绝不引入壁钟：快照重放结果稳定。
@@ -192,6 +203,7 @@ class SessionReducer(val sessionId: String) {
         lastSeq = -1L
         hasMoreOlder = false; oldestSeq = -1L
         turnStartAt = null; lastSeenTurn = null
+        turnUserSeen = false
         clearStats()
         pendingCompactions.clear()
         markersAwaitingSummary.clear()
@@ -436,6 +448,7 @@ class SessionReducer(val sessionId: String) {
         oldestSeq = -1L
         hasMoreOlder = false
         turnStartAt = null; lastSeenTurn = null
+        turnUserSeen = false
         clearStats()
         pendingCompactions.clear()
         markersAwaitingSummary.clear()
@@ -591,6 +604,7 @@ class SessionReducer(val sessionId: String) {
                 // 统计：去重轮数 + 纯事件时间起点（无壁钟兜底；缺时间则 llm 跳过该回合内步骤）
                 if (turnNo != null) statTurnNumbers.add(turnNo) else statUntaggedTurns += 1
                 statTurnStartAt = statTime(ev, d)
+                turnUserSeen = false // 任务 1.3：新回合开始，重置 steering 判定
                 // B6：epoch ms 计时起点（golden 实证 wire 的 turn/start 时间在事件级 time 字段
                 // 而 data 无 time，故用 statTime 的事件级兜底；修复前回退壁钟会让 B3 折叠
                 // 的 durationMs 与 runningSinceMs 依赖处理时刻，回放不确定）
@@ -608,6 +622,7 @@ class SessionReducer(val sessionId: String) {
                 statStepStartAt = null
                 statStepLastMsgAt = null
                 statTurnStartAt = null
+                turnUserSeen = false // 任务 1.3：回合闭合，steering 判定复位
                 val d = ev["data"].obj()
                 // golden 实证 turn/end 的时间同样在事件级 time（行为变化：durationMs 由
                 // 抓包事件时间差推导，而非 reducer 处理的壁钟差——回放可复现）
@@ -664,6 +679,24 @@ class SessionReducer(val sessionId: String) {
                 ev["data"].obj()?.str("title")?.let { title = it; return ApplyResult.FRAME }
                 return ApplyResult.NONE
             }
+
+            // ---- 任务 1.3（阶段 1.3）：补 reducer 事件分支，实现在 SessionReducerEvents.kt ----
+            "plan/mode" -> return onPlanMode(seq, ev["data"].obj())
+            "todo/write" -> return onTodoWrite(ev["data"].obj())
+            "goal/change" -> return onGoalChange(seq, ev["data"].obj())
+            "system/message" -> return onSystemLikeMessage(seq, ev["data"].obj(), keyPrefix = "sys")
+            "developer/message" -> return onSystemLikeMessage(seq, ev["data"].obj(), keyPrefix = "dev")
+            "model/selection" -> return onModelSelection(seq, ev["data"].obj())
+            "permission/preset" -> return onPermissionPreset(seq, ev["data"].obj())
+            "approval/asked" -> return onApprovalAsked(seq, ev["data"].obj())
+            "approval/decided" -> return onApprovalDecided(ev["data"].obj())
+            "assistant/attempt" -> return onAssistantAttempt(seq, ev["data"].obj())
+            "llm/retry" -> return onLlmRetry(seq, ev["data"].obj())
+            "image/offload" -> return onImageOffload(seq, ev["data"].obj())
+            "job/registered" -> return onJobRegistered(ev["data"].obj())
+            "job/settled" -> return onJobSettled(ev["data"].obj())
+            "schedule/change" -> return onScheduleChange(seq, ev["data"].obj())
+            "subagent/catalog" -> return onSubagentCatalog(seq, ev["data"].obj())
             else -> return ApplyResult.NONE // 未识别事件（含良性注入）静默跳过
         }
     }
@@ -677,7 +710,15 @@ class SessionReducer(val sessionId: String) {
         // fix（图片被丢）：user/message 的图片引用同样生成独立 AttachmentImage（key=img<seq>-<i>）
         val images = parseImageAttachments(d, seq)
         if (text.isEmpty() && images.isEmpty()) return ApplyResult.NONE // 纯图无文本不再整条丢弃
-        if (text.isNotEmpty()) _items = _items.add(ChatItem.User(key = "u$seq", text = text))
+        // 任务 1.3：turn 进行中且本回合已有用户消息 → 本次是插话（SteeringRow，同 key 前缀）
+        val steering = running && turnUserSeen
+        if (text.isNotEmpty()) {
+            _items = _items.add(
+                if (steering) ChatItem.SteeringRow(key = "u$seq", text = text)
+                else ChatItem.User(key = "u$seq", text = text),
+            )
+        }
+        turnUserSeen = true
         // §8.2：follow 流确认同文本 → 移除乐观项（快照 records 与实时事件都经过这里）
         markCommitted(text)
         images.forEach { _items = _items.add(it) }

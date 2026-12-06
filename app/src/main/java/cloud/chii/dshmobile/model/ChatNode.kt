@@ -45,6 +45,19 @@ object NodeKeys {
     const val TRIGGER = "trigger" // 旧 ChatItem.TriggerRow（B5 触发来源行）
     const val SYSTEM = "system" // 旧 ChatItem.System
     const val ATTACHMENT_IMAGE = "attachment-image" // 旧 ChatItem.AttachmentImage（S3.6 图片引用）
+    // ---- 任务 1.3（阶段 1.3）新增事件分支的 node kind（能对上原生 key 的用原生名）----
+    const val STEERING = "steering" // ChatItem.SteeringRow（turn 中后到的用户消息，原生 steering 节点）
+    const val PLAN_MODE = "plan-mode" // ChatItem.PlanModeRow（plan/mode）
+    const val TODO = "todo" // ChatItem.TodoCard（todo/write 整表快照，同 key 覆盖）
+    const val GOAL = "goal" // ChatItem.GoalRow（goal/change）
+    const val MODEL_SELECTION = "model-selection" // ChatItem.NoteRow（model/selection）
+    const val PERMISSION_PRESET = "permission-preset" // ChatItem.NoteRow（permission/preset）
+    const val APPROVAL = "approval" // ChatItem.NoteRow（approval/asked|decided 记录行；交互卡归阶段 3）
+    const val MODEL_RETRY = "model-retry" // ChatItem.NoteRow（assistant/attempt、llm/retry，原生 model-retry 节点）
+    const val IMAGE_OFFLOAD = "image-offload" // ChatItem.NoteRow（image/offload）
+    const val JOB = "job" // ChatItem.NoteRow（job/registered|settled，settled 同 key 结算）
+    const val SCHEDULE = "schedule" // ChatItem.NoteRow（schedule/change）
+    const val SUBAGENT_CATALOG = "subagent-catalog" // ChatItem.NoteRow（subagent/catalog）
 }
 
 /**

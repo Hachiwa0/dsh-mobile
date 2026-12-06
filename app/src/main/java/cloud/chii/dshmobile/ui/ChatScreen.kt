@@ -927,6 +927,27 @@ private fun MessageList(
                     style = MaterialTheme.typography.labelSmall,
                     color = DshTheme.colors.labelTertiary,
                 )
+                // ---- 任务 1.3（阶段 1.3）新增事件分支：最简渲染（复杂卡片归阶段 2/3）----
+                is ChatItem.SteeringRow -> SteeringRowView(item)
+                is ChatItem.PlanModeRow -> MiniNoteRow(
+                    icon = "🗒",
+                    text = if (item.active) "计划模式已开启" else "计划模式已关闭",
+                )
+                is ChatItem.TodoCard -> TodoCardView(item)
+                is ChatItem.GoalRow -> MiniNoteRow(
+                    icon = "🎯",
+                    text = when (item.operation) {
+                        "create" -> "创建目标：${item.objective ?: ""}"
+                        "edit" -> "目标已更新：${item.objective ?: ""}"
+                        "pause" -> "目标已暂停"
+                        "resume" -> "目标已恢复"
+                        "complete" -> "目标已完成"
+                        "block" -> "目标受阻"
+                        "clear" -> "目标已清除"
+                        else -> "目标变更：${item.operation}"
+                    },
+                )
+                is ChatItem.NoteRow -> MiniNoteRow(icon = noteIcon(item.nodeKind), text = item.text)
             }
         }
         item(key = "tail", contentType = "tail") {
@@ -1248,5 +1269,102 @@ private fun DetailRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = c.labelSecondary, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, color = c.labelPrimary)
+    }
+}
+
+// ==================== 任务 1.3（阶段 1.3）新增事件分支的最简渲染 ====================
+
+/**
+ * 插话行（对标原生 steering 节点）：样式近似用户气泡，前缀「插话」标记；
+ * 交互升级（可编辑/撤回）归阶段 3.1 QueueDock。
+ */
+@Composable
+private fun SteeringRowView(item: ChatItem.SteeringRow) {
+    Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "插话",
+            style = MaterialTheme.typography.labelSmall,
+            color = DshTheme.colors.labelTertiary,
+            modifier = Modifier.padding(end = 4.dp),
+        )
+        UserBubble(text = item.text, modifier = Modifier.widthIn(max = 320.dp))
+    }
+}
+
+/** 单行小记录：图标 + 中文一句话（transcript 记录行的统一最简形态）。 */
+@Composable
+private fun MiniNoteRow(icon: String, text: String) {
+    val c = DshTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(icon, style = MaterialTheme.typography.labelSmall)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = c.labelTertiary)
+    }
+}
+
+/** NoteRow 的 nodeKind → 图标（最简形态用字符图标；正式图标映射归阶段 2 渲染器切换）。 */
+private fun noteIcon(nodeKind: String): String = when (nodeKind) {
+    cloud.chii.dshmobile.model.NodeKeys.MODEL_SELECTION -> "🤖"
+    cloud.chii.dshmobile.model.NodeKeys.PERMISSION_PRESET -> "🛡"
+    cloud.chii.dshmobile.model.NodeKeys.APPROVAL -> "✋"
+    cloud.chii.dshmobile.model.NodeKeys.MODEL_RETRY -> "🔁"
+    cloud.chii.dshmobile.model.NodeKeys.IMAGE_OFFLOAD -> "🖼"
+    cloud.chii.dshmobile.model.NodeKeys.JOB -> "⚙"
+    cloud.chii.dshmobile.model.NodeKeys.SCHEDULE -> "⏰"
+    cloud.chii.dshmobile.model.NodeKeys.SUBAGENT_CATALOG -> "🧩"
+    else -> "•"
+}
+
+/**
+ * todo 清单卡（todo/write 整表快照）：首行计数「完成 n · 进行 n · 待办 n」，
+ * 逐条状态点 + 文本；新事件同 key 覆盖旧状态（最新状态单卡）。完整面板归阶段 3.2。
+ */
+@Composable
+private fun TodoCardView(item: ChatItem.TodoCard) {
+    val c = DshTheme.colors
+    val done = item.todos.count { it.status == "completed" }
+    val doing = item.todos.count { it.status == "in_progress" }
+    val pending = item.todos.count { it.status == "pending" }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(c.labelPrimary.copy(alpha = 0.04f))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            "清单 · 完成 $done · 进行 $doing · 待办 $pending",
+            style = MaterialTheme.typography.labelMedium,
+            color = c.labelSecondary,
+        )
+        item.todos.forEach { t ->
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    when (t.status) {
+                        "completed" -> "✓"
+                        "in_progress" -> "▶"
+                        else -> "○"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (t.status) {
+                        "completed" -> c.accent
+                        "in_progress" -> c.labelPrimary
+                        else -> c.labelTertiary
+                    },
+                )
+                Text(
+                    t.content,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (t.status == "completed") c.labelTertiary else c.labelPrimary,
+                )
+            }
+        }
     }
 }

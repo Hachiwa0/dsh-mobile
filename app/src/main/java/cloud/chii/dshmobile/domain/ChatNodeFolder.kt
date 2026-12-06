@@ -31,6 +31,13 @@ object ChatNodeFolder {
         is ChatItem.TriggerRow -> NodeKeys.TRIGGER // B5 触发来源行
         is ChatItem.System -> NodeKeys.SYSTEM
         is ChatItem.AttachmentImage -> NodeKeys.ATTACHMENT_IMAGE // S3.6 图片引用
+        // ---- 任务 1.3（阶段 1.3）新增事件分支 ----
+        is ChatItem.SteeringRow -> NodeKeys.STEERING
+        is ChatItem.PlanModeRow -> NodeKeys.PLAN_MODE
+        is ChatItem.TodoCard -> NodeKeys.TODO
+        is ChatItem.GoalRow -> NodeKeys.GOAL
+        // NoteRow 一个类型承载多个 node kind，kind 由字段给出（见 ChatItem.NoteRow 注释）
+        is ChatItem.NoteRow -> item.nodeKind
     }
 
     /** 纯投影：ChatItem 序列 → ChatNode 序列（key 顺序一一对应，payload = 原 item）。 */

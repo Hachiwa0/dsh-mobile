@@ -86,6 +86,8 @@ fun PreviewScreen(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.caption,
                     )
+                    // 任务 1.3 新增类型：预览屏不展示这些记录行，else 兜底不渲染
+                    else -> {}
                 }
             }
         }

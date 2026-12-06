@@ -130,6 +130,52 @@ sealed interface ChatItem {
         val reason: String? = null,
     ) : ChatItem
 
+    /**
+     * 任务 1.3（阶段 1.3）：插话行（对标原生 steering node key，message.ts:96-117 的
+     * 「turn 进行中后到的用户消息」语义）：样式近似用户气泡但带「插话」标记。
+     */
+    data class SteeringRow(override val key: String, val text: String) : ChatItem
+
+    /**
+     * 任务 1.3：计划模式开关小行（wire plan/mode {active:boolean}，
+     * 对标 dsh-plan-mode + 原生 plan-mode 节点）。
+     */
+    data class PlanModeRow(override val key: String, val active: Boolean) : ChatItem
+
+    /** todo/write 单条清单项（原生 dsh-tool-todo TodoItem：content + 三态 status）。 */
+    data class TodoEntry(val content: String, val status: String)
+
+    /**
+     * 任务 1.3：todo 清单卡（wire todo/write {todos:[{content,status}]}，整表快照、
+     * last-write-wins）——固定 key="todo"，新事件同 key 覆盖旧状态（最新状态单卡）。
+     */
+    data class TodoCard(override val key: String, val todos: List<TodoEntry>) : ChatItem
+
+    /**
+     * 任务 1.3：目标变更小行（wire goal/change，原生 dsh-goal GoalChangeMeta：
+     * operation∈create|edit|pause|resume|complete|block|clear + goal.objective/cleared）。
+     */
+    data class GoalRow(override val key: String, val operation: String, val objective: String?) : ChatItem
+
+    /**
+     * 任务 1.3：通用审计/状态小行（图标 + 一句话；一个 ChatItem 类型承载多个 node kind，
+     * kind 由 [nodeKind] 字段给出，ChatNodeFolder 按它映射）。覆盖事件与 kind：
+     *  - model/selection   → NodeKeys.MODEL_SELECTION（「模型切换为 X」）
+     *  - permission/preset → NodeKeys.PERMISSION_PRESET（「权限预设切换为 X」）
+     *  - approval/asked|decided → NodeKeys.APPROVAL（审批请求/已决定记录行；交互卡归阶段 3）
+     *  - assistant/attempt、llm/retry → NodeKeys.MODEL_RETRY（「重试中（第 N 次）」，
+     *    对标原生 model-retry 节点）
+     *  - image/offload     → NodeKeys.IMAGE_OFFLOAD（「图片已转存」）
+     *  - job/registered|settled → NodeKeys.JOB（后台任务台账；settled 同 key 原位结算）
+     *  - schedule/change   → NodeKeys.SCHEDULE（定时任务 create|delete|dispatch）
+     *  - subagent/catalog  → NodeKeys.SUBAGENT_CATALOG（子智能体目录登记）
+     */
+    data class NoteRow(
+        override val key: String,
+        val nodeKind: String,
+        val text: String,
+    ) : ChatItem
+
     data class System(override val key: String, val text: String) : ChatItem
 
     /**

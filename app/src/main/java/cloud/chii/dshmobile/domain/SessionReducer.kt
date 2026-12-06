@@ -349,7 +349,9 @@ class SessionReducer(val sessionId: String) {
                         callId = callId,
                         name = d.str("name") ?: "tool",
                         status = ToolStatus.Running,
+                        // 收起态单行摘要仍取入参截断；完整入参单独存 arguments（0.1）
                         summary = (d.str("arguments") ?: "").take(120),
+                        arguments = d.str("arguments"),
                     ))
                     changed = true
                 }
@@ -359,9 +361,16 @@ class SessionReducer(val sessionId: String) {
                     val callId = d["message"].obj()?.str("toolCallId") ?: d.str("callId") ?: continue
                     val failed = toolFailed(d)
                     val hi = head.indexOfFirst { it is ChatItem.ToolResult && it.callId == callId }
+                    // 0.1 修工具结果丢失：result 携带真输出/meta/error，原位回填（历史页与实时路径一致）
+                    val output = resultOutput(d["message"].obj())
+                    val meta = resultMeta(d)
+                    val err = resultError(d)
                     if (hi >= 0) { // 同页命中（call 与 result 都在本页）
                         val tr = head[hi] as ChatItem.ToolResult
-                        head = head.set(hi, tr.copy(status = if (failed) ToolStatus.Error else ToolStatus.Done))
+                        head = head.set(hi, tr.copy(
+                            status = if (failed) ToolStatus.Error else ToolStatus.Done,
+                            output = output, meta = meta, errorMessage = err,
+                        ))
                         changed = true
                         continue
                     }
@@ -369,7 +378,10 @@ class SessionReducer(val sessionId: String) {
                     val ii = _items.indexOfFirst { it is ChatItem.ToolResult && it.callId == callId }
                     if (ii >= 0) {
                         val tr = _items[ii] as ChatItem.ToolResult
-                        _items = _items.set(ii, tr.copy(status = if (failed) ToolStatus.Error else ToolStatus.Done))
+                        _items = _items.set(ii, tr.copy(
+                            status = if (failed) ToolStatus.Error else ToolStatus.Done,
+                            output = output, meta = meta, errorMessage = err,
+                        ))
                         changed = true
                     }
                 }
@@ -505,8 +517,10 @@ class SessionReducer(val sessionId: String) {
                     callId = callId,
                     name = d.str("name") ?: "tool",
                     status = ToolStatus.Running,
+                    // 收起态单行摘要仍取入参截断；完整入参单独存 arguments（0.1，不再与输出互冒充）
                     summary = (d.str("arguments") ?: "").take(120),
                     turn = turn,
+                    arguments = d.str("arguments"),
                 ))
                 return ApplyResult.IMMEDIATE
             }
@@ -521,7 +535,14 @@ class SessionReducer(val sessionId: String) {
                 if (i < 0) return ApplyResult.NONE
                 val tr = _items[i] as ChatItem.ToolResult
                 val failed = toolFailed(d)
-                _items = _items.set(i, tr.copy(status = if (failed) ToolStatus.Error else ToolStatus.Done))
+                // 0.1 修工具结果丢失：原位回填真输出（message.content text 拼接）/meta/error
+                val msg = d["message"].obj()
+                _items = _items.set(i, tr.copy(
+                    status = if (failed) ToolStatus.Error else ToolStatus.Done,
+                    output = resultOutput(msg),
+                    meta = resultMeta(d),
+                    errorMessage = resultError(d),
+                ))
                 return ApplyResult.IMMEDIATE
             }
 
@@ -809,6 +830,37 @@ class SessionReducer(val sessionId: String) {
     private fun toolFailed(d: JsonObject): Boolean =
         d["message"].obj()?.get("isError")?.jsonPrimitive?.booleanOrNull == true ||
             (d["error"] != null && d["error"] !is JsonNull)
+
+    /**
+     * 0.1 修工具结果丢失：tool/result payload → 真输出文本。
+     * wire 结构（dsh-session/types.ts:383-393 + spike/golden 目录 jsonl 实抓）：
+     * data.message.content 为内容块数组，取其中 type=text 块的 text 用换行拼接；
+     * 无 message/无 content/无 text 块 → null（UI 显示「（无文本输出）」）。
+     */
+    private fun resultOutput(msg: JsonObject?): String? {
+        val blocks = (msg?.get("content") as? kotlinx.serialization.json.JsonArray).orEmpty()
+        val text = blocks.mapNotNull { b ->
+            (b as? JsonObject)?.takeIf { it.str("type") == "text" }?.str("text")
+        }.joinToString("\n")
+        return text.ifBlank { null }
+    }
+
+    /** tool/result 顶层 error（name/code/reason，dsh-session/types.ts:390-392）拼成一句话；无则 null。 */
+    private fun resultError(d: JsonObject): String? {
+        val e = d["error"].obj() ?: return null
+        val parts = listOfNotNull(
+            e.str("name"),
+            e.str("code")?.let { "[$it]" },
+            e.str("reason"),
+        )
+        return parts.joinToString(" ").ifBlank { null }
+    }
+
+    /** tool/result 顶层 meta（工具私有表现层 payload）原样存 JSON 字符串；无则 null。 */
+    private fun resultMeta(d: JsonObject): String? =
+        (d["meta"] as? JsonObject)?.toString()
+            ?: (d["meta"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.toString()
+            ?: (d["meta"] as? kotlinx.serialization.json.JsonArray)?.toString()
 
     private fun parseContentBlocks(msg: JsonObject): List<ContentBlock> {
         val out = mutableListOf<ContentBlock>()

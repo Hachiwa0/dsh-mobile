@@ -59,6 +59,17 @@ sealed interface ChatItem {
         val status: ToolStatus,
         val summary: String,
         val turn: Long? = null,
+        /**
+         * 真输出文本（0.1 修工具结果丢失）：tool/result 的 message.content 里 type=text
+         * 块 text 拼接（dsh-session/types.ts:383-393）；无文本块/尚未结算为 null。
+         */
+        val output: String? = null,
+        /** 工具私有表现层 payload（如 dsh-tool-fs 的 diff），存原样 JSON 字符串；无则为 null。 */
+        val meta: String? = null,
+        /** 顶层 error 的 name/code/reason 拼接（失败原因一句话）；无则为 null。 */
+        val errorMessage: String? = null,
+        /** tool/call 的入参原样 JSON；无则为 null（与收起态 [summary] 分开，不再互冒充）。 */
+        val arguments: String? = null,
     ) : ChatItem
 
     /**

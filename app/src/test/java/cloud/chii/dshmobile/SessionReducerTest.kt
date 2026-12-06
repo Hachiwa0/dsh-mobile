@@ -351,6 +351,54 @@ class SessionReducerTest {
         assertEquals(ToolStatus.Error, (r.items().single() as ChatItem.ToolResult).status)
     }
 
+    /**
+     * 0.1 修工具结果丢失：tool/result 携带 message.content text 块 + meta + error 时，
+     * reducer 应把真输出文本、原样 meta JSON、错误一句话回填到 ToolResult（wire 结构
+     * 与 spike/golden 目录 jsonl 实抓一致：data.message.content=[{type:"text",text:…}]，data.meta 为对象）。
+     */
+    @Test
+    fun `tool result 解析 output meta 与 error`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/call","seq":11,"data":{"turn":1,"callId":"c1","name":"fs","arguments":"{\"path\":\"a.txt\"}"}}}""",
+        ))
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/result","seq":12,"data":{"turn":1,
+                "message":{"toolCallId":"c1","isError":false,
+                    "content":[{"type":"text","text":"第一行"},{"type":"text","text":"第二行"}]},
+                "meta":{"diff":"--- a\\n+++ b"}}}}""",
+        ))
+        val tr = r.items().single() as ChatItem.ToolResult
+        assertEquals(ToolStatus.Done, tr.status)
+        // content text 块按序拼接为真输出
+        assertEquals("第一行\n第二行", tr.output)
+        // meta 原样保存（JSON 字符串，含工具私有字段；原始 JSON 里的 "\\n" 转义序列按字面保留）
+        assertEquals("""{"diff":"--- a\\n+++ b"}""", tr.meta)
+        assertNull(tr.errorMessage)
+        // 入参单独存 arguments（不与输出/摘要互冒充）
+        assertEquals("""{"path":"a.txt"}""", tr.arguments)
+    }
+
+    /** 0.1：无文本块的 result → output 为 null；顶层 error 拼成一句话入 errorMessage。 */
+    @Test
+    fun `tool result 无文本块时 output 为 null 且 error 拼接`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/call","seq":11,"data":{"callId":"c2","name":"bash"}}}""",
+        ))
+        r.applyFrame(frame(
+            """{"type":"event","event":{"type":"tool/result","seq":12,"data":{
+                "message":{"toolCallId":"c2","isError":true,"content":[]},
+                "error":{"name":"ExecError","code":"E127","reason":"command not found"}}}}""",
+        ))
+        val tr = r.items().single() as ChatItem.ToolResult
+        assertEquals(ToolStatus.Error, tr.status)
+        assertNull(tr.output)
+        assertEquals("ExecError [E127] command not found", tr.errorMessage)
+    }
+
     /** fix-②：addOlder 头插保持时间升序、seq 水位去重、hasMore 水位写入。 */
     @Test
     fun `addOlder 头插顺序与水位去重`() {

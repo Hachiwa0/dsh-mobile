@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.DropdownMenu
@@ -253,19 +256,138 @@ fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifie
     )
 }
 
-/** 工具结果行：同形态，带 4px 圆点状态徽标（ExitCodeBadge.module.css:10-13）。 */
+/**
+ * 工具结果行（0.1 修工具结果丢失）：收起态仍是单行（name + summary 摘要），展开区按节展示——
+ *  - output：message.content text 块拼接的真输出（等宽、可滚动、非空判断）
+ *  - meta：工具私有表现层 payload（原样 JSON），在输出下方小节展示
+ *  - errorMessage：顶层 error 的 name/code/reason，错误色
+ *  - arguments：tool/call 入参，单独小节，不与输出混淆
+ * 都没有时显示「（无文本输出）」。diff/bash 等专门视图是下一阶段，本卡只做通用文本展示。
+ */
 @Composable
 fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
-    // S3：ToolResult 无独立 arguments，展开=完整 summary（输出文本，非 JSON 原样保留）
-    ExpandableToolRow(
-        name = item.name,
-        summary = item.summary,
-        status = item.status,
-        detailLabel = if (UiPrefs.codeView.collectAsStateWithLifecycle().value) "原始输出" else "output",
-        detailText = remember(item.summary) { prettyJsonArguments(item.summary) },
-        rawText = item.summary,
-        modifier = modifier,
-    )
+    val c = DshTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
+    val concise = stepDetail == UiPrefs.StepDetail.Concise
+    var expanded by remember { mutableStateOf(stepDetail == UiPrefs.StepDetail.Detailed) }
+    Column(modifier.fillMaxWidth()) {
+        // 折叠头：与 ExpandableToolRow 同形态（状态点 + name + 单行摘要）
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .clip(RoundedCornerShape(DshRadiusSm))
+                .then(if (concise) Modifier else Modifier.clickable { expanded = !expanded }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                StatusDot(item.status, size = if (item.status == ToolStatus.Running) 8.dp else 6.dp)
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = c.labelPrimary,
+                maxLines = 1,
+            )
+            if (!concise) {
+                Spacer(Modifier.width(8.dp))
+                Dot(2.dp, c.labelTertiary)
+                Spacer(Modifier.width(2.dp))
+                Dot(2.dp, c.labelTertiary)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = item.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.labelTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+        if (expanded && !concise) {
+            Surface(
+                color = c.codeBlockBg,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    // 入参小节（tool/call arguments，与输出分开）
+                    item.arguments?.takeIf { it.isNotBlank() }?.let { args ->
+                        DetailSection(label = "arguments", text = prettyJsonArguments(args))
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    // 真输出小节：等宽、限高可滚动（长输出不撑爆屏幕）
+                    val output = item.output?.takeIf { it.isNotBlank() }
+                    if (output != null) {
+                        DetailSection(
+                            label = "output",
+                            text = output,
+                            textModifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
+                    // meta 小节：工具私有 payload 原样 JSON
+                    item.meta?.takeIf { it.isNotBlank() }?.let { meta ->
+                        Spacer(Modifier.height(6.dp))
+                        DetailSection(label = "meta", text = prettyJsonArguments(meta))
+                    }
+                    // 错误信息：错误色一句话
+                    item.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = c.error,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    // 无 output / meta / error 任何内容 → 空态占位
+                    if (output == null && item.meta.isNullOrBlank() && item.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = "（无文本输出）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.labelTertiary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 展开区通用小节：小标题 + 「复制」+ 等宽正文（[textModifier] 供调用方加滚动等修饰）。 */
+@Composable
+private fun DetailSection(label: String, text: String, textModifier: Modifier = Modifier) {
+    val c = DshTheme.colors
+    val clipboard = LocalClipboardManager.current
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.labelTertiary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "复制",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.accent,
+                modifier = Modifier.clickable { clipboard.setText(AnnotatedString(text)) },
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            color = c.labelPrimary,
+            modifier = textModifier.fillMaxWidth(),
+        )
+    }
 }
 
 /**

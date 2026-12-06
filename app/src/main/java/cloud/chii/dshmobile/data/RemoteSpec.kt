@@ -87,6 +87,27 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
         /** session/modelCatalog：无参数端点（现状传空对象且不包装）。 */
         val SESSION_MODEL_CATALOG = RemoteSpec("session/modelCatalog", NO_WRAP)
 
+        /**
+         * session/fork（任务 3.8「消息动作栏·分支」）：args 包 `request`
+         * （{sessionId, atSeq?, allowMigration?}，dsh-api-session-controller/src/index.ts:448 +
+         * types.ts:310-317）。atSeq 缺省选最近完成回合前缀；回值 {sessionId} = 新会话 id。
+         */
+        val SESSION_FORK = RemoteSpec("session/fork", wrappedIn("request"))
+
+        // ---- 消息反馈（任务 3.8；独立 typert rpc，非 $events 通道）----
+        // 原生 wire 基准：dsh-message-feedback/src/index.ts 的 MessageFeedbackService
+        // （TypertRemoteService，命名空间 'messageFeedback'，index.ts:113）+ 调用方
+        // dsh-client-ui-message-feedback/src/client/controller.ts:190-216。
+
+        /** messageFeedback/list：args 包 `request`（{sessionId}），回值 {items:[{messageId,rating,note?,version,…}]}。 */
+        val MESSAGE_FEEDBACK_LIST = RemoteSpec("messageFeedback/list", wrappedIn("request"))
+
+        /** messageFeedback/put：args 包 `request`（{sessionId,messageId,rating,note?,ifVersion}）。 */
+        val MESSAGE_FEEDBACK_PUT = RemoteSpec("messageFeedback/put", wrappedIn("request"))
+
+        /** messageFeedback/delete：args 包 `request`（{sessionId,messageId,ifVersion}）——撤回已记录评级。 */
+        val MESSAGE_FEEDBACK_DELETE = RemoteSpec("messageFeedback/delete", wrappedIn("request"))
+
         // ---- workspace 归置（回值带 pinned/archived 全量集合）----
 
         /** workspace/pinSession：args 包 `request`（{sessionId}）。 */
@@ -111,6 +132,22 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
 
         /** permissionPresets/catalog：无参数端点（现状传空对象且不包装）。 */
         val PERMISSION_PRESETS_CATALOG = RemoteSpec("permissionPresets/catalog", NO_WRAP)
+
+        // ---- goal 域（任务 3.3 GoalBar，原生参照 dsh-goal/lib/typert.remote-client.js）----
+        // typert 描述符：agent 参数 wire 名 agentId（lookup 型，顶层直传），ref/request 均
+        // source:'json' 按参数名顶层直传 —— 信封与 commands/execute 同为 NO_WRAP。
+
+        /** goals/edit：CAS 改目标文本（{agentId, ref{id,revision}, request{objective}}）。 */
+        val GOALS_EDIT = RemoteSpec("goals/edit", NO_WRAP)
+
+        /** goals/pause：CAS 暂停（{agentId, ref{id,revision}}）。 */
+        val GOALS_PAUSE = RemoteSpec("goals/pause", NO_WRAP)
+
+        /** goals/resume：CAS 恢复（{agentId, ref{id,revision}}）。 */
+        val GOALS_RESUME = RemoteSpec("goals/resume", NO_WRAP)
+
+        /** goals/clear：CAS 清除目标（{agentId, ref{id,revision}}）。 */
+        val GOALS_CLEAR = RemoteSpec("goals/clear", NO_WRAP)
 
         // ---- mux 流端点（openStream 用；信封规则与 unary 一致）----
 

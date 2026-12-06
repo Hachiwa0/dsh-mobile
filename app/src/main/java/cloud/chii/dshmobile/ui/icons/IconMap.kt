@@ -2,10 +2,12 @@ package cloud.chii.dshmobile.ui.icons
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -16,6 +18,8 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -55,6 +59,12 @@ object DshIcons {
     val Experiment = Icons.Outlined.Science // GLM 实验功能（保留）
     val Close = Icons.Outlined.Close
     val Check = Icons.Filled.Check
+
+    // ---- 消息动作栏（任务 3.8）----
+    val Copy = Icons.Outlined.ContentCopy // 复制全文
+    val Like = Icons.Outlined.ThumbUp // 赞（feedback rating=positive）
+    val Dislike = Icons.Outlined.ThumbDown // 踩（feedback rating=negative）
+    val Fork = Icons.Outlined.AccountTree // 分支（session/fork）
 }
 
 /** 规范 §3 常用尺寸：行内控件 14dp / 标题钮 16dp / 发送 16dp。 */

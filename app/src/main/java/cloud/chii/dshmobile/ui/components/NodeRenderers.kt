@@ -26,12 +26,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.data.AssistantActionWire
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.model.ChatItem
@@ -39,6 +41,8 @@ import cloud.chii.dshmobile.model.ChatNode
 import cloud.chii.dshmobile.model.ChatNodeRenderers
 import cloud.chii.dshmobile.model.NodeKeys
 import cloud.chii.dshmobile.model.SendState
+import cloud.chii.dshmobile.ui.icons.DshIcon
+import cloud.chii.dshmobile.ui.icons.DshIcons
 
 // ============================================================================
 // 任务 1.2（审计方案 §5 阶段 1.2）：按原生 node key 建渲染器。
@@ -66,6 +70,25 @@ interface ChatNodeHost {
 
     // 写入图片内存缓存。 
     fun cacheAttachment(attachmentId: String, bitmap: Bitmap)
+
+    // ---- 任务 3.8「消息动作栏」宿主口扩展（renderer 不直接持 vm）----
+
+    // 复制助手消息全文（宿主侧写剪贴板 + 一句话提示；renderer 不碰 ClipboardManager）。
+    fun copyMessageText(text: String)
+
+    // 赞踩提交：positive=👍/negative=👎；note 仅负向可选理由（原生 👍/👎 均弹理由弹窗，
+    // 本端简化：👍 直接提交，👎 弹可选理由输入——由 renderer 弹窗，宿主只收最终值）。
+    fun submitFeedback(messageId: String, positive: Boolean, note: String?)
+
+    // messageId → 已记录评级（"positive"/"negative"，null = 未记录）：驱动已评实心态与撤回。
+    val feedbackRatings: kotlinx.coroutines.flow.StateFlow<Map<String, String>>
+
+    // 分支会话：atSeq = 该消息的精确含端事件 seq（null = 最近完成回合前缀）；
+    // 宿主 fork 成功后自行走 openChat 通道切新会话。
+    fun forkSession(atSeq: Long?)
+
+    // seq → 已提交助手消息的原生 id（null = 尚未捕获到，动作栏不显示）。
+    fun assistantMessageId(seq: Long): String?
 }
 
 // 宿主口的 CompositionLocal；未注入（如只读视图未接）时 renderer 走无动作降级。 
@@ -85,10 +108,14 @@ fun installChatNodeRenderers() {
         val host = LocalChatNodeHost.current // 组合期取一次宿主口，回调里不再触组合
         UserNode(item = item, onRetryById = { id -> host?.retryUserById(id) })
     }
-    // assistant-step：旧分支 AssistantBlock(blocks, streaming)
+    // assistant-step：旧分支 AssistantBlock(blocks, streaming)；任务 3.8：已提交完成
+    // （非 streaming）且宿主能解析出原生消息 id 时，块底追加 复制/赞踩/分支 动作栏
     r.register(NodeKeys.ASSISTANT_STEP) { node ->
         val item = payloadOf(node) as ChatItem.Assistant
-        AssistantBlock(blocks = item.blocks, streaming = item.streaming)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            AssistantBlock(blocks = item.blocks, streaming = item.streaming)
+            if (!item.streaming) AssistantActionsBar(item)
+        }
     }
     // tool-call：旧分支 ToolResultRow(item)
     r.register(NodeKeys.TOOL_CALL) { node ->
@@ -355,5 +382,98 @@ internal fun TodoCardView(item: ChatItem.TodoCard) {
                 )
             }
         }
+    }
+}
+
+// ============================================================================
+// 任务 3.8「消息动作栏」（原生 conversation.chat.assistant-actions 槽对应面）：
+// 已提交完成的助手消息块底部一行三枚 16dp tertiary 小图标钮——
+//  - 复制：最终 text blocks 全文（reasoning 不含），经宿主口写剪贴板；
+//  - 👍/👎：messageFeedback/put|delete（👍 直接提交；👎 弹可选理由输入后提交；
+//    点已记录的同向评级 = 撤回，已评实心填充）；
+//  - 分支：session/fork（atSeq = 该消息 seq），宿主 fork 成功后切新会话。
+// streaming 草稿不渲染动作栏（由注册处 if(!streaming) 保证）；宿主未注入或消息 id
+// 未捕获到时整行不渲染。
+// ============================================================================
+@Composable
+internal fun AssistantActionsBar(item: ChatItem.Assistant) {
+    val host = LocalChatNodeHost.current ?: return
+    // 节点 key "a<seq>" → seq → 原生消息 id；任一环节缺失 = 无法定位持久化消息 → 不显示
+    val seq = item.key.removePrefix("a").toLongOrNull() ?: return
+    val messageId = host.assistantMessageId(seq) ?: return
+    val c = DshTheme.colors
+    val ratings by host.feedbackRatings.collectAsState()
+    val myRating = ratings[messageId]
+    // 负向反馈的可选理由输入弹窗（原生 👍/👎 均弹 FeedbackDialog；本端简化登记：仅 👎 弹、
+    // 理由可选、空理由 = 原生空草稿直接提交）
+    var dislikeNoteOpen by remember { mutableStateOf(false) }
+    var dislikeNote by remember { mutableStateOf("") }
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ActionIcon(DshIcons.Copy, "复制全文") {
+            host.copyMessageText(AssistantActionWire.finalTextOf(item.blocks))
+        }
+        ActionIcon(
+            DshIcons.Like, if (myRating == "positive") "撤回赞" else "赞",
+            active = myRating == "positive",
+        ) { host.submitFeedback(messageId, positive = true, note = null) }
+        ActionIcon(
+            DshIcons.Dislike, if (myRating == "negative") "撤回踩" else "踩",
+            active = myRating == "negative",
+        ) {
+            if (myRating == "negative") host.submitFeedback(messageId, positive = false, note = null)
+            else dislikeNoteOpen = true
+        }
+        ActionIcon(DshIcons.Fork, "分支会话") { host.forkSession(seq) }
+    }
+
+    if (dislikeNoteOpen) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dislikeNoteOpen = false },
+            title = { Text("反馈理由（可选）", style = MaterialTheme.typography.titleSmall) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = dislikeNote,
+                    onValueChange = { dislikeNote = it },
+                    placeholder = { Text("说说哪里不满意…", style = MaterialTheme.typography.bodySmall) },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    dislikeNoteOpen = false
+                    host.submitFeedback(messageId, positive = false, note = dislikeNote.ifBlank { null })
+                    dislikeNote = ""
+                }) { Text("提交") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    dislikeNoteOpen = false
+                    dislikeNote = ""
+                }) { Text("取消") }
+            },
+        )
+    }
+}
+
+// 动作栏单枚小图标钮：16dp 图标、紧凑点按区、tertiary 色、按下涟漪（Interactive ripple）。
+@Composable
+private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean = false, onClick: () -> Unit) {
+    val c = DshTheme.colors
+    androidx.compose.material3.IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(28.dp), // 16dp 图标 + 紧凑可点区（触控下限内最紧）
+    ) {
+        DshIcon(
+            icon,
+            contentDescription = desc,
+            tint = if (active) c.accent else c.labelTertiary,
+            size = cloud.chii.dshmobile.ui.icons.IconSize.title, // 16dp
+        )
     }
 }

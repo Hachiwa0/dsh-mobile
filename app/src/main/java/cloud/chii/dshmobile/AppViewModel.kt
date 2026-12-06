@@ -89,9 +89,7 @@ class AppViewModel(
     val subagentSheet get() = sessionStore.subagent.subagentSheet
     val subagentViewItems get() = sessionStore.subagent.subagentViewItems
     val subagentView get() = sessionStore.subagent.subagentView
-    val chatItems get() = chatStore.chatItems
-    val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta
-    val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
+    val chatItems get() = chatStore.chatItems; val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta; val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
     val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
     val chatError get() = chatStore.chatError; val chatNotice get() = chatStore.chatNotice
     val connState get() = chatStore.connState
@@ -99,19 +97,21 @@ class AppViewModel(
     // 任务 3.1 真队列：QueueDock 镜像 + 失败文案 + 队列操作（session/updateQueue）
     val queuedItems get() = chatStore.queue.items
     val queueError get() = chatStore.queue.opError
-    fun queueEdit(id: String, newText: String) = chatStore.queue.edit(id, newText); fun queueRemove(id: String) = chatStore.queue.remove(id)
-    fun queueSteer(id: String) = chatStore.queue.steer(id); fun queueDismissError() = chatStore.queue.clearError()
+    fun queueEdit(id: String, newText: String) = chatStore.queue.edit(id, newText); fun queueRemove(id: String) = chatStore.queue.remove(id); fun queueSteer(id: String) = chatStore.queue.steer(id); fun queueDismissError() = chatStore.queue.clearError()
+    // 任务 3.8 消息动作栏：VM 只转发一行（复制=剪贴板；赞踩/分支=ChatStore；fork 成功回 openChat 通道）
+    val feedbackRatings get() = chatStore.feedbackRatings; fun assistantMessageId(seq: Long) = chatStore.assistantMessageId(seq); fun submitFeedback(m: String, positive: Boolean, note: String?) = chatStore.submitFeedback(m, positive, note); fun forkSession(atSeq: Long?) = chatStore.forkSession(atSeq) { openChat(it) }; fun copyMessageText(text: String) = chatStore.copyMessageText(text)
     val olderState get() = chatStore.olderState; val olderAvailable get() = chatStore.olderAvailable
     val interactionBusy get() = interactionStore.interactionBusy
-    val catalog get() = catalogStore.catalog
-    val catalogState get() = catalogStore.catalogState
-    val selectingModel get() = catalogStore.selectingModel
-    val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading; val glmKey get() = settingsStore.glmKey
-    val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
-    val permissionOptions get() = settingsStore.permissionOptions
-    val permissionCurrent get() = settingsStore.permissionCurrent
-    val permissionLoading get() = settingsStore.permissionLoading
-    val permissionError get() = settingsStore.permissionError
+    // 目录/GLM/权限转发（等量替换合并行：给任务 3.2/3.3 的 todo/goal 转发腾行数，≤300 红线）
+    val catalog get() = catalogStore.catalog; val catalogState get() = catalogStore.catalogState; val selectingModel get() = catalogStore.selectingModel
+    val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading; val glmKey get() = settingsStore.glmKey; val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
+    val permissionOptions get() = settingsStore.permissionOptions; val permissionCurrent get() = settingsStore.permissionCurrent
+    val permissionLoading get() = settingsStore.permissionLoading; val permissionError get() = settingsStore.permissionError
+    // 任务 3.2/3.3：TodoDock/GoalBar 数据源与变更动作（goals 命名空间 CAS 走 ChatStore.goalTodo）
+    val currentTodos get() = chatStore.goalTodo.currentTodos
+    val currentGoal get() = chatStore.goalTodo.currentGoal
+    fun goalEdit(objective: String) = chatStore.goalEdit(objective); fun goalPause() = chatStore.goalPause()
+    fun goalResume() = chatStore.goalResume(); fun goalClear() = chatStore.goalClear()
 
     fun refreshSessions() = sessionStore.refreshSessions()
     fun search(query: String) = sessionStore.search(query)

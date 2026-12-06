@@ -106,11 +106,13 @@ import cloud.chii.dshmobile.ui.components.ComposerDock
 import cloud.chii.dshmobile.ui.components.ComposerStack
 import cloud.chii.dshmobile.ui.components.ContextMeter
 import cloud.chii.dshmobile.ui.components.GlmDialogRows
+import cloud.chii.dshmobile.ui.components.GoalBar
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
 import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.QueueDock
 import cloud.chii.dshmobile.ui.components.SlashCommand
+import cloud.chii.dshmobile.ui.components.TodoDock
 import cloud.chii.dshmobile.ui.components.formatTokens
 import cloud.chii.dshmobile.ui.components.glmDialogFailed
 import cloud.chii.dshmobile.ui.components.installChatNodeRenderers
@@ -446,10 +448,23 @@ private fun ComposerZone(
     // 任务 3.1 真队列：QueueDock 镜像与失败文案（原 QueuedBar 只读条已删）
     val queueItems by vm.queuedItems.collectAsStateWithLifecycle()
     val queueError by vm.queueError.collectAsStateWithLifecycle()
+    // 任务 3.2/3.3：TodoDock / GoalBar 数据源（宿主投影，follow 事件流折叠）
+    val currentTodos by vm.currentTodos.collectAsStateWithLifecycle()
+    val currentGoal by vm.currentGoal.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxWidth()) {
-        // 任务 3.5：composer 上方栈式容器（Todo→Goal→Queue 预留；本卡挂 queueDock 一个 slot）
+        // 任务 3.5：composer 上方栈式容器，三 slot 齐挂，栈序定死 Todo→Goal→Queue
         ComposerStack(
+            todoDock = { TodoDock(todos = currentTodos) },
+            goalBar = {
+                GoalBar(
+                    goal = currentGoal,
+                    onEdit = vm::goalEdit,
+                    onPause = vm::goalPause,
+                    onResume = vm::goalResume,
+                    onClear = vm::goalClear,
+                )
+            },
             queueDock = {
                 QueueDock(
                     items = queueItems,
@@ -907,12 +922,19 @@ private fun MessageList(
         }
     }
     // 任务 1.2：renderer 宿主口（user 乐观项重试 / attachment-image 读回经 vm 动作）
+    // 任务 3.8：追加消息动作栏三口（复制=本地剪贴板；赞踩/分支=vm 转发）
     val host = remember(vm) {
         object : ChatNodeHost {
             override fun retryUserById(id: String) = vm.retryById(id)
             override suspend fun readAttachmentBitmap(att: ChatItem.AttachmentImage) = vm.readAttachmentBitmap(att)
             override fun cachedAttachment(attachmentId: String) = vm.imageCache.get(attachmentId)
             override fun cacheAttachment(attachmentId: String, bitmap: Bitmap) = vm.imageCache.put(attachmentId, bitmap)
+            override fun copyMessageText(text: String) = vm.copyMessageText(text)
+            override fun submitFeedback(messageId: String, positive: Boolean, note: String?) =
+                vm.submitFeedback(messageId, positive, note)
+            override val feedbackRatings = vm.feedbackRatings
+            override fun forkSession(atSeq: Long?) = vm.forkSession(atSeq)
+            override fun assistantMessageId(seq: Long) = vm.assistantMessageId(seq)
         }
     }
     CompositionLocalProvider(LocalChatNodeHost provides host) {

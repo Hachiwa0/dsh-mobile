@@ -8,6 +8,7 @@ import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.MuxStream
 import cloud.chii.dshmobile.data.RemoteSpec
+import cloud.chii.dshmobile.data.AssistantActionWire
 import cloud.chii.dshmobile.data.classifyServerPayload
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
@@ -109,6 +110,146 @@ internal class ChatStore(private val ctx: StoreContext) {
             g.rpc(spec, args)
         },
     )
+
+    // ---- Todo/Goal 宿主投影（任务 3.2/3.3）：与 follow 同一事件通道，GoalTodoStore 独立解析 ----
+    // 不改 reducer 行为（transcript 卡/golden 不变）；dock 需要「当前状态」，由投影折叠器维护。
+    val goalTodo = GoalTodoStore(
+        scope = ctx.scope,
+        sessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
+
+    // ---- 消息动作栏（任务 3.8）：复制（UI 本地）/ 赞踩（feedback）/ 分支（fork）----
+
+    /** seq → 助手消息 id：从 follow 帧旁路收集（reducer 只落 key="a<seq>"，id 不进 domain/）。 */
+    private val assistantMessageIds = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /** 宿主口查询：节点 key "a<seq>" → 已提交助手消息的原生 id；未知（未捕获到）返回 null。 */
+    fun assistantMessageId(seq: Long): String? = assistantMessageIds.value[seq]
+
+    /** 复制助手消息全文（动作栏·复制）：宿主侧本地写剪贴板 + 一句话提示，不发 rpc。 */
+    fun copyMessageText(text: String) {
+        val cm = ctx.app.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("message", text))
+        chatNotice.value = "已复制"
+    }
+
+    /** messageId → rating（"positive"/"negative"）：feedback list/put/delete 的本地镜像。 */
+    val feedbackRatings = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** messageId → version（put/delete 的乐观锁 ifVersion 依据），与 [feedbackRatings] 同步维护。 */
+    private val feedbackVersions = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** feedback list 是否已播种（每会话一次；控制器简化：不随重连 resync，失败可重试）。 */
+    private var feedbackSeeded = false
+
+    /** fork 在途标志（防双击重复 fork）。 */
+    private var forkInFlight = false
+
+    /**
+     * 赞踩（messageFeedback/put|delete，wire 见 AssistantActionWire）：
+     *  - 首次动作先 list 播种（拿已记录评级与 version，controller.ts 的 ensure 对应面）；
+     *  - 点已记录的同向评级 → delete 撤回（ifVersion=观察版本）；
+     *  - 否则 put 记录（ifVersion=既有版本或 null；原生 👍/👎 均弹理由弹窗，本端简化登记：
+     *    👍 直接提交无 note，👎 由 UI 层弹可选理由输入后带 note 提交——空理由等价原生空草稿）。
+     * 成功/失败经 chatNotice 一句话反馈。
+     */
+    fun submitFeedback(messageId: String, positive: Boolean, note: String?) {
+        val g = ctx.holder.gateway ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching {
+                // 播种：拿权威评级与版本（后续 put/delete 的 ifVersion 依据）
+                if (!feedbackSeeded) {
+                    val listed = g.rpc(
+                        RemoteSpec.MESSAGE_FEEDBACK_LIST,
+                        RemoteSpec.MESSAGE_FEEDBACK_LIST.wrap(AssistantActionWire.feedbackList(sid)),
+                    )
+                    val entries = AssistantActionWire.parseFeedbackList(listed["value"].obj())
+                    feedbackVersions.value = entries.mapValues { it.value.version }
+                    feedbackRatings.value = entries.mapValues { it.value.rating }
+                    feedbackSeeded = true
+                }
+                val curRating = feedbackRatings.value[messageId]
+                if (curRating == (if (positive) "positive" else "negative")) {
+                    // 同向重复点按 = 撤回（controller.ts retract 对应面；缺版本则放弃撤回）
+                    val v = feedbackVersions.value[messageId] ?: return@runCatching
+                    g.rpc(
+                        RemoteSpec.MESSAGE_FEEDBACK_DELETE,
+                        RemoteSpec.MESSAGE_FEEDBACK_DELETE.wrap(
+                            AssistantActionWire.feedbackDelete(sid, messageId, v),
+                        ),
+                    )
+                    withContext(Dispatchers.Main) {
+                        feedbackRatings.value = feedbackRatings.value - messageId
+                        feedbackVersions.value = feedbackVersions.value - messageId
+                        chatNotice.value = "已撤回反馈"
+                    }
+                } else {
+                    val res = g.rpc(
+                        RemoteSpec.MESSAGE_FEEDBACK_PUT,
+                        RemoteSpec.MESSAGE_FEEDBACK_PUT.wrap(
+                            AssistantActionWire.feedbackPut(sid, messageId, positive, note, feedbackVersions.value[messageId]),
+                        ),
+                    )
+                    val item = AssistantActionWire.parseFeedbackItem(res["value"].obj())
+                    withContext(Dispatchers.Main) {
+                        if (item != null) {
+                            feedbackRatings.value = feedbackRatings.value + (messageId to item.rating)
+                            feedbackVersions.value = feedbackVersions.value + (messageId to item.version)
+                            chatNotice.value = "已记录反馈"
+                        } else {
+                            // 业务失败（version-conflict / target-not-found …）：一句话提示
+                            chatNotice.value = "反馈提交失败"
+                        }
+                    }
+                }
+            }.onFailure { e ->
+                withContext(Dispatchers.Main) { chatError.value = classify(e) }
+            }
+        }
+    }
+
+    /**
+     * 分支（session/fork，任务 3.8）：从当前会话 [atSeq]（精确含端 seq；null = 最近完成
+     * 回合前缀）fork 出新会话，成功后经 [onOpen] 走既有 openChat 通道切到新会话 id；
+     * 在途去重；失败一句话提示。VM 只转发一行（AppViewModel 300 行红线）。
+     */
+    fun forkSession(atSeq: Long?, onOpen: (String) -> Unit) {
+        if (forkInFlight) return
+        val g = ctx.holder.gateway ?: return
+        val sid = (ctx.screen.value as? Screen.Chat)?.sessionId ?: return
+        forkInFlight = true
+        chatNotice.value = "正在分支会话…"
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching {
+                g.rpc(
+                    RemoteSpec.SESSION_FORK,
+                    RemoteSpec.SESSION_FORK.wrap(AssistantActionWire.forkRequest(sid, atSeq)),
+                )
+            }.onSuccess { res ->
+                forkInFlight = false
+                val newSid = AssistantActionWire.parseForkSessionId(res["value"].obj())
+                withContext(Dispatchers.Main) {
+                    if (newSid.isNullOrBlank()) {
+                        chatNotice.value = "分支失败：宿主未返回新会话 id"
+                    } else {
+                        chatNotice.value = null
+                        onOpen(newSid) // 既有 openChat 通道：screen 切换 + connect 全套簿记
+                    }
+                }
+            }.onFailure { e ->
+                forkInFlight = false
+                withContext(Dispatchers.Main) {
+                    chatNotice.value = "分支失败：" + classify(e).userMessage
+                }
+            }
+        }
+    }
 
     // ---- 连接内部状态 ----
     private var ws: MuxStream? = null
@@ -281,6 +422,12 @@ internal class ChatStore(private val ctx: StoreContext) {
                     if (f.gen != streamGen) continue
                     val cur = reducer ?: continue
                     if (cur.sessionId != sessionId) continue
+                    // 任务 3.8：assistant/message 事件旁路收集 (seq → message.id)，动作栏反馈用
+                    AssistantActionWire.extractAssistantMessageIds(f.json).forEach { (seq, id) ->
+                        assistantMessageIds.value = assistantMessageIds.value + (seq to id)
+                    }
+                    // 任务 3.2/3.3：同帧透传给 Todo/Goal 投影（独立解析 todo/write、goal/change）
+                    goalTodo.observeFrame(f.json)
                     // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
                     // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
                     if (frameClearsDraft(f.json)) drainDeltas()
@@ -373,6 +520,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         controlWs = null
         queue.items.value = emptyList() // 镜像随会话流关闭清空（重连由新 baseline 重建）
         queue.opError.value = null
+        goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
         collectJob?.cancel()
         collectJob = null
         while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }
@@ -394,6 +542,12 @@ internal class ChatStore(private val ctx: StoreContext) {
         queuedCount.value = 0
         olderState.value = OlderState.Idle
         olderAvailable.value = false
+        // 任务 3.8：消息动作栏的会话级状态随会话关闭清空（重进会话由 follow 快照重建）
+        assistantMessageIds.value = emptyMap()
+        feedbackRatings.value = emptyMap()
+        feedbackVersions.value = emptyMap()
+        feedbackSeeded = false
+        forkInFlight = false
         // 审查修复 A1：这里不再清 screen_is_chat —— openChat 先写标志再 connect→closeChat，
         // 原地清理会把刚写的恢复标志自我覆写，进程死亡恢复永不生效。
         // 标志只在 forgetPairing（配对失效）时清。
@@ -602,6 +756,28 @@ internal class ChatStore(private val ctx: StoreContext) {
             runCatching { g.rpc(RemoteSpec.SESSION_CANCEL, buildJsonObject { put("sessionId", sid) }) }
         }
     }
+
+    // ---- GoalBar 变更动作（任务 3.3）：goals 命名空间 CAS，结果写 chatNotice/chatError ----
+
+    /** 统一包装：ok → 提示文案；失败 → chatError（Server 类，UI 不弹层只落 dock/notice）。 */
+    private fun goalAction(label: String, block: ((Boolean, String?) -> Unit) -> Unit) {
+        block { ok, err ->
+            if (ok) chatNotice.value = label
+            else chatError.value = AppError(ErrKind.Server, err ?: "目标操作失败")
+        }
+    }
+
+    /** 编辑目标文本（goals/edit CAS）。 */
+    fun goalEdit(objective: String) = goalAction("目标已更新") { cb -> goalTodo.editGoal(objective, cb) }
+
+    /** 暂停目标（goals/pause）。 */
+    fun goalPause() = goalAction("目标已暂停") { cb -> goalTodo.pauseGoal(cb) }
+
+    /** 恢复目标（goals/resume）。 */
+    fun goalResume() = goalAction("目标已恢复") { cb -> goalTodo.resumeGoal(cb) }
+
+    /** 清除目标（goals/clear，UI 已做二次确认）。 */
+    fun goalClear() = goalAction("目标已清除") { cb -> goalTodo.clearGoal(cb) }
 
     // ---- 图片附件（S3.6 §14.4 接收端）----
 

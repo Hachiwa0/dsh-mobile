@@ -91,11 +91,16 @@ class GoldenReplayTest {
     /**
      * assistant-stream 内层 chunk 类型白名单：reducer 只消费 delta/usage 四类，
      * 其余（块边界/结束帧）无需渲染 —— finish 后 assistant/message 会提交完整块。
+     * 任务 1.4：外层 start/end 帧已由 SessionReducerStream.kt 正式消费（开启/结算分代），
+     * 不再属于「未处理」范围，不进本白名单（白名单只覆盖 chunk 内层类型）。
      */
     private val streamChunkWhitelist: Set<String> = setOf(
         "text-delta", "reasoning-delta", "tool-call-delta", "usage", // reducer 消费
         "block-start", "block-end", "finish", // 块边界/结束帧：提交由 assistant/message 兜底
     )
+
+    /** assistant-stream 外层帧类型白名单：start/end/chunk 三类，任务 1.4 起 reducer 全部消费。 */
+    private val streamFrameWhitelist: Set<String> = setOf("start", "chunk", "end")
 
     /** reducer onEvent 已识别（有专门分支）的顶层事件类型——与 SessionReducer.kt when 分支一一对应。 */
     private val reducerHandledEvents: Set<String> = setOf(
@@ -122,6 +127,8 @@ class GoldenReplayTest {
         val unhandledEventTypes: Set<String>,
         /** 流式 chunk 类型集合（应 ⊆ streamChunkWhitelist）。 */
         val chunkTypes: Set<String>,
+        /** 任务 1.4：外层流式帧类型集合（应 ⊆ streamFrameWhitelist）。 */
+        val streamFrameTypes: Set<String>,
         val eventCount: Int,
         val streamFrameCount: Int,
         val snapshotStubCount: Int,
@@ -144,6 +151,7 @@ class GoldenReplayTest {
         val r = SessionReducer("golden-$name")
         val eventTypes = linkedSetOf<String>()
         val chunkTypes = linkedSetOf<String>()
+        val streamFrameTypes = linkedSetOf<String>()
         var events = 0
         var streamFrames = 0
         var snapshotStubs = 0
@@ -164,6 +172,7 @@ class GoldenReplayTest {
                 "assistant-stream" -> {
                     val frame = rec["frame"] as? JsonObject ?: continue
                     streamFrames++
+                    frame["type"]?.toString()?.trim('"')?.let { streamFrameTypes += it }
                     if (frame["type"]?.toString()?.trim('"') == "chunk") {
                         (frame["chunk"] as? JsonObject)?.get("type")?.toString()
                             ?.trim('"')?.let { chunkTypes += it }
@@ -185,6 +194,7 @@ class GoldenReplayTest {
             running = r.meta().running,
             unhandledEventTypes = eventTypes - reducerHandledEvents,
             chunkTypes = chunkTypes,
+            streamFrameTypes = streamFrameTypes,
             eventCount = events,
             streamFrameCount = streamFrames,
             snapshotStubCount = snapshotStubs,
@@ -235,6 +245,11 @@ class GoldenReplayTest {
         assertTrue(
             "$goldenName 出现白名单外流式 chunk 类型：${rp.chunkTypes - streamChunkWhitelist}",
             rp.chunkTypes.all { it in streamChunkWhitelist },
+        )
+        // 任务 1.4：外层 start/end/chunk 帧已全部消费，白名单外类型立即红
+        assertTrue(
+            "$goldenName 出现白名单外流式外层帧类型：${rp.streamFrameTypes - streamFrameWhitelist}",
+            rp.streamFrameTypes.all { it in streamFrameWhitelist },
         )
         assertEquals("$goldenName snapshot 摘要残根应为 1 行", 1, rp.snapshotStubCount)
         assertTrue("$goldenName 应有事件被回放", rp.eventCount > 0)

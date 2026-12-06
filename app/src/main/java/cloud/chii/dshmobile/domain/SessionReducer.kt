@@ -59,12 +59,23 @@ class SessionReducer(val sessionId: String) {
     private var outgoings: PersistentList<OutgoingMessage> = persistentListOf()
 
     // ---- 流式草稿（TailState）----
-    private class DraftAcc(val kind: String) {
+    // 任务 1.4：internal 化 —— assistant-stream 的 start/end/chunk 分代守卫与 snapshot
+    // 恢复逻辑拆到 domain/SessionReducerStream.kt 扩展文件（做法同 SessionReducerEvents.kt）
+    internal class DraftAcc(val kind: String) {
         val sb = StringBuilder()
         var toolName = ""
         var callId = ""
     }
-    private val draft = LinkedHashMap<Int, DraftAcc>()
+    internal val draft = LinkedHashMap<Int, DraftAcc>()
+
+    // ---- 任务 1.4 流式分代状态（守卫逻辑见 SessionReducerStream.kt）----
+    // 当前流式尝试（wire 帧 attemptId，dsh-api-session-controller/src/types.ts:523 起）；
+    // streamRevision 是该尝试最新已接受帧的 revision（严格递增，旧帧丢弃）；
+    // streamNextIndex 是下一个 chunk 帧的稠密位置（native client/sessions/assistant-stream.ts
+    // 的 nextIndex 口径，frame.index 不等于它即乱序丢弃）。
+    internal var streamAttemptId: String? = null
+    internal var streamRevision = -1L
+    internal var streamNextIndex = 0L
 
     // ---- B3 回合归属/计时：turn/start 记 epoch ms（B6 runningSinceMs），turn/end 折叠本回合工具行 ----
     private var turnStartAt: Long? = null
@@ -210,7 +221,15 @@ class SessionReducer(val sessionId: String) {
         // 乐观项随整段重置清空；重连由 VM 走新实例 + restoreOutgoings 搬运（§8.3 不丢已显示消息）
         outgoings = persistentListOf()
         draft.clear()
+        clearStreamGeneration() // 任务 1.4：分代状态随整段重置清空
         syncNodes() // 任务 1.1 双写：整段清空后投影同步为空
+    }
+
+    /** 任务 1.4：清空流式分代状态（reset 与 end 帧结算共用，实现见 SessionReducerStream.kt）。 */
+    internal fun clearStreamGeneration() {
+        streamAttemptId = null
+        streamRevision = -1L
+        streamNextIndex = 0L
     }
 
     /** 会话统计清零（reset 与 applySnapshot 共用：快照权威，重放 records 重新累计）。 */
@@ -433,6 +452,7 @@ class SessionReducer(val sessionId: String) {
             "snapshot" -> applySnapshot(value)
             "event" -> (value["event"] as? JsonObject)?.let { onEvent(it) } ?: ApplyResult.NONE
             "assistant-stream" -> (value["frame"] as? JsonObject)?.let { onStreamFrame(it) } ?: ApplyResult.NONE
+            // 任务 1.4：start/end/chunk 分代守卫实现移至 SessionReducerStream.kt
             else -> ApplyResult.NONE
         }
         syncNodes() // 任务 1.1 双写：帧处理可能变更 items，收口同步一次
@@ -486,6 +506,11 @@ class SessionReducer(val sessionId: String) {
                 if (onEvent(ev).changed) changed = true
             }
         }
+        // 任务 1.4：消费 snapshot.assistantStream（{revision, activeAttempt:{stream,…}}）——
+        // 中途进入正在生成的会话时立即恢复流式草稿（含已生成部分内容块），
+        // 实现见 SessionReducerStream.kt；放在 records 折叠之后（record 里的
+        // assistant/message 若已提交本尝试，则 activeAttempt 为空，自然无恢复）
+        restoreStreamFromSnapshot(frame["assistantStream"].obj())
         return if (changed) ApplyResult.IMMEDIATE else ApplyResult(true, Publication.Immediate)
     }
 
@@ -850,38 +875,10 @@ class SessionReducer(val sessionId: String) {
         return true
     }
 
-    private fun onStreamFrame(frame: JsonObject): ApplyResult {
-        if (frame.str("type") != "chunk") return ApplyResult.NONE
-        val chunk = frame["chunk"].obj() ?: return ApplyResult.NONE
-        return when (chunk.str("type")) {
-            "text-delta" -> { draftAppend(chunk, "text", chunk.str("text").orEmpty()); ApplyResult.FRAME }
-            "reasoning-delta" -> { draftAppend(chunk, "reasoning", chunk.str("text").orEmpty()); ApplyResult.FRAME }
-            "tool-call-delta" -> {
-                val idx = (chunk.long("index") ?: 0L).toInt()
-                val acc = draft.getOrPut(idx) { DraftAcc("tool") }
-                chunk.str("id")?.let { acc.callId = it }
-                chunk.str("name")?.let { acc.toolName = it }
-                acc.sb.append(chunk.str("argumentsDelta").orEmpty())
-                ApplyResult.FRAME
-            }
-            "usage" -> {
-                chunk["usage"].obj()?.let { updateContext(it) }
-                ApplyResult.FRAME
-            }
-            // block-start/block-end/finish：无需处理（finish 后 assistant/message 会来）
-            else -> ApplyResult.NONE
-        }
-    }
-
-    private fun draftAppend(chunk: JsonObject, kind: String, text: String) {
-        val idx = (chunk.long("index") ?: 0L).toInt()
-        val acc = draft.getOrPut(idx) { DraftAcc(kind) }
-        if (acc.kind != kind) return
-        acc.sb.append(text)
-    }
+    // 任务 1.4：onStreamFrame/draftAppend 移至 SessionReducerStream.kt（start/end 分代守卫）
 
     /** 最近一次请求的 prompt 规模（= 压力），口径同 ContextPressureProjection.pressureTokens。 */
-    private fun updateContext(u: JsonObject) {
+    internal fun updateContext(u: JsonObject) {
         val input = u.long("inputTokens") ?: 0L
         val read = u.long("cacheReadTokens") ?: 0L
         val write = u.long("cacheWriteTokens") ?: 0L

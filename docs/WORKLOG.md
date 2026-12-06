@@ -27,3 +27,4 @@
 2026-12-06 | T1.3 验收 | CI 全绿（build+test+lint+未签名 release+gitleaks）；v0.7.0 GitHub Release 已发布并附 APK | 420db28
 2026-12-06 | final-polish | pinned/archived/rename 同代守卫；崩溃日志查看分享清空 | 438c9e2
 2026-12-06 | ui-composer | 批A 5 卡：权限 pill/+钮/四态发送/模型·effort/dock 下移/斜杠菜单；82 测试全绿 | 0a91ef9
+2026-12-06 | ui-chrome | 批B 4 卡：设置页/IconMap/侧边栏重样式/ConnectionChip；82 测试全绿 | 0758d28

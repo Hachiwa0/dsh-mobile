@@ -28,3 +28,9 @@
 2026-12-06 | final-polish | pinned/archived/rename 同代守卫；崩溃日志查看分享清空 | 438c9e2
 2026-12-06 | ui-composer | 批A 5 卡：权限 pill/+钮/四态发送/模型·effort/dock 下移/斜杠菜单；82 测试全绿 | 0a91ef9
 2026-12-06 | ui-chrome | 批B 4 卡：设置页/IconMap/侧边栏重样式/ConnectionChip；82 测试全绿 | 0758d28
+
+## 2026-12-06 12-06 用户三反馈（94ec9ee）
+- 侧边栏 resting 行回加橙色小徽标：pendingKind → warn 色 16% 底胶囊，文案复用 pendingLabel（等待审批/计划待审/等待回答）。
+- 「统计胶囊=隐藏」只隐藏 ComposerDock pills，ContextMeter 环保留（ChatScreen ComposerZone 条件下移）。
+- 设置页删除「权限模式」行（会话级设置不入全局设置页）；入口保持 composer 权限 pill 与 /permission 命令。
+- 验证：testDebugUnitTest + assembleDebug 绿，check.sh ALL PASS，AppViewModel 300 行，已推送 origin/main。

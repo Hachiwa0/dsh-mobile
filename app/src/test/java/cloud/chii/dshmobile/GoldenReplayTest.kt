@@ -1,8 +1,14 @@
 package cloud.chii.dshmobile
 
+import cloud.chii.dshmobile.domain.ChatNodeFolder
 import cloud.chii.dshmobile.domain.SessionReducer
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.ChatNode
+import cloud.chii.dshmobile.model.ChatNodeRenderers
+import cloud.chii.dshmobile.model.NodeRenderer
+import cloud.chii.dshmobile.model.NodeRendererRegistry
 import cloud.chii.dshmobile.model.ContentBlock
+import cloud.chii.dshmobile.model.NodeKeys
 import cloud.chii.dshmobile.model.ToolStatus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +18,8 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -82,6 +90,8 @@ class GoldenReplayTest {
     /** 一次回放的观测结果。 */
     private class Replay(
         val items: List<ChatItem>,
+        /** 任务 1.1 双写面：reducer.nodes 投影出的 ChatNode 序列（与 items 由同一事件流推导）。 */
+        val nodes: List<ChatNode>,
         val title: String?,
         val running: Boolean,
         /** 顶层事件里 reducer 未识别的类型集合（= 应落入白名单的）。 */
@@ -146,6 +156,7 @@ class GoldenReplayTest {
         }
         return Replay(
             items = r.items(),
+            nodes = r.nodes.value,
             title = r.meta().title,
             running = r.meta().running,
             unhandledEventTypes = eventTypes - reducerHandledEvents,
@@ -274,5 +285,96 @@ class GoldenReplayTest {
             val rp = replay(name)
             assertFalse("$name 结束后仍在 running（draft 未被 turn/end 收束）", rp.running)
         }
+    }
+
+    // ==================== 任务 1.1：ChatNode 双写一致性（本卡核心验收） ====================
+
+    /**
+     * 双写一致性（审计方案 §5 阶段 1 核心验收）：对每份 golden 回放后，ChatNode 序列的
+     * (key, kind) 必须与 ChatItem 序列一一对应——数量相等、顺序一致、payload 即原 item
+     * 实例（同 key 同对象）。双写面由同一事件流推导（ChatNodeFolder 纯投影），该断言
+     * 锁住「投影不漂移」：后续卡改 reducer 或投影任一侧，漂移立即红。
+     */
+    @Test
+    fun `双写一致性 ChatNode 与 ChatItem 序列一一对应`() {
+        for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
+            val rp = replay(name)
+            // 数量相等
+            assertEquals("$name 节点数与消息项数不等", rp.items.size, rp.nodes.size)
+            // 顺序一致 + kind 对应表逐项核对
+            rp.items.forEachIndexed { i, item ->
+                val node = rp.nodes.getOrNull(i)
+                assertNotNull("$name 第 $i 项缺对应 ChatNode", node)
+                assertEquals("$name 第 $i 项 key 不一致", item.key, node!!.key)
+                assertEquals("$name 第 $i 项 kind 不一致", ChatNodeFolder.kindOf(item), node.kind)
+                // 关键载荷抽查：过渡期 payload 就是原 ChatItem 实例（同一对象）
+                assertSame("$name 第 $i 项 payload 应为原 ChatItem 实例", item, node.payload)
+            }
+        }
+    }
+
+    /** kind 对应表抽查：两份 golden 覆盖的 kind 都落在 NodeKeys 常量表内（无越界字符串）。 */
+    @Test
+    fun `双写节点 kind 全部落在 NodeKeys 常量表`() {
+        val allowed = setOf(
+            NodeKeys.USER, NodeKeys.ASSISTANT_STEP, NodeKeys.TOOL_CALL,
+            NodeKeys.PROCESS_GROUP, NodeKeys.COMMAND, NodeKeys.COMPACTION,
+            NodeKeys.TRIGGER, NodeKeys.SYSTEM, NodeKeys.ATTACHMENT_IMAGE,
+        )
+        for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
+            val kinds = replay(name).nodes.map { it.kind }.toSet()
+            assertTrue("$name 出现常量表之外的 kind：${kinds - allowed}", kinds.all { it in allowed })
+        }
+    }
+
+    /**
+     * 关键载荷抽查（语义级，非同一性）：两份 golden 的代表性节点字段——
+     * user 节点带用户原文；assistant-step 节点 blocks 非空；tool-call 节点（折叠组内）
+     * status/output 与 ChatItem 侧一致；process-group 节点带折叠标题。
+     */
+    @Test
+    fun `双写节点关键载荷字段抽查`() {
+        val local = replay("local-follow.jsonl")
+        // user：同 key 的节点 payload 文本与 ChatItem.User 一致
+        val userItem = local.items.filterIsInstance<ChatItem.User>().single()
+        val userNode = local.nodes.single { it.key == userItem.key }
+        assertEquals(NodeKeys.USER, userNode.kind)
+        assertEquals(userItem.text, (userNode.payload as ChatItem.User).text)
+
+        val pub = replay("public-deflate-tool-follow.jsonl")
+        // assistant-step：与 ChatItem.Assistant 的 blocks 同引用
+        val assistantItems = pub.items.filterIsInstance<ChatItem.Assistant>()
+        for (a in assistantItems) {
+            val n = pub.nodes.single { it.key == a.key }
+            assertEquals(NodeKeys.ASSISTANT_STEP, n.kind)
+            assertSame(a.blocks, (n.payload as ChatItem.Assistant).blocks)
+        }
+        // process-group：折叠标题透传（工具真输出已在既有 output/arguments 用例覆盖）
+        val groupItem = pub.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        val groupNode = pub.nodes.single { it.key == groupItem.key }
+        assertEquals(NodeKeys.PROCESS_GROUP, groupNode.kind)
+        assertEquals(groupItem.title, (groupNode.payload as ChatItem.ProcessGroup).title)
+    }
+
+    /** renderer 注册表：未知 kind 回落占位（不抛异常），register 可覆盖，单例 App 作用域可用。 */
+    @Test
+    fun `renderer 注册表 unknown 兜底与注册覆盖`() {
+        // 未注册任何 kind：get 回落占位 renderer 且 registeredKinds 为空
+        assertTrue(ChatNodeRenderers.registry.registeredKinds().isEmpty())
+        val unknown = ChatNodeRenderers.registry.get("no-such-kind")
+        assertEquals(
+            "unknown kind 未回落到同一占位 renderer",
+            ChatNodeRenderers.registry.get("another-unknown"), unknown,
+        )
+        // register 后按 kind 取到；未注册 kind 仍回落
+        val reg = NodeRendererRegistry()
+        val marker = NodeRenderer { _ -> }
+        reg.register(NodeKeys.USER, marker)
+        assertSame(marker, reg.get(NodeKeys.USER))
+        assertNotSame(marker, reg.get(NodeKeys.ASSISTANT_STEP))
+        // 覆盖注册：同名 kind 取新 renderer
+        val marker2 = NodeRenderer { _ -> }
+        reg.register(NodeKeys.USER, marker2)
+        assertSame(marker2, reg.get(NodeKeys.USER))
     }
 }

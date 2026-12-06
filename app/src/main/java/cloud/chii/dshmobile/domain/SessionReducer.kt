@@ -107,6 +107,21 @@ class SessionReducer(val sessionId: String) {
     // ---- 只读视图 ----
     fun items(): PersistentList<ChatItem> = _items
 
+    /**
+     * 任务 1.1 双写：ChatNode 键控节点流（由 [ChatNodeFolder] 从 _items 纯投影派生，
+     * key/kind 与 items 一一对应——见 ChatNodeFolder 的实现选择注释）。过渡期 UI 仍读
+     * [items]；本流只被 golden 双写一致性断言消费，后续卡 ChatScreen 切换后成为权威面。
+     * 同步点：只在改变 _items 的三个公共入口（applyFrame/addOlder/reset）收口，
+     * 单线程约定与主流程一致。
+     */
+    private val _nodes = kotlinx.coroutines.flow.MutableStateFlow<List<cloud.chii.dshmobile.model.ChatNode>>(emptyList())
+    val nodes: kotlinx.coroutines.flow.StateFlow<List<cloud.chii.dshmobile.model.ChatNode>> = _nodes
+
+    /** _items 变更后同步投影（双写）。 */
+    private fun syncNodes() {
+        _nodes.value = ChatNodeFolder.project(_items)
+    }
+
     /** 乐观发送读视图（§8.2）：VM 在 flushNow 里映射为 User 项排在 items 之后。 */
     fun outgoings(): PersistentList<OutgoingMessage> = outgoings
 
@@ -183,6 +198,7 @@ class SessionReducer(val sessionId: String) {
         // 乐观项随整段重置清空；重连由 VM 走新实例 + restoreOutgoings 搬运（§8.3 不丢已显示消息）
         outgoings = persistentListOf()
         draft.clear()
+        syncNodes() // 任务 1.1 双写：整段清空后投影同步为空
     }
 
     /** 会话统计清零（reset 与 applySnapshot 共用：快照权威，重放 records 重新累计）。 */
@@ -391,20 +407,24 @@ class SessionReducer(val sessionId: String) {
         }
         if (pageOldest != -1L && (oldestSeq == -1L || pageOldest < oldestSeq)) oldestSeq = pageOldest
         hasMoreOlder = hasMore
+        syncNodes() // 任务 1.1 双写：历史页插入改变了 items，同步投影
         if (!changed) return ApplyResult.NONE
         // head 已按时间升序构建完成，整体插到现有 items 之前
         _items = head.mutate { it.addAll(_items) }
+        syncNodes() // 任务 1.1 双写
         return ApplyResult.IMMEDIATE
     }
 
     /** mux item value：{type:'snapshot'|'event'|'assistant-stream', …} */
     fun applyFrame(value: JsonObject): ApplyResult {
-        return when (value["type"]?.jsonPrimitive?.contentOrNull) {
+        val result = when (value["type"]?.jsonPrimitive?.contentOrNull) {
             "snapshot" -> applySnapshot(value)
             "event" -> (value["event"] as? JsonObject)?.let { onEvent(it) } ?: ApplyResult.NONE
             "assistant-stream" -> (value["frame"] as? JsonObject)?.let { onStreamFrame(it) } ?: ApplyResult.NONE
             else -> ApplyResult.NONE
         }
+        syncNodes() // 任务 1.1 双写：帧处理可能变更 items，收口同步一次
+        return result
     }
 
     private fun applySnapshot(frame: JsonObject): ApplyResult {

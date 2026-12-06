@@ -86,8 +86,8 @@ class AppViewModel(
     val childRunningCounts get() = sessionStore.childRunningCounts
     val completedUnread get() = sessionStore.completedUnread
     val searchState get() = sessionStore.searchState; val subagentChip get() = sessionStore.subagent.subagentChip
-    val subagentSheet get() = sessionStore.subagent.subagentSheet
-    val subagentViewItems get() = sessionStore.subagent.subagentViewItems
+    val subagentSheet get() = sessionStore.subagent.subagentSheet; val subagentViewItems get() = sessionStore.subagent.subagentViewItems
+    val schedule get() = chatStore.schedule // 任务 4.5「定时任务」数据面（ScheduleSheet；AppViewModel 只转发）
     val subagentView get() = sessionStore.subagent.subagentView
     val chatItems get() = chatStore.chatItems; val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta; val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
     val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
@@ -115,9 +115,10 @@ class AppViewModel(
     val planModeActive get() = chatStore.planMode.active; val planModePending get() = chatStore.planMode.pending
     fun setPlanMode(on: Boolean) = chatStore.setPlanMode(on)
     // 任务 4.3「动态命令目录」：斜杠菜单数据源（目录命令 + 技能；离线兜底折叠在 CommandCatalogLogic）
-    val slashCommands get() = chatStore.commandCatalog.commands
-    val slashSkills get() = chatStore.commandCatalog.skills
+    val slashCommands get() = chatStore.commandCatalog.commands; val slashSkills get() = chatStore.commandCatalog.skills
     fun loadCommandCatalog() = chatStore.commandCatalog.ensureLoaded()
+    // 任务 4.2「@ 引用」：fileReferences/list 候选（防抖 300ms 在 FileReferenceStore；注入逻辑 FileReferenceLogic）
+    val fileRefCandidates get() = chatStore.fileRefs.candidates; fun queryFileReferences(q: String) = chatStore.fileRefs.request(q)
 
     fun refreshSessions() = sessionStore.refreshSessions(); fun search(q: String) = sessionStore.search(q); fun clearSearch() = sessionStore.clearSearch()
     fun setPinned(s: String, p: Boolean) = sessionStore.setPinned(s, p); fun setArchived(s: String, a: Boolean) = sessionStore.setArchived(s, a); fun renameSession(s: String, t: String) = sessionStore.renameSession(s, t)
@@ -126,8 +127,7 @@ class AppViewModel(
 
 
     fun send(text: String, images: List<PendingImage> = emptyList()) = chatStore.send(text, images)
-    fun retryById(id: String) = chatStore.retryById(id)
-    fun retry(text: String) = chatStore.retry(text) // 兼容入口：按文本定位后走 retryById
+    fun retryById(id: String) = chatStore.retryById(id); fun retry(text: String) = chatStore.retry(text) // 兼容入口：按文本定位后走 retryById
     fun loadOlder() = chatStore.loadOlder()
     fun cancel() = chatStore.cancel()
     suspend fun readAttachmentBitmap(att: cloud.chii.dshmobile.model.ChatItem.AttachmentImage) = chatStore.readAttachmentBitmap(att)

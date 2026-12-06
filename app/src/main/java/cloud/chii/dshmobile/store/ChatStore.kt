@@ -152,8 +152,29 @@ internal class ChatStore(private val ctx: StoreContext) {
 
     // ---- 消息动作栏（任务 3.8）：复制（UI 本地）/ 赞踩（feedback）/ 分支（fork）----
 
+    // ---- @ 文件引用（任务 4.2）：fileReferences/list，composer @ 菜单数据源 ----
+    // 仅加接线（不动队列/goal/plan/catalog 既有段）：query 防抖 300ms 拉取，候选缓存于 store。
+    val fileRefs = FileReferenceStore(
+        scope = ctx.scope,
+        sessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
+
     /** seq → 助手消息 id：从 follow 帧旁路收集（reducer 只落 key="a<seq>"，id 不进 domain/）。 */
     private val assistantMessageIds = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    // ---- 定时任务（任务 4.5）：宿主 catalog 拉取 + schedule/changed / schedule/change 软失效 ----
+    // 宿主级清单（跨会话），信封见 RemoteSpec.SCHEDULE_*；follow 帧透传在下方 collect 循环。
+    val schedule = ScheduleStore(
+        scope = ctx.scope,
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
 
     /** 宿主口查询：节点 key "a<seq>" → 已提交助手消息的原生 id；未知（未捕获到）返回 null。 */
     fun assistantMessageId(seq: Long): String? = assistantMessageIds.value[seq]
@@ -461,6 +482,8 @@ internal class ChatStore(private val ctx: StoreContext) {
                     planMode.observeFrame(f.json)
                     // 任务 4.3：同帧透传给命令目录（commands/change 空事件 → 软失效重拉）
                     commandCatalog.observeFrame(f.json)
+                    // 任务 4.5：同帧透传给定时任务（会话级 schedule/change → 软失效重拉 catalog）
+                    schedule.observeFrame(f.json)
                     // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
                     // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
                     if (frameClearsDraft(f.json)) drainDeltas()
@@ -556,6 +579,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
         planMode.reset() // 任务 3.4：计划模式投影随会话流关闭清空（重连由快照重建）
         commandCatalog.reset() // 任务 4.3：命令/技能目录随会话流关闭清空（重进会话重拉）
+        fileRefs.reset() // 任务 4.2：@ 文件引用候选随会话流关闭清空（重进会话由输入重新触发）
         collectJob?.cancel()
         collectJob = null
         while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }

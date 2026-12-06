@@ -115,6 +115,7 @@ import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.QueueDock
 import cloud.chii.dshmobile.store.CommandCatalogLogic
+import cloud.chii.dshmobile.store.FileReferenceLogic // 任务 4.2：@ token 提取 / 注入文本构造
 import cloud.chii.dshmobile.ui.components.TodoDock
 import cloud.chii.dshmobile.ui.components.formatTokens
 import cloud.chii.dshmobile.ui.components.glmDialogFailed
@@ -167,6 +168,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var showModelSheet by remember { mutableStateOf(false) }
     var showPermissionPicker by remember { mutableStateOf(false) } // A5：斜杠命令 permission → 选择器
     var showJobsSheet by remember { mutableStateOf(false) }
+    var showScheduleSheet by remember { mutableStateOf(false) }
     // 任务 4.4「后台任务」抽屉数据面：gateway/sessionId 注入取自 vm；不进 AppViewModel
     // （300 行红线零改动），离开本屏组合即随 remember 丢弃（流句柄由 closeDrawer 显式断）。
     val jobsPanel = remember {
@@ -276,6 +278,9 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     // composer 控制行按「若原生放别处按原生」改为顶栏，composer 区不动）
                     jobsRunning = jobsUi.rows.count { it.live },
                     onOpenJobs = { showJobsSheet = true },
+                    // 任务 4.5：定时任务入口（原生 ScheduleCatalogAction 同在会话头动作槽，
+                    // ScheduleCatalogAction.tsx:40 gated by schedule/list 访问；手机端恒显）
+                    onOpenSchedule = { showScheduleSheet = true; vm.schedule.refresh() },
                 )
                 }
             },
@@ -401,6 +406,11 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     JobsSheet(
         panel = jobsPanel,
         onDismiss = { showJobsSheet = false },
+    )
+    // 任务 4.5：定时任务抽屉（列表 + 简化四档编辑器；数据面 vm.schedule = ChatStore.schedule）
+    ScheduleSheet(
+        store = vm.schedule,
+        onDismiss = { showScheduleSheet = false },
     )
 }
 
@@ -665,6 +675,14 @@ private fun ComposerBar(
     }
     // 审查条目9：输入草稿以会话为 key remember——换会话重置为新草稿，返回时互不串扰
     val input = remember(draftKey) { mutableStateOf("") }
+    // 任务 4.2「@ 引用」：草稿尾 @token 触发菜单；query 变化经 VM 调 fileReferences/list
+    // （300ms 防抖在 FileReferenceStore.request，连续输入只发末次 rpc）。候选流随重组刷新。
+    val mentionCandidates by vm.fileRefCandidates.collectAsStateWithLifecycle()
+    val mentionToken = FileReferenceLogic.activeAtToken(input.value)
+    LaunchedEffect(mentionToken?.query) {
+        val tok = mentionToken ?: return@LaunchedEffect
+        vm.queryFileReferences(tok.query)
+    }
     ComposerCard(
         value = input.value,
         onValueChange = { input.value = it },
@@ -719,6 +737,17 @@ private fun ComposerBar(
                 CommandCatalogLogic.Kind.Command -> { vm.send(line); input.value = "" }
             }
         },
+        // 任务 4.2：@ 菜单数据 + 动词接线（默认动词=进入目录 drill；次级=选中此项注入引用文本，
+        // 注入构造 FileReferenceLogic.applyDrill/applyPick，对照原生 grammar.ts formatFileMention）
+        mentionItems = mentionCandidates,
+        onMentionDrill = { cand ->
+            val tok = FileReferenceLogic.activeAtToken(input.value) ?: return@ComposerCard
+            input.value = FileReferenceLogic.applyDrill(input.value, tok, cand.path) // @词展开为目录路径，菜单继续过滤
+        },
+        onMentionPick = { cand ->
+            val tok = FileReferenceLogic.activeAtToken(input.value) ?: return@ComposerCard
+            input.value = FileReferenceLogic.applyPick(input.value, tok, cand.path, cand.isDirectory) // token 换成 @引用文本
+        },
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -770,6 +799,7 @@ private fun ChatTopBar(
     onOpenDrawer: () -> Unit = {},
     jobsRunning: Int = 0, // 任务 4.4：运行中后台任务数（>0 入口点染品牌色）
     onOpenJobs: () -> Unit = {},
+    onOpenSchedule: () -> Unit = {}, // 任务 4.5：定时任务入口（原生 ScheduleCatalogAction 同槽位）
 ) {
     val c = DshTheme.colors
     TopAppBar(
@@ -797,6 +827,15 @@ private fun ChatTopBar(
                     cloud.chii.dshmobile.ui.icons.DshIcons.Jobs,
                     contentDescription = "后台任务",
                     tint = if (jobsRunning > 0) c.brand else c.labelPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            // 任务 4.5：定时任务入口（时钟图标，原生 SessionScheduleCatalog 同在会话头动作槽）
+            IconButton(onClick = onOpenSchedule) {
+                Icon(
+                    cloud.chii.dshmobile.ui.icons.DshIcons.ScheduleClock,
+                    contentDescription = "定时任务",
+                    tint = c.labelPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }

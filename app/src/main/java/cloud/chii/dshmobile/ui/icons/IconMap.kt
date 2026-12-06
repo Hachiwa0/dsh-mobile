@@ -3,6 +3,7 @@ package cloud.chii.dshmobile.ui.icons
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.BugReport
@@ -71,6 +72,8 @@ object DshIcons {
     val Deliverable = Icons.Outlined.Description
     // 任务 4.4：后台任务入口（原生 JobListAction 用 IconLayersOutlineRegular，Layers 语义对齐）
     val Jobs = Icons.Outlined.Layers
+    // 任务 4.5：定时任务入口（原生 ScheduleCatalogAction 时钟图标语义）
+    val ScheduleClock = Icons.Outlined.AccessTime
 }
 
 /** 规范 §3 常用尺寸：行内控件 14dp / 标题钮 16dp / 发送 16dp。 */

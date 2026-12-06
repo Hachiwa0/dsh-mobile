@@ -115,6 +115,11 @@ internal class InteractionStore(
             },
             // 任务 4.1：api-session 事件组 emit 事件 → 会话列表实时投影（白名单见 SESSION_LIST_EVENTS）
             onEmit = { event, args ->
+                // 任务 4.5：宿主 schedule/changed（emit、空 payload，remote-events.ts:56 转发白名单）
+                // → 定时任务 catalog 软失效重拉（store 未拉过清单时忽略，不为旁观用户付流量）
+                if (event == "schedule/changed") {
+                    ctx.scope.launch(Dispatchers.Main) { chat.schedule.onHostChanged() }
+                }
                 if (event in SESSION_LIST_EVENTS) {
                     ctx.scope.launch(Dispatchers.Main) {
                         sessionList.onRemoteSessionEvent(event, args)

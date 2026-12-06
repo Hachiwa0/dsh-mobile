@@ -178,6 +178,46 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
         /** job/kill：人工停止（unary），args 包 `request`（{sessionId, jobId}）。 */
         val JOB_KILL = RemoteSpec("job/kill", wrappedIn("request"))
 
+        // ---- @ 文件引用（任务 4.2，原生参照 dsh-api-session-controller/src/file-references.ts）----
+        // 原生 wire 基准（源码核实 2026-12-06）：
+        //  - 端点 fileReferences/list（file-references.ts:34-39 @Remote，命名空间 'fileReferences'，
+        //    第二参 'sessionFileReferences'）；生成描述符 lib/typert.remote-client.d.ts:86：
+        //    TypertRemoteMethod<{ agentId: SessionId, query: string }, FileReferenceCandidate[]>——
+        //    agent 参数 wire 名 agentId（lookup 型，按会话身份解析，顶层直传）→ 信封 NO_WRAP，
+        //    与 commands/list 同款；query = `@` 或 `@"` 之后的路径前缀文本。
+        //  - 回值 FileReferenceCandidate[]（dsh-file-reference/src/types.ts:8-14）：
+        //    { path: string, kind: "file" | "directory" }，纯路径候选，目录条目保持补全继续下钻。
+
+        /** fileReferences/list：args 顶层直传（{agentId,query}），回值 FileReferenceCandidate[]（见上注释）。 */
+        val FILE_REFERENCES_LIST = RemoteSpec("fileReferences/list", NO_WRAP)
+
+        // ---- schedule 定时任务（任务 4.5，原生参照 dsh-schedule/src/index.ts ScheduleService，
+        //      TypertRemoteService，命名空间 'schedule'，index.ts:223）----
+        // wire 基准（源码核实 2026-12-06）：
+        //  - schedule/catalog（index.ts:440 @Remote）：无参数（原生 catalog()），回值
+        //    ScheduleCatalogEntry[]（types.ts:452-476：结构化 record 按 kind 分型 + status/
+        //    target/updatedAt；列表 wire 不是 rrule 字符串）→ 信封 NO_WRAP（空对象）。
+        //  - schedule/create（index.ts:362）：args 包 `request`（{title,prompt,timing}）；
+        //    guided 四档 timing 统一 {kind:"rrule", rrule:"DTSTART…\nRRULE:…"}（原生编辑器
+        //    dsh-client-ui-schedule editor-timing.ts timingFromDraft:189-203 同口径）。
+        //  - schedule/edit（index.ts:536）：args 包 `request`
+        //    （{id, action:"update", patch:{title?,prompt?,timing?}, expectedUpdatedAt?} |
+        //     {id, action:"delete", expectedUpdatedAt?}；types.ts:545-564）。
+        //  - schedule/run（index.ts:494）：args 包 `request`（{id}）= 立即运行，不消耗
+        //    下一次计划触发；回值 code=schedule_execution_pending 表示已有执行占位。
+
+        /** schedule/catalog：宿主定时任务全量清单（无参数端点，空对象且不包装）。 */
+        val SCHEDULE_CATALOG = RemoteSpec("schedule/catalog", NO_WRAP)
+
+        /** schedule/create：新建任务，args 包 `request`（{title,prompt,timing}）。 */
+        val SCHEDULE_CREATE = RemoteSpec("schedule/create", wrappedIn("request"))
+
+        /** schedule/edit：更新/删除（action=update|delete），args 包 `request`。 */
+        val SCHEDULE_EDIT = RemoteSpec("schedule/edit", wrappedIn("request"))
+
+        /** schedule/run：立即运行一次，args 包 `request`（{id}）。 */
+        val SCHEDULE_RUN = RemoteSpec("schedule/run", wrappedIn("request"))
+
         // ---- goal 域（任务 3.3 GoalBar，原生参照 dsh-goal/lib/typert.remote-client.js）----        // typert 描述符：agent 参数 wire 名 agentId（lookup 型，顶层直传），ref/request 均
         // source:'json' 按参数名顶层直传 —— 信封与 commands/execute 同为 NO_WRAP。
 

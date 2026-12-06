@@ -74,3 +74,13 @@
 - 3.8 消息动作栏：复制/messageFeedback 赞踩（put/delete/list）/session/fork 分支切换。
 - 3.4/3.7 计划模式（/plan 通道 + PlanModeStore）+ QuestionComposer 接管（plan-review 三动词并入 questions 通道，草稿内存版登记）。
 - 质量：236 测试全绿（阶段 3 +54）；AppViewModel 300 行整。
+
+## 2026-12-07（凌晨）· 阶段 4「目录与外围」完成
+- 4.1 会话列表实时化：api-session added/removed/status/activity 四事件（remote-events 白名单逐字对照），删"打开才 refresh"。
+- 4.3 动态命令目录：commands/list+change 与 skills/list 进菜单，删 SlashCommand 硬编码 enum，同名先判命令、离线兜底内置六命令。
+- 4.6 子智能体活视图：续聊 session/prompt、Stop 两次点击、轻量 follow 流（父流不动）、多级面包屑。
+- 4.7 交付物：present 交付卡 + turn 尾变更文件卡（四行折叠，node key=turn-tail，golden 快照未变）。
+- 4.4 jobs 底部抽屉：job/list|follow|kill（展开才拉流收起即断，kill 复用 StopConfirmGate）。
+- 4.5 schedule 抽屉+四档简化编辑器（schedule/catalog|create|edit|run；高级 rrule 登记桌面端编辑）。
+- 4.2 @ 引用：fileReferences/list + MentionsMenu（默认动词=进入目录，300ms 固定窗防抖）。
+- 插曲：两智能体午夜中断留骨架，收尾卡修 11 失败（DTSTART 缺 T、信封加壳在 gateway、固定窗防抖等）；332 测试全绿。

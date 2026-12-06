@@ -98,6 +98,11 @@ fun ComposerCard(
     // 离线兜底已由 CommandCatalogLogic.effectiveCommands 折叠），Composer 只做过滤/高亮/点选
     menuItems: List<CommandCatalogLogic.SlashMenuItem> = emptyList(),
     onSlashCommand: (CommandCatalogLogic.SlashMenuItem) -> Unit = {}, // 斜杠行执行（分流在 ChatScreen）
+    // ---- 任务 4.2「@ 引用」：fileReferences/list 候选（防抖拉取在 FileReferenceStore，
+    // ChatScreen 监听草稿尾 @token 调 queryFileReferences）；触发/注入逻辑在 FileReferenceLogic
+    mentionItems: List<cloud.chii.dshmobile.store.FileRefCandidate> = emptyList(),
+    onMentionDrill: (cloud.chii.dshmobile.store.FileRefCandidate) -> Unit = {}, // 目录行默认动词「进入目录」
+    onMentionPick: (cloud.chii.dshmobile.store.FileRefCandidate) -> Unit = {}, // 次级动词「选中此项」（注入引用文本）
     // ---- 任务 3.4「计划模式」增参（带默认值，旧调用点兼容）----
     planActive: Boolean = false, // 计划模式开（宿主 plan/mode 回执为准）
     planPending: Boolean = false, // 本端 /plan 选择在途（chip 禁用防抖）
@@ -110,6 +115,13 @@ fun ComposerCard(
     val slashQuery = slashQueryOf(value)
     val slashVisible = slashForced || slashQuery != null
     val slashItems = CommandCatalogLogic.filterMenuItems(slashQuery ?: "", menuItems)
+    // ---- 任务 4.2：@ 引用菜单状态（触发判定照抄原生 grammar.ts activeAtToken：
+    // @ 须在行首/空白后、token 到空白截止；手机端光标恒在草稿尾部 → cursor = length）----
+    var mentionHighlight by remember { mutableStateOf(0) }
+    var mentionDismissed by remember { mutableStateOf(false) } // Esc 关闭标记（草稿再变即复位）
+    val mentionToken = cloud.chii.dshmobile.store.FileReferenceLogic.activeAtToken(value)
+    // 斜杠菜单优先（"/" 与 "@" 前缀互斥，防御双开）；有候选才弹（空候选菜单自隐藏）
+    val mentionVisible = mentionToken != null && !slashVisible && !mentionDismissed && mentionItems.isNotEmpty()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -130,7 +142,7 @@ fun ComposerCard(
             ) {
                 BasicTextField(
                     value = value,
-                    onValueChange = { onValueChange(it); slashHighlight = 0 },
+                    onValueChange = { onValueChange(it); slashHighlight = 0; mentionHighlight = 0; mentionDismissed = false },
                     textStyle = TextStyle(fontSize = 16.sp, lineHeight = 26.sp, color = c.labelPrimary), // §6.2 正文 16/26
                     cursorBrush = SolidColor(c.brand),
                     maxLines = 8,
@@ -139,24 +151,48 @@ fun ComposerCard(
                         .onPreviewKeyEvent { e ->
                             // §9 键盘：↑↓ 换高亮、Enter 执行、Esc 关闭；仅菜单可见时消费，
                             // 且不触碰 IME（onPreviewKeyEvent 只收到硬件/物理键，中文组合不受影响）
-                            if (!slashVisible || slashItems.isEmpty()) return@onPreviewKeyEvent false
-                            when {
-                                e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
-                                    slashHighlight = (slashHighlight + 1).mod(slashItems.size); true
+                            // 任务 4.2：斜杠菜单优先，@ 菜单其次（两前缀互斥，防御双开）
+                            if (slashVisible && slashItems.isNotEmpty()) {
+                                when {
+                                    e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
+                                        slashHighlight = (slashHighlight + 1).mod(slashItems.size); true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
+                                        slashHighlight = (slashHighlight - 1 + slashItems.size).mod(slashItems.size); true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
+                                        val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
+                                        slashForced = false
+                                        onSlashCommand(cmd)
+                                        true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
+                                        slashForced = false; true
+                                    }
+                                    else -> false
                                 }
-                                e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
-                                    slashHighlight = (slashHighlight - 1 + slashItems.size).mod(slashItems.size); true
+                            } else if (mentionVisible) {
+                                // 任务 4.2：@ 菜单键盘同款；Enter = 默认动词（目录→进入下钻，文件→选中注入）
+                                val items = mentionItems
+                                when {
+                                    e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
+                                        mentionHighlight = (mentionHighlight + 1).mod(items.size); true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
+                                        mentionHighlight = (mentionHighlight - 1 + items.size).mod(items.size); true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
+                                        val it0 = items[mentionHighlight.coerceIn(0, items.lastIndex)]
+                                        if (it0.isDirectory) onMentionDrill(it0) else onMentionPick(it0)
+                                        true
+                                    }
+                                    e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
+                                        mentionDismissed = true; true // Esc 关菜单（草稿不动，再输入即复位重开）
+                                    }
+                                    else -> false
                                 }
-                                e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
-                                    val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
-                                    slashForced = false
-                                    onSlashCommand(cmd)
-                                    true
-                                }
-                                e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
-                                    slashForced = false; true
-                                }
-                                else -> false
+                            } else {
+                                false
                             }
                         },
                     decorationBox = { inner ->
@@ -173,7 +209,9 @@ fun ComposerCard(
                     },
                 )
                 // §9 斜杠命令菜单：锚文本框上方（BottomStart + 上移 4dp + 水平 clamp）
-                if (slashVisible && slashItems.isNotEmpty()) {
+                // 任务 4.2：@ 引用菜单同锚同 clamp（形态复用见 MentionsMenu 头注释）
+                val menuOpen = (slashVisible && slashItems.isNotEmpty()) || mentionVisible
+                if (menuOpen) {
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val screenWpx = with(density) {
                         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
@@ -184,18 +222,31 @@ fun ComposerCard(
                     // 右缘超出 → 左移；再保证不出左缘
                     val clampedX = minOf(rawX, screenWpx - marginPx - menuMaxPx - anchorLeftPx.toInt())
                         .coerceAtLeast(-anchorLeftPx.toInt())
-                    SlashCommandMenu(
-                        query = slashQuery ?: "",
-                        items = menuItems, // 任务 4.3：目录数据由调用方传入（Composer 只过滤/渲染）
-                        highlighted = slashHighlight,
-                        offsetX = clampedX,
-                        onPick = { cmd ->
-                            slashForced = false
-                            onSlashCommand(cmd)
-                        },
-                        onDismiss = { slashForced = false },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (slashVisible && slashItems.isNotEmpty()) {
+                        SlashCommandMenu(
+                            query = slashQuery ?: "",
+                            items = menuItems, // 任务 4.3：目录数据由调用方传入（Composer 只过滤/渲染）
+                            highlighted = slashHighlight,
+                            offsetX = clampedX,
+                            onPick = { cmd ->
+                                slashForced = false
+                                onSlashCommand(cmd)
+                            },
+                            onDismiss = { slashForced = false },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (mentionVisible) {
+                        // 任务 4.2：@ 菜单（点目录行=进入下钻默认动词；长按/行尾图标=选中注入次级动词）
+                        MentionsMenu(
+                            items = mentionItems,
+                            highlighted = mentionHighlight,
+                            offsetX = clampedX,
+                            onDrill = onMentionDrill,
+                            onPick = onMentionPick,
+                            onDismiss = { mentionDismissed = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))

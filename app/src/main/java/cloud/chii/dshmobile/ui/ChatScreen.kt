@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +42,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -184,7 +189,17 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         }
     }
     val following = remember { mutableStateOf(true) }
-    LaunchedEffect(nearBottom) { following.value = nearBottom }
+    // C7：IME 动画期间列表被压缩，nearBottom 瞬时抖动会把 following 拉成 false（跳顶根源之一）——
+    // inset 值 120ms 不变（动画已稳定）才更新 following；动画结束由 settledIme 变化触发补判
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var settledImeBottom by remember { mutableStateOf(-1) }
+    LaunchedEffect(imeBottom) {
+        kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才会走到这
+        settledImeBottom = imeBottom
+    }
+    LaunchedEffect(nearBottom, settledImeBottom) {
+        if (imeBottom == settledImeBottom) following.value = nearBottom
+    }
 
     // BackHandler（结构重构）：抽屉开 → 关抽屉；子智能体只读视图的返回由 MainActivity 处理；
     // 其余走系统默认（退出应用）—— 不再有"返回列表"行为（全屏列表页已删除）
@@ -195,15 +210,9 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            // 半屏抽屉：屏宽 50%，宽屏封顶 420dp；审查修复 Minor14：小屏下限 320dp
-            // （360dp 屏 50%=180dp 会把搜索框/徽标挤爆，Material MinimumDrawerWidth=240dp）
+            // C4 半屏抽屉：恒定屏宽 50%（用户要求去掉 320dp 下限与 420dp 上限，小屏同口径）
             BoxWithConstraints {
-                val half = maxWidth * 0.5f
-                val drawerWidth = when {
-                    half > 420.dp -> 420.dp
-                    half < 320.dp -> 320.dp
-                    else -> half
-                }
+                val drawerWidth = maxWidth * 0.5f
                 ModalDrawerSheet(
                     modifier = Modifier.width(drawerWidth),
                     drawerContainerColor = c.bgLayer,
@@ -554,8 +563,7 @@ private fun QueuedBar(count: Int) {
  * 规范 §4/§5/§9 装配：
  *  - 模型 pill 文案 "{模型} · {effort名|默认}"（U+00B7 分隔，§5；effort id 经目录映射显示名）；
  *  - 权限 pill 状态来自 SettingsStore 投影，展开时触发目录加载（§2）；
- *  - 斜杠命令：compact→/compact（commands/execute 通道，PROTOCOL 附录 A）；permission→选择器；
- *    goal/plan/feedback/export 灰显（暂不支持，不硬造行为）。
+ *  - 斜杠命令：全部走 commands/execute 通道（ChatStore.send 的 "/" 分流）；permission→选择器。
  */
 @Composable
 private fun ComposerBar(
@@ -622,9 +630,18 @@ private fun ComposerBar(
         onPickImage = onPickImage,
         onSlashCommand = { cmd ->
             when (cmd) {
-                SlashCommand.Compact -> vm.send("/compact") // commands/execute 通道（PROTOCOL 附录 A）
+                // C8：goal/plan/feedback/export/compact 全部走 commands/execute（send 的 "/" 分流）；
+                // 剥掉 "/query" 前缀，保留草稿里命令后的参数（"输入 /goal xxx + 回车选中" → line=/goal xxx）
+                SlashCommand.Goal, SlashCommand.Plan, SlashCommand.Feedback,
+                SlashCommand.Compact, SlashCommand.Export,
+                -> {
+                    val draft = input.value.trim()
+                    val args = draft.substringAfter(' ', "").trim()
+                    val line = "/" + cmd.en + if (args.isEmpty()) "" else " " + args
+                    vm.send(line)
+                    input.value = ""
+                }
                 SlashCommand.Permission -> onOpenPermissionPicker()
-                else -> { /* 灰显命令不可达（菜单 enabled=false 已拦截） */ }
             }
         },
         modifier = modifier.fillMaxWidth(),
@@ -639,12 +656,24 @@ private fun ConnStrip(conn: ConnState) {
         color = (if (conn == ConnState.Reconnecting) c.accent else c.error).copy(alpha = 0.08f),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            text = if (conn == ConnState.Reconnecting) "连接中断，正在重连…" else "已断开，请检查网络",
-            style = MaterialTheme.typography.labelSmall,
-            color = c.labelPrimary,
+        // C2b：状态行前缀图标——重连=WarningAmber、断开=WarningAmber（16dp，随文本色）
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+        ) {
+            Icon(
+                Icons.Outlined.WarningAmber, // 修复：bare 引用不解析（extension property 需 Icons.Outlined 接收者）
+                contentDescription = null,
+                tint = if (conn == ConnState.Reconnecting) c.accent else c.error,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (conn == ConnState.Reconnecting) "连接中断，正在重连…" else "已断开，请检查网络",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.labelPrimary,
+            )
+        }
     }
 }
 
@@ -850,9 +879,16 @@ private fun MessageList(
     }
     // 审查条目10：首次进入会话 scrollToItem 直接定位（无动画），后续跟随保持 animateScrollToItem
     var anchored by remember(sessionKey) { mutableStateOf(false) }
-    // 列表结构 = older 行 + items + tail 行 → 尾部索引为 items.size + 1
-    LaunchedEffect(tailAnchor, tailGrowth, following) {
-        if (following && items.isNotEmpty()) {
+    // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var settledIme by remember { mutableStateOf(-1) }
+    LaunchedEffect(imeBottom) {
+        kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才提交并触发下方锚定
+        settledIme = imeBottom
+    }
+    // 列表结构 = older 行 + items + tail 行 → 尾部索引为 items.size + 1；目标恒为最后一个 item
+    LaunchedEffect(tailAnchor, tailGrowth, following, settledIme) {
+        if (following && items.isNotEmpty() && imeBottom == settledIme) {
             val index = items.size + 1
             if (!anchored) {
                 listState.scrollToItem(index) // 首次定位：不动画，避免长列表滚动动画穿屏
@@ -1094,14 +1130,26 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
                     )
             }
         }
-        // B6：「深度求索中」+ 运行超 1s 追加「 · Xs」（elapsedSeconds 驱动每秒重组）
+        // B6：「深度求索中」+ 运行超 1s 追加「 · Xs」（elapsedSeconds 驱动每秒重组）；
+        // C2b：前缀 Psychology 16dp（native 思考状态图标），颜色跟随 tertiary 文本
         if (t.runningSinceMs != null) {
-            Text(
-                text = "深度求索中" + if (elapsedSeconds >= 1) " · ${elapsedSeconds}s" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.labelTertiary,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 6.dp),
-            )
+            ) {
+                Icon(
+                    Icons.Outlined.Psychology, // 修复：bare 引用不解析（extension property 需 Icons.Outlined 接收者）
+                    contentDescription = null,
+                    tint = c.labelTertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "深度求索中" + if (elapsedSeconds >= 1) " · ${elapsedSeconds}s" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.labelTertiary,
+                )
+            }
         }
     }
 }

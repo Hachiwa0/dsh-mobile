@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,9 +119,9 @@ fun SessionDrawer(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // 顶部 header 36dp：搜索框（28dp 收窄）+ 新会话图标钮
+        // 顶部 header 36dp：搜索框（28dp 收窄）+ 新会话图标钮（C4：水平内边距统一 16dp）
         Row(
-            modifier = Modifier.fillMaxWidth().height(36.dp).padding(start = 12.dp, end = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DrawerSearchField(
@@ -130,11 +130,11 @@ fun SessionDrawer(
                 onClear = { query = "" },
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(4.dp))
             IconButton(onClick = onNewSession, modifier = Modifier.size(28.dp)) {
                 DshIcon(DshIcons.NewChat, contentDescription = "新会话", tint = c.labelPrimary, size = 16.dp)
             }
         }
-        HorizontalDivider(color = c.border)
 
         Box(Modifier.weight(1f)) {
             PullToRefreshBox(
@@ -174,8 +174,7 @@ fun SessionDrawer(
             onUnarchive = { vm.setArchived(it, false) },
         )
 
-        // 底部唯一功能行（§1 sidebar.settings）：设置页
-        HorizontalDivider(color = c.border)
+        // 底部唯一功能行（§1 sidebar.settings）：设置页（C4：去掉多余分隔线，行高对齐 32dp）
         DrawerActionRow(
             label = "设置",
             onClick = { showSettings = true },
@@ -306,17 +305,16 @@ private fun DrawerGroupedList(
     }
 }
 
-/** 组头行（§7：36dp 高）：展开/折叠箭头 + 组名（当前组 brand 高亮）+ 会话数。 */
+/** 组头行（C4：行高 32dp 对齐、11sp tertiary、去 hover 底杂色；含当前会话时仅箭头 brand 提示）。 */
 @Composable
 private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, containsCurrent: Boolean, onToggle: () -> Unit) {
     val c = DshTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .background(if (containsCurrent) c.hover else Color.Transparent)
+            .height(32.dp)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -327,19 +325,23 @@ private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, contain
                 .size(16.dp)
                 .rotate(if (expanded) 0f else -90f), // 折叠 → 指右
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = group.title,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (containsCurrent) c.brand else c.labelSecondary,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            color = c.labelTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(6.dp))
         Text(
             text = "${group.sessions.size}",
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
             color = c.labelTertiary,
+            maxLines = 1,
         )
     }
 }
@@ -392,7 +394,7 @@ private fun DrawerSessionRow(
                     onClick = onOpen,
                     onLongClick = { menuOpen = true }, // A6 长按菜单
                 )
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp), // C4：行内边距统一 16dp
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
@@ -417,17 +419,19 @@ private fun DrawerSessionRow(
                             .background(c.warn.copy(alpha = 0.16f))
                             .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
-                        Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = c.warn)
+                        Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = c.warn, maxLines = 1)
                     }
                 }
             }
-            // rowResting（§7 默认显示）：相对时间 10sp labelTertiary + pin 指示
+            // rowResting（§7 默认显示）：相对时间 10sp labelTertiary + pin 指示（C4：短文本也加省略保护）
             Text(
                 text = relativeTime(s.updatedAt, nowMs),
                 fontSize = 10.sp,
                 lineHeight = 16.sp,
                 color = c.labelTertiary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(min = 28.dp),
             )
             if (pinned) {
                 Spacer(Modifier.width(4.dp))
@@ -469,7 +473,7 @@ private fun DrawerSearchResults(
     val c = DshTheme.colors
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -518,7 +522,7 @@ private fun DrawerSearchRowItem(
             .clip(RoundedCornerShape(DshRadius.md))
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(c.labelTertiary))
@@ -539,6 +543,7 @@ private fun DrawerSearchRowItem(
             color = c.labelTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp).widthIn(min = 24.dp),
         )
     }
 }
@@ -562,7 +567,7 @@ private fun DrawerArchivedSection(
                 .height(36.dp)
                 .clip(RoundedCornerShape(DshRadius.md))
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -619,10 +624,10 @@ private fun DrawerActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(32.dp)
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DshIcon(DshIcons.Settings, contentDescription = null, tint = c.labelSecondary, size = 16.dp)
@@ -631,6 +636,8 @@ private fun DrawerActionRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = c.labelPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Icon(

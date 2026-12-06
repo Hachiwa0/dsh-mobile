@@ -28,9 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +62,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.design.DshRadius
+import cloud.chii.dshmobile.ui.icons.DshIcons
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.design.pressScale
@@ -226,7 +224,7 @@ private fun AddCommandButton(onPickImage: () -> Unit, onOpenCommands: () -> Unit
                 .semantics { contentDescription = "添加" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, tint = c.labelPrimary, modifier = Modifier.size(14.dp))
+            Icon(DshIcons.Add, contentDescription = null, tint = c.labelPrimary, modifier = Modifier.size(14.dp))
         }
         DropdownMenu(
             expanded = menu,
@@ -354,7 +352,7 @@ private fun SendVisual(enabled: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Outlined.Send,
+            imageVector = DshIcons.Send,
             contentDescription = null,
             tint = c.onBrandPrimary,
             modifier = Modifier.size(16.dp),
@@ -410,7 +408,7 @@ private fun RetryVisual() {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Outlined.PlayArrow,
+            imageVector = DshIcons.Retry,
             contentDescription = null,
             tint = c.onBrandPrimary,
             modifier = Modifier.size(24.dp),

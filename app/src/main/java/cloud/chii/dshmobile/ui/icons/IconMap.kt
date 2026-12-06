@@ -1,0 +1,85 @@
+package cloud.chii.dshmobile.ui.icons
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+
+/**
+ * 图标统一映射（规范 §3：原生 → Material 3）。逐文件替换散落引用时只允许从这里取图标；
+ * 不引入第三方图标库。行内控件图标 14dp、标题/按钮图标 16dp（附：通用设计 token）。
+ */
+object DshIcons {
+    // ---- composer（§3 发送四态）----
+    val Add = Icons.Outlined.Add // "+"（14dp）
+    val Send = Icons.Outlined.Send // 发送纸飞机（16dp）
+    val Retry = Icons.Outlined.PlayArrow // 重试（continue 1.5×→24dp）
+    // 停止：无图标 —— 自绘 10dp 圆角方（保留 Composer.StopVisual 实现，§3）
+
+    // ---- 侧边栏（§7）----
+    val Search = Icons.Outlined.Search
+    val NewChat = Icons.Outlined.AddComment // IconNewChatOutline
+    val Pin = Icons.Outlined.PushPin // IconPin/Unpin 16px
+    val Archive = Icons.Outlined.Inventory2 // IconArchiveClose
+    val Unarchive = Icons.Outlined.Unarchive // IconArchiveOpen/恢复
+
+    // ---- dock（§6）----
+    val TokenUsage = Icons.Outlined.Storage // IconDatabase 14px
+    val ActivityStats = Icons.Outlined.Speed // IconGauge 14px
+
+    // ---- 设置 / 功能入口（§1）----
+    val More = Icons.Outlined.MoreHoriz // IconEllipsisOutline（横向三点）
+    val Settings = Icons.Outlined.Settings // IconSettingsOutline
+    val Crash = Icons.Outlined.BugReport
+    val Experiment = Icons.Outlined.Science // GLM 实验功能（保留）
+    val Close = Icons.Outlined.Close
+    val Check = Icons.Filled.Check
+}
+
+/** 规范 §3 常用尺寸：行内控件 14dp / 标题钮 16dp / 发送 16dp。 */
+object IconSize {
+    val inline = 14.dp
+    val title = 16.dp
+    val send = 16.dp
+}
+
+/**
+ * 统一图标入口：`DshIcon(DshIcons.Search, …)`。tint 必传（DshColors 语义色），
+ * size 默认 14dp（行内控件），带 Modifier 透传。
+ */
+@Composable
+fun DshIcon(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    size: Dp = IconSize.inline,
+    modifier: Modifier = Modifier,
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = modifier.size(size),
+    )
+}

@@ -1,14 +1,8 @@
 package cloud.chii.dshmobile.ui
 
-import android.content.Intent
-import android.widget.Toast
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,16 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,8 +36,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,37 +50,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.AppViewModel
-import cloud.chii.dshmobile.CrashHook
 import cloud.chii.dshmobile.SearchView
 import cloud.chii.dshmobile.data.SessionSummary
+import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.design.pressScale
-import cloud.chii.dshmobile.feature.glm.GlmExperimentDialog
 import cloud.chii.dshmobile.domain.DirectoryView
 import cloud.chii.dshmobile.domain.SessionGroup
 import cloud.chii.dshmobile.domain.displayTitle
 import cloud.chii.dshmobile.domain.pendingLabel
 import cloud.chii.dshmobile.domain.relativeTime
+import cloud.chii.dshmobile.ui.icons.DshIcon
+import cloud.chii.dshmobile.ui.icons.DshIcons
 
 /**
- * 半屏会话抽屉（结构重构：主页=最近会话，列表=半屏抽屉（对标原生侧栏））。
- * v0.6.0 全屏 SessionListScreen 的完整目录 UI 移植：
- *  - 组头折叠 / 搜索框（防抖 300ms，本地 + session/search 合并）/ 长按菜单（置顶/重命名/归档/复制）/
- *    状态徽标（等待审批 > 运行中/子智能体 > 已完成 > 空闲）/ 新会话按钮（搜索框旁）；
- *  - 半屏宽度适配：行高不变、搜索框占满宽、组头缩进收紧、model 标签列去掉；
- *  - 底部功能行：权限（PermissionPresetSheet，fix-picker 契约）+ GLM Key（输入对话框）；
- *  - 打开抽屉即触发一次权限目录加载（VM 内幂等，失败静默）。
+ * 半屏会话抽屉（对标原生侧栏，规范 §7 重样式）：
+ *  - header 36dp：搜索框 28dp 高（常驻、收窄，带清除钮）+ 28×28 新会话图标钮（AddComment，§3）；
+ *  - 会话行 32dp 高、圆角 md、水平 padding 8dp：StateDot → 标题 14sp → 尾部「相对时间 10sp
+ *    labelTertiary + pin（PushPin 12dp）」；resting 态只留 时间+pin（徽标/缓存读数不再常驻，
+ *    状态由行首 StateDot 颜色承载）；长按菜单保持：置顶 / 重命名 / 归档 / 复制会话 ID；
+ *  - 组头 36dp；选中/按压底色统一 c.hover（§附 interactive-bg-hover）；
+ *  - 已归档折叠区保留（归档行恢复唯一入口）；
+ *  - 底部唯一功能行「设置」（Settings 图标，§1）：权限 / 崩溃日志 / GLM 实验功能已迁入
+ *    SettingsScreen（ui/SettingsScreen.kt）。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -114,23 +104,10 @@ fun SessionDrawer(
     val completed by vm.completedUnread.collectAsStateWithLifecycle()
     val loading by vm.sessionsLoading.collectAsStateWithLifecycle()
     val error by vm.sessionsError.collectAsStateWithLifecycle()
-    val permissionOptions by vm.permissionOptions.collectAsStateWithLifecycle()
-    val permissionCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
-    val permissionLoading by vm.permissionLoading.collectAsStateWithLifecycle()
-    val permissionError by vm.permissionError.collectAsStateWithLifecycle()
-    val glmExperimentEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showPermissionSheet by remember { mutableStateOf(false) }
-    var showExperimentDialog by remember { mutableStateOf(false) }
-    // T3.2：崩溃日志导出（文件列表在打开对话框时枚举一次；清空后刷新）
-    val context = LocalContext.current
-    var showCrashDialog by remember { mutableStateOf(false) }
-    var crashFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
-
-    // 打开抽屉（组合建立）即加载权限目录一次（VM 幂等；失败静默）
-    LaunchedEffect(Unit) { vm.loadPermissions() }
+    var showSettings by remember { mutableStateOf(false) }
 
     // A5 防抖 300ms：query 停变 300ms 后触发（本地 + session/search 合并在 VM）
     LaunchedEffect(query) {
@@ -142,9 +119,9 @@ fun SessionDrawer(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // 顶部：搜索框占满宽 + 新会话图标按钮（搜索框旁）
+        // 顶部 header 36dp：搜索框（28dp 收窄）+ 新会话图标钮
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(36.dp).padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DrawerSearchField(
@@ -153,8 +130,8 @@ fun SessionDrawer(
                 onClear = { query = "" },
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onNewSession) {
-                Icon(Icons.Default.Add, contentDescription = "新会话", tint = c.labelPrimary)
+            IconButton(onClick = onNewSession, modifier = Modifier.size(28.dp)) {
+                DshIcon(DshIcons.NewChat, contentDescription = "新会话", tint = c.labelPrimary, size = 16.dp)
             }
         }
         HorizontalDivider(color = c.border)
@@ -169,9 +146,6 @@ fun SessionDrawer(
                 when {
                     searching -> DrawerSearchResults(
                         search = search!!,
-                        pendingBySession = pendingBySession,
-                        childRunningCounts = childRunning,
-                        completedUnread = completed,
                         onOpen = onOpenSession,
                     )
                     directory.groups.isEmpty() && !loading -> DrawerEmptyState(error = error)
@@ -194,43 +168,17 @@ fun SessionDrawer(
         }
 
         // 审查修复 A4：已归档折叠区——归档行默认隐藏后，取消归档原本无任何入口
-        // （对标原生 archivedFilter='only' 的恢复路径；归档行灰显不可打开）
         DrawerArchivedSection(
             sessions = sessions,
             archivedIds = archivedIds,
             onUnarchive = { vm.setArchived(it, false) },
         )
 
-        // 底部功能行（对标原生侧栏底部）：权限 / GLM Key
+        // 底部唯一功能行（§1 sidebar.settings）：设置页
         HorizontalDivider(color = c.border)
         DrawerActionRow(
-            icon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
-            label = "权限",
-            // 审查修复 A5：当前会话语义（/permission 作用于本会话，不是"新会话默认值"）；
-            // 审查修复 Minor18：目录未加载显示"—"，不露机器值
-            value = permissionOptions?.firstOrNull { it.value == permissionCurrent }?.name
-                ?: permissionCurrent?.takeIf { permissionOptions != null }
-                ?: "—",
-            onClick = {
-                vm.loadPermissions(force = true) // Minor10：失败可重试（幂等 flag 已回滚）
-                showPermissionSheet = true
-            },
-        )
-        // T3.2：崩溃日志（时间倒序 ≤20 个；目录无文件显示"无崩溃记录"）
-        DrawerActionRow(
-            icon = { Icon(Icons.Outlined.BugReport, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
-            label = "崩溃日志",
-            value = crashFiles.takeIf { it.isNotEmpty() }?.let { "${it.size} 条" } ?: "无崩溃记录",
-            onClick = {
-                crashFiles = CrashHook.listCrashFiles(context)
-                showCrashDialog = true
-            },
-        )
-        DrawerActionRow(
-            icon = { Icon(Icons.Outlined.Science, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp)) },
-            label = "实验功能",
-            value = if (glmExperimentEnabled) "GLM 额度 开" else "—",
-            onClick = { showExperimentDialog = true },
+            label = "设置",
+            onClick = { showSettings = true },
         )
         Spacer(Modifier.height(4.dp))
     }
@@ -247,82 +195,55 @@ fun SessionDrawer(
         )
     }
 
-    // 权限预设弹层（fix-picker 契约；danger-full-access 确认弹窗在 Sheet 内部处理）
-    if (showPermissionSheet) {
-        PermissionPresetSheet(
-            current = permissionCurrent,
-            options = permissionOptions.orEmpty(),
-            loading = permissionLoading,
-            error = permissionError,
-            onSelect = { value ->
-                vm.selectPermission(value)
-                showPermissionSheet = false
-            },
-            onDismiss = { showPermissionSheet = false },
-        )
-    }
-
-    // T5.1（D-GLM）：GLM Key 对话框移入实验功能对话框（feature/glm），默认关闭不出现
-    if (showExperimentDialog) {
-        GlmExperimentDialog(
-            vm = vm,
-            onDismiss = { showExperimentDialog = false },
-        )
-    }
-
-    // T3.2：崩溃日志对话框（条目点击 ACTION_SEND 分享文本；"清空"删全部）
-    if (showCrashDialog) {
-        CrashLogDialog(
-            files = crashFiles,
-            onShare = { file ->
-                val text = CrashHook.readCrashFile(file) ?: return@CrashLogDialog
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, file.name)
-                            putExtra(Intent.EXTRA_TEXT, text)
-                        },
-                        "分享崩溃日志",
-                    ),
-                )
-            },
-            onClear = {
-                CrashHook.clearCrashFiles(context)
-                crashFiles = CrashHook.listCrashFiles(context)
-            },
-            onDismiss = { showCrashDialog = false },
-        )
+    // 设置页（§1）：权限 / 崩溃日志 / GLM 实验功能已迁入
+    if (showSettings) {
+        SettingsScreen(vm = vm, onDismiss = { showSettings = false })
     }
 }
 
-// ---- 顶部搜索框（占满可用宽；有词时给清除按钮）----
+// ---- 顶部搜索框（§7：28dp 高收窄；有词时给清除钮）----
 
 @Composable
 private fun DrawerSearchField(query: String, onQuery: (String) -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        placeholder = { Text("搜索会话", style = MaterialTheme.typography.bodyMedium, color = c.labelTertiary) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = c.labelTertiary) },
-        trailingIcon = if (query.isNotEmpty()) {
-            { IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "清除搜索", tint = c.labelTertiary) } }
-        } else null,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.labelPrimary),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            cursorColor = c.brandPrimary,
-        ),
-        modifier = modifier.fillMaxWidth(),
-    )
+    Row(
+        modifier = modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(DshRadius.sm))
+            .background(c.hover)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DshIcon(DshIcons.Search, contentDescription = null, tint = c.labelTertiary)
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text("搜索会话", fontSize = 13.sp, lineHeight = 18.sp, color = c.labelTertiary, maxLines = 1)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = c.labelPrimary),
+                cursorBrush = SolidColor(c.brandPrimary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            DshIcon(
+                DshIcons.Close,
+                contentDescription = "清除搜索",
+                tint = c.labelTertiary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onClear)
+                    .padding(2.dp),
+            )
+        }
+    }
 }
 
-// ---- 分组列表（组头折叠 + 会话行；组头缩进收紧适配半屏）----
+// ---- 分组列表（组头折叠 + 会话行；§7 行 32dp / 组头 36dp / 无行分隔线）----
 
 @Composable
 private fun DrawerGroupedList(
@@ -339,7 +260,6 @@ private fun DrawerGroupedList(
     onUnarchive: (String) -> Unit,
     onRenameRequest: (String, String) -> Unit,
 ) {
-    val c = DshTheme.colors
     // 展开/折叠是视图态（组 key → 展开?；默认展开，同 Web 浏览器）
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     // 相对时间的 30s 心跳
@@ -380,26 +300,23 @@ private fun DrawerGroupedList(
                         onUnarchive = { onUnarchive(s.sessionId) },
                         onRenameRequest = { onRenameRequest(s.sessionId, displayTitle(s)) },
                     )
-                    Box(
-                        Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp)
-                            .background(c.border),
-                    )
                 }
             }
         }
     }
 }
 
-/** 组头行：展开/折叠箭头 + 组名（当前组 brand 高亮）+ 会话数；半屏适配缩进收紧（12dp → 8dp）。 */
+/** 组头行（§7：36dp 高）：展开/折叠箭头 + 组名（当前组 brand 高亮）+ 会话数。 */
 @Composable
 private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, containsCurrent: Boolean, onToggle: () -> Unit) {
     val c = DshTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (containsCurrent) c.sidebarActive else Color.Transparent)
+            .height(36.dp)
+            .background(if (containsCurrent) c.hover else Color.Transparent)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -427,7 +344,7 @@ private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, contain
     }
 }
 
-// ---- 会话行（状态点 + 标题 + 相对时间 + 尾部徽标 + 长按菜单；行高不变，model 标签列去掉）----
+// ---- 会话行（§7：32dp 高、圆角 md、水平 padding 8dp；resting = 时间 10sp + pin）----
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -465,7 +382,9 @@ private fun DrawerSessionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (isCurrent) c.hover else Color.Transparent) // 当前行微高亮（§6.2 hover）
+                .height(32.dp)
+                .clip(RoundedCornerShape(DshRadius.md))
+                .background(if (isCurrent) c.hover else Color.Transparent) // 选中/按压统一 c.hover（§附）
                 .pressScale(interaction) // §7.1 pressScale 0.97
                 .combinedClickable(
                     interactionSource = interaction,
@@ -473,68 +392,31 @@ private fun DrawerSessionRow(
                     onClick = onOpen,
                     onLongClick = { menuOpen = true }, // A6 长按菜单
                 )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (s.blank) "新会话" else displayTitle(s), // blank 行本地化（同 Web row.newSession）
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = c.labelPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = relativeTime(s.updatedAt, nowMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.labelTertiary,
-                    )
-                    s.usage?.cacheHitPercent?.let {
-                        Text(
-                            text = "缓存 %.0f%%".format(java.util.Locale.US, it),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.labelTertiary,
-                        )
-                    }
-                    s.usage?.let {
-                        Text(
-                            text = "↗ ${cloud.chii.dshmobile.ui.components.formatTokens(it.totalTokens)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.labelTertiary,
-                        )
-                    }
-                    // 半屏适配：model 标签列去掉（宽度让给标题与徽标）
-                }
-            }
-            // 尾部徽标列（A6/A7/A8/A10）
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (pendingKind != null) {
-                    Text(
-                        text = pendingLabel(pendingKind) ?: "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.warn,
-                    )
-                }
-                if (childRunning > 0) {
-                    Text(
-                        text = "$childRunning 个子智能体",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.done,
-                    )
-                }
-                // 对标 Rows.tsx：completed 只在 pending/running/子智能体全空时展示
-                if (completed && pendingKind == null && !s.running && childRunning == 0) {
-                    Text(
-                        text = "已完成",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.success,
-                    )
-                }
-                if (pinned) DrawerPinIcon(color = c.labelSecondary) // A6 置顶图钉
+            Text(
+                text = if (s.blank) "新会话" else displayTitle(s), // blank 行本地化（同 Web row.newSession）
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = c.labelPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            // rowResting（§7 默认显示）：相对时间 10sp labelTertiary + pin 指示
+            Text(
+                text = relativeTime(s.updatedAt, nowMs),
+                fontSize = 10.sp,
+                lineHeight = 16.sp,
+                color = c.labelTertiary,
+                maxLines = 1,
+            )
+            if (pinned) {
+                Spacer(Modifier.width(4.dp))
+                DshIcon(DshIcons.Pin, contentDescription = "已置顶", tint = c.labelSecondary, size = 12.dp)
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -555,21 +437,18 @@ private fun DrawerSessionRow(
                 onClick = {
                     menuOpen = false
                     clipboard.setText(AnnotatedString(s.sessionId))
-                    Toast.makeText(context, "已复制会话 ID", Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, "已复制会话 ID", android.widget.Toast.LENGTH_SHORT).show()
                 },
             )
         }
     }
 }
 
-// ---- 搜索结果（A5）----
+// ---- 搜索结果（A5；§7 行高对齐：32dp、时间 10sp）----
 
 @Composable
 private fun DrawerSearchResults(
     search: SearchView,
-    pendingBySession: Map<String, String>,
-    childRunningCounts: Map<String, Int>,
-    completedUnread: Set<String>,
     onOpen: (String) -> Unit,
 ) {
     val c = DshTheme.colors
@@ -603,14 +482,7 @@ private fun DrawerSearchResults(
             items(search.rows, key = { it.sessionId }) { row ->
                 DrawerSearchRowItem(
                     row = row,
-                    pendingKind = pendingBySession[row.sessionId],
-                    childRunning = childRunningCounts[row.sessionId] ?: 0,
-                    completed = row.sessionId in completedUnread,
                     onOpen = { onOpen(row.sessionId) },
-                )
-                Box(
-                    Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp)
-                        .background(c.border),
                 )
             }
         }
@@ -620,62 +492,39 @@ private fun DrawerSearchResults(
 @Composable
 private fun DrawerSearchRowItem(
     row: cloud.chii.dshmobile.domain.SearchRow,
-    pendingKind: String?,
-    childRunning: Int,
-    completed: Boolean,
     onOpen: () -> Unit,
 ) {
     val c = DshTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val dotColor = when {
-        pendingKind != null -> c.warn
-        childRunning > 0 -> c.done
-        completed -> c.success
-        else -> c.labelTertiary
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(32.dp)
+            .clip(RoundedCornerShape(DshRadius.md))
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(c.labelTertiary))
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = row.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.labelPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = row.groupLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.labelSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (pendingKind != null) {
-                    Text(pendingLabel(pendingKind) ?: "", style = MaterialTheme.typography.labelSmall, color = c.warn)
-                }
-                if (childRunning > 0) {
-                    Text("$childRunning 个子智能体", style = MaterialTheme.typography.labelSmall, color = c.done)
-                }
-            }
-            row.snippet?.takeIf { it.isNotBlank() }?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.labelTertiary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            text = row.title,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = c.labelPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = row.groupLabel,
+            fontSize = 10.sp,
+            lineHeight = 16.sp,
+            color = c.labelTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -695,9 +544,10 @@ private fun DrawerArchivedSection(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .height(36.dp)
+                .clip(RoundedCornerShape(DshRadius.md))
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -742,13 +592,11 @@ private fun DrawerArchivedSection(
     }
 }
 
-// ---- 底部功能行（权限 / GLM Key）----
+// ---- 底部功能行（§1 sidebar.settings：设置页唯一入口）----
 
 @Composable
 private fun DrawerActionRow(
-    icon: @Composable () -> Unit,
     label: String,
-    value: String?,
     onClick: () -> Unit,
 ) {
     val c = DshTheme.colors
@@ -756,12 +604,13 @@ private fun DrawerActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(36.dp)
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon()
+        DshIcon(DshIcons.Settings, contentDescription = null, tint = c.labelSecondary, size = 16.dp)
         Spacer(Modifier.width(10.dp))
         Text(
             text = label,
@@ -769,16 +618,6 @@ private fun DrawerActionRow(
             color = c.labelPrimary,
             modifier = Modifier.weight(1f),
         )
-        value?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelSmall,
-                color = c.labelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(4.dp))
         Icon(
             Icons.Default.KeyboardArrowDown,
             contentDescription = null,
@@ -788,7 +627,7 @@ private fun DrawerActionRow(
     }
 }
 
-// ---- 空态 / 重命名 / GLM Key 对话框 / 图钉 ----
+// ---- 空态 / 重命名 ----
 
 @Composable
 private fun DrawerEmptyState(error: String?) {
@@ -806,7 +645,7 @@ private fun DrawerEmptyState(error: String?) {
 private fun DrawerRenameDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     val c = DshTheme.colors
     var text by remember { mutableStateOf(initial) }
-    AlertDialog(
+    androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("重命名会话", color = c.labelPrimary) },
         text = {
@@ -835,95 +674,4 @@ private fun DrawerRenameDialog(initial: String, onDismiss: () -> Unit, onConfirm
         },
         containerColor = c.bgLayer,
     )
-}
-
-/** GLM Key 输入对话框已移至 feature/glm/GlmExperimentDialog.kt（T5.1，决策 D-GLM）。 */
-
-// ---- T3.2：崩溃日志对话框（列表条目=文件名+大小，点击分享；"清空"删全部）----
-
-@Composable
-private fun CrashLogDialog(
-    files: List<java.io.File>,
-    onShare: (java.io.File) -> Unit,
-    onClear: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val c = DshTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("崩溃日志", color = c.labelPrimary) },
-        text = {
-            if (files.isEmpty()) {
-                Text("无崩溃记录", style = MaterialTheme.typography.bodyMedium, color = c.labelSecondary)
-            } else {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    files.forEach { file ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onShare(file) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.labelPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = formatCrashFileSize(file.length()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.labelTertiary,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭", color = c.brandPrimary) }
-        },
-        dismissButton = if (files.isNotEmpty()) {
-            {
-                TextButton(onClick = onClear) { Text("清空", color = c.warn) }
-            }
-        } else null,
-        containerColor = c.bgLayer,
-    )
-}
-
-/** 崩溃文件大小（B/KB/MB，一位小数省略 .0）。 */
-private fun formatCrashFileSize(bytes: Long): String = when {
-    bytes >= 1 shl 20 -> "%.1f MB".format(java.util.Locale.US, bytes / 1048576.0)
-    bytes >= 1 shl 10 -> "%.1f KB".format(java.util.Locale.US, bytes / 1024.0)
-    else -> "$bytes B"
-}
-
-// ---- 置顶图钉（core 图标集无 PushPin，Canvas 画 12dp 小钉）----
-
-@Composable
-private fun DrawerPinIcon(color: Color, size: Dp = 12.dp) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        // 钉帽
-        drawCircle(color, radius = w * 0.30f, center = Offset(w * 0.5f, h * 0.28f))
-        // 钉肩（三角）
-        val path = Path().apply {
-            moveTo(w * 0.14f, h * 0.40f)
-            lineTo(w * 0.86f, h * 0.40f)
-            lineTo(w * 0.5f, h * 0.66f)
-            close()
-        }
-        drawPath(path, color)
-        // 针杆
-        drawLine(color, Offset(w * 0.5f, h * 0.66f), Offset(w * 0.5f, h * 0.96f), strokeWidth = w * 0.10f)
-    }
 }

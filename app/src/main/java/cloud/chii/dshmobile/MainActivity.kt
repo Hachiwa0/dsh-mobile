@@ -59,7 +59,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DshTheme {
+            // §1 设置「外观」：亮 / 暗 / 跟随系统（UiPrefs 持久化，默认跟随系统）
+            val appearance by cloud.chii.dshmobile.store.UiPrefs.appearance.collectAsStateWithLifecycle()
+            val dark = when (appearance) {
+                cloud.chii.dshmobile.store.UiPrefs.Appearance.Light -> false
+                cloud.chii.dshmobile.store.UiPrefs.Appearance.Dark -> true
+                cloud.chii.dshmobile.store.UiPrefs.Appearance.System -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            DshTheme(darkTheme = dark) {
                 Surface(modifier = Modifier.fillMaxSize(), color = DshTheme.colors.bgBase) {
                     val paired by vm.paired.collectAsStateWithLifecycle()
                     val screen by vm.screen.collectAsStateWithLifecycle()

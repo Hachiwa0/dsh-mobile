@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.PendingImage
@@ -228,17 +229,21 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 Column {
-                    if (conn == ConnState.Reconnecting || conn == ConnState.Offline) {
+                    if (conn == ConnState.Offline) {
                         ConnStrip(conn)
                     }
                     // C1 集成（已接线）：顶栏子智能体 chip + 点击开目录弹层；
                     // 顶栏左侧 menu 开半屏抽屉（列表入口唯一）
-                    ChatTopBar(
-                        title = chatMeta.title,
-                        subagentChip = subagentChip,
-                        onOpenSubagents = { vm.openSubagentSheet() },
-                        onOpenDrawer = { scope.launch { drawerState.open() } },
-                    )
+                ChatTopBar(
+                    title = chatMeta.title,
+                    conn = conn,
+                    dshAddress = vm.gateway?.baseUrl,
+                    onRefreshSessions = { vm.refreshSessions() },
+                    onForgetPairing = { vm.forgetPairing() }, // 重新配对：forgetPairing → PairScreen
+                    subagentChip = subagentChip,
+                    onOpenSubagents = { vm.openSubagentSheet() },
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                )
                 }
             },
         ) { pad ->
@@ -495,29 +500,34 @@ private fun ComposerZone(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
 
-        // 规范 §6：composer 卡片下方居中 dock（ContextMeter + 活动/用量 pills，gap 12/minHeight 22）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ContextMeter(
-                contextUsed = usage.used,
-                contextWindow = usage.window,
-                breakdown = null,
-            )
-            ComposerDock(
-                usage = usage.usage,
-                contextUsed = usage.used,
-                contextWindow = usage.window,
-                stats = stats,
-                // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
-                breakdown = null,
-            )
+        // 规范 §6：composer 卡片下方居中 dock（ContextMeter + 活动/用量 pills，gap 12/minHeight 22）；
+        // §1 设置「统计胶囊」：Hidden → 整行不渲染；Compact → pills 只留 icon+数字（由 ComposerDock 尊重）
+        val capsule by cloud.chii.dshmobile.store.UiPrefs.statsCapsule.collectAsStateWithLifecycle()
+        if (capsule != cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ContextMeter(
+                    contextUsed = usage.used,
+                    contextWindow = usage.window,
+                    breakdown = null,
+                )
+                ComposerDock(
+                    usage = usage.usage,
+                    contextUsed = usage.used,
+                    contextWindow = usage.window,
+                    stats = stats,
+                    // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
+                    breakdown = null,
+                    capsule = capsule,
+                )
+            }
         }
     }
 }
@@ -620,7 +630,7 @@ private fun ComposerBar(
     )
 }
 
-/** 顶部连接状态条（§8.1：inline，不弹窗）。 */
+/** 顶部连接状态细条（§8：仅 Disconnected/Offline 时保留；Reconnecting 由 ConnectionChip 表达）。 */
 @Composable
 private fun ConnStrip(conn: ConnState) {
     val c = DshTheme.colors
@@ -638,14 +648,18 @@ private fun ConnStrip(conn: ConnState) {
 }
 
 /**
- * 顶栏（结构重构）：menu（开半屏抽屉，替代原返回键语义）+ 标题 + 子智能体 chip。
- * 对标原生：顶栏只剩标题 —— UsageBar 已移除，用量胶囊停靠在 composer 上方 StatsDock；
- * 返回键语义 = 打开抽屉（移动端"返回=列表"）。
+ * 顶栏（§8 重样式）：menu（开半屏抽屉）+ 标题 14sp/weight500 + 右上 headerUtilities
+ * （子智能体 chip 在左 → ConnectionChip 在右；BoxWithConstraints：<360dp 两 chip 上下排）。
+ * ConnStrip 仅 Disconnected（Offline）时保留细条（Reconnecting 交给 ConnectionChip 表达）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatTopBar(
     title: String?,
+    conn: ConnState,
+    dshAddress: String?,
+    onRefreshSessions: () -> Unit,
+    onForgetPairing: () -> Unit,
     subagentChip: cloud.chii.dshmobile.domain.SubagentChipState? = null,
     onOpenSubagents: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
@@ -660,40 +674,149 @@ private fun ChatTopBar(
         title = {
             Text(
                 text = title?.ifBlank { null } ?: "会话",
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = 14.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, // §8 标题 14px/500
+                lineHeight = 20.sp,
                 color = c.labelPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         },
         actions = {
-            // C1：子智能体 chip（对标原生 header actions 的 "{count} subagent"）：
-            // 显示「N 个子智能体」，运行中>0 加运行点；无子会话不渲染。
-            if (subagentChip != null) {
-                val interaction = remember { MutableInteractionSource() }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(DshRadius.pill))
-                        .background(c.bgLayer)
-                        .clickable(interactionSource = interaction, indication = null, onClick = onOpenSubagents)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (subagentChip.running > 0) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(c.done))
-                        Spacer(Modifier.width(5.dp))
+            // §8：headerUtilities——子智能体 chip 在左、ConnectionChip 在右；
+            // 容器 <360dp 时上下排（Column 靠右），否则同行。
+            BoxWithConstraints {
+                val stacked = maxWidth < 360.dp
+                val chips = @Composable {
+                    if (subagentChip != null) {
+                        SubagentChip(subagentChip, onOpenSubagents)
+                        Spacer(Modifier.width(4.dp))
                     }
-                    Text(
-                        text = "${subagentChip.total} 个子智能体",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (subagentChip.running > 0) c.brand else c.labelSecondary,
-                        maxLines = 1,
-                    )
+                    ConnectionChip(conn, dshAddress, onRefreshSessions, onForgetPairing)
                 }
-                Spacer(Modifier.width(4.dp))
+                if (stacked) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) { chips() }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) { chips() }
+                }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bgBase),
+    )
+}
+
+/** C1 子智能体 chip（「N 个子智能体」，运行中>0 加运行点；无子会话不渲染）。 */
+@Composable
+private fun SubagentChip(
+    subagentChip: cloud.chii.dshmobile.domain.SubagentChipState,
+    onOpenSubagents: () -> Unit,
+) {
+    val c = DshTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(DshRadius.pill))
+            .background(c.bgLayer)
+            .clickable(interactionSource = interaction, indication = null, onClick = onOpenSubagents)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (subagentChip.running > 0) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(c.done))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            text = "${subagentChip.total} 个子智能体",
+            fontSize = 12.sp,
+            color = if (subagentChip.running > 0) c.brand else c.labelSecondary,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * ConnectionChip（§8）：8dp 状态点 + 12sp「已连接 / 重连中… / 已断开」，
+ * 色 = labelTertiary / warn / error；点按弹连接设置对话框。
+ */
+@Composable
+private fun ConnectionChip(
+    conn: ConnState,
+    dshAddress: String?,
+    onRefreshSessions: () -> Unit,
+    onForgetPairing: () -> Unit,
+) {
+    val c = DshTheme.colors
+    var showDialog by remember { mutableStateOf(false) }
+    val (dot, label, color) = when (conn) {
+        ConnState.Live, ConnState.Idle -> Triple(true, "已连接", c.labelTertiary)
+        ConnState.Connecting, ConnState.Reconnecting -> Triple(false, "重连中…", c.warn)
+        ConnState.Offline -> Triple(false, "已断开", c.error)
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(DshRadius.pill))
+            .background(c.bgLayer)
+            .clickable(interactionSource = interaction, indication = null) { showDialog = true }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (dot) color else color.copy(alpha = 0.6f)),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 12.sp, color = color, maxLines = 1)
+    }
+    if (showDialog) {
+        ConnectionSettingsDialog(
+            dshAddress = dshAddress,
+            onRefresh = { showDialog = false; onRefreshSessions() },
+            onForgetPairing = { showDialog = false; onForgetPairing() },
+            onDismiss = { showDialog = false },
+        )
+    }
+}
+
+/** 连接设置对话框（§8）：当前 DSH 地址 + 重新配对（forgetPairing）+ 刷新（refreshSessions）。 */
+@Composable
+private fun ConnectionSettingsDialog(
+    dshAddress: String?,
+    onRefresh: () -> Unit,
+    onForgetPairing: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = DshTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("连接设置", color = c.labelPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("当前 DSH 地址", style = MaterialTheme.typography.bodySmall, color = c.labelSecondary)
+                Text(
+                    dshAddress ?: "—",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.labelPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onRefresh) { Text("刷新", color = c.brandPrimary) }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                TextButton(onClick = onForgetPairing) { Text("重新配对", color = c.error) }
+                TextButton(onClick = onDismiss) { Text("关闭", color = c.labelSecondary) }
+            }
+        },
+        containerColor = c.bgLayer,
     )
 }
 

@@ -110,5 +110,6 @@ class DshMobileApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashHook.install(this)
+        cloud.chii.dshmobile.store.UiPrefs.install(this) // §1 设置：外观 / 统计胶囊偏好的持久化
     }
 }

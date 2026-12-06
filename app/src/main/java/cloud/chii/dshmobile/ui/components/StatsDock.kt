@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.feature.glm.GlmQuotaView
 import cloud.chii.dshmobile.feature.glm.fmtPct
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.ui.icons.DshIcons
 import cloud.chii.dshmobile.domain.ContextBreakdownView
 import cloud.chii.dshmobile.domain.SessionStatsView
 import cloud.chii.dshmobile.model.Usage
@@ -57,23 +56,31 @@ fun ComposerDock(
     stats: SessionStatsView?,      // null 隐藏活动胶囊
     breakdown: ContextBreakdownView?, // 上下文三段构成（由 ContextMeter 消费；本参数保留于集成契约）
     modifier: Modifier = Modifier,
+    capsule: cloud.chii.dshmobile.store.UiPrefs.StatsCapsule = cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Full, // §1 设置：统计胶囊显示
 ) {
+    if (capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) return // 设置页「隐藏」→ dock 整体不渲染
+    val compact = capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Compact // 紧凑：只留 icon + 数字
     Row(
         modifier = modifier.heightIn(min = 22.dp), // §6 minHeight 22
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp), // §6 gap 12
     ) {
-        ActivityPill(stats)
-        UsagePillView(usage)
+        ActivityPill(stats, compact)
+        UsagePillView(usage, compact)
     }
 }
 
 // ==================== 活动胶囊（ActivityPill，StatsPills.tsx:251） ====================
 
 @Composable
-private fun ActivityPill(stats: SessionStatsView?) {
+private fun ActivityPill(stats: SessionStatsView?, compact: Boolean = false) {
     if (stats == null || stats.steps <= 0) return
     val counts = "${stats.turns} 轮 ${stats.steps} 步"
+    // 紧凑模式（§1）：只留 icon + 数字（轮/步合并计数）
+    if (compact) {
+        DockPill(icon = DshIcons.ActivityStats, text = "${stats.turns}/${stats.steps}")
+        return
+    }
     // 近似速度：decodeTokens / (llmMs/1000)（decodeMs≈llmMs；decodeMs<=0 时不显示速度，StatsPills 同款）
     val speed = if (stats.llmMs > 0 && stats.decodeTokens > 0) {
         "${formatTokensPerSecond(stats.decodeTokens * 1000.0 / stats.llmMs)} tok/s"
@@ -85,10 +92,10 @@ private fun ActivityPill(stats: SessionStatsView?) {
     }
     // 无一行可显示时维持纯读数（StatsPills.tsx:262：不打开放空弹窗）
     if (rows.isEmpty()) {
-        DockPill(icon = Icons.Outlined.Speed, text = listOfNotNull(counts, speed).joinToString(" · "))
+        DockPill(icon = DshIcons.ActivityStats, text = listOfNotNull(counts, speed).joinToString(" · "))
         return
     }
-    DockPill(icon = Icons.Outlined.Speed, text = listOfNotNull(counts, speed).joinToString(" · "), title = "会话统计", titleValue = counts) {
+    DockPill(icon = DshIcons.ActivityStats, text = listOfNotNull(counts, speed).joinToString(" · "), title = "会话统计", titleValue = counts) {
         rows.forEach { DataRow(it.first, it.second) }
     }
 }
@@ -96,12 +103,16 @@ private fun ActivityPill(stats: SessionStatsView?) {
 // ==================== 用量胶囊（UsagePill，StatsPills.tsx:297） ====================
 
 @Composable
-private fun UsagePillView(usage: Usage?) {
+private fun UsagePillView(usage: Usage?, compact: Boolean = false) {
     if (usage == null) return
     val billed = billedInput(usage)
     // 门控同 StatsPills.tsx:302：所有步骤都没产生计费（如请求全失败）→ 无用量胶囊
     if (billed == 0L && usage.output == 0L) return
     val total = billed + usage.output
+    if (compact) { // 紧凑模式（§1）：只留 icon + 总量数字
+        DockPill(icon = DshIcons.TokenUsage, text = formatTokens(total))
+        return
+    }
     val hit = formatCacheHitPercent(usage.cacheRead, billed)
     val label = buildString {
         append(formatTokens(total)); append(" tok")
@@ -114,7 +125,7 @@ private fun UsagePillView(usage: Usage?) {
         if (usage.cacheWrite != 0L) add("缓存写入" to formatExactTokens(usage.cacheWrite))
         add("输出" to formatExactTokens(usage.output))
     }
-    DockPill(icon = Icons.Outlined.Storage, text = label, title = "Token 用量", titleValue = formatExactTokens(total)) {
+    DockPill(icon = DshIcons.TokenUsage, text = label, title = "Token 用量", titleValue = formatExactTokens(total)) {
         rows.forEach { DataRow(it.first, it.second) }
     }
 }

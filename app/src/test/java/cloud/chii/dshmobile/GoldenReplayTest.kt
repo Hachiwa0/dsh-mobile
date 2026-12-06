@@ -107,8 +107,9 @@ class GoldenReplayTest {
         "user/message", "assistant/message", "tool/call", "tool/result",
         "step/start", "step/end", "turn/start", "turn/end",
         "command/run", "command/done", "compaction/summary", "session/title",
-        // ---- 任务 1.3（阶段 1.3）新增分支 ----
-        "plan/mode", "todo/write", "goal/change", // steering 无独立 wire 类型（user/message 分支内判定）
+        // ---- 任务 1.3（阶段 1.3）新增分支（A8 决策后 plan/mode、todo/write 分支已删：
+        //      事件由 store 层投影承载，transcript 零产出——两份 golden 均不含这两类事件）----
+        "goal/change", // steering 无独立 wire 类型（user/message 分支内判定）
         "system/message", "developer/message", "model/selection", "permission/preset",
         "approval/asked", "approval/decided", "assistant/attempt", "llm/retry",
         "image/offload", "job/registered", "job/settled", "schedule/change", "subagent/catalog",
@@ -221,18 +222,17 @@ class GoldenReplayTest {
             is ChatItem.TriggerRow -> "${it.key}|TriggerRow|${it.label}"
             is ChatItem.System -> "${it.key}|System|${it.text.take(40)}"
             is ChatItem.AttachmentImage -> "${it.key}|AttachmentImage|${it.attachmentId}"
-            // ---- 任务 1.3（阶段 1.3）新增类型 ----
+            // ---- 任务 1.3（阶段 1.3）新增类型（A8 后 PlanModeRow/TodoCard 已删）----
             is ChatItem.SteeringRow -> "${it.key}|SteeringRow|${it.text}"
-            is ChatItem.PlanModeRow -> "${it.key}|PlanModeRow|${it.active}"
-            is ChatItem.TodoCard -> {
-                val done = it.todos.count { t -> t.status == "completed" }
-                val doing = it.todos.count { t -> t.status == "in_progress" }
-                val pending = it.todos.count { t -> t.status == "pending" }
-                "${it.key}|TodoCard|完成$done 进行$doing 待办$pending|" +
-                    it.todos.joinToString("§") { t -> "${t.status}:${t.content}" }
-            }
             is ChatItem.GoalRow -> "${it.key}|GoalRow|${it.operation}:${it.objective ?: "-"}"
             is ChatItem.NoteRow -> "${it.key}|NoteRow|${it.nodeKind}|${it.text}"
+            // ---- A8/A2 后新增类型 ----
+            is ChatItem.ApprovalGroup -> "${it.key}|ApprovalGroup|${it.rows.size}"
+            is ChatItem.GoalGroup -> "${it.key}|GoalGroup|${it.rows.size}"
+            is ChatItem.RetryCard -> "${it.key}|RetryCard|turn${it.turn}|${it.attempts.size}|${it.settled}"
+            is ChatItem.JobCard -> "${it.key}|JobCard|${it.label}|${it.status}|${it.detail ?: "-"}"
+            is ChatItem.ScheduleCard -> "${it.key}|ScheduleCard|${it.operation}|${it.scheduleJson != null}"
+            is ChatItem.SubagentCatalogCard -> "${it.key}|SubagentCatalogCard|${it.children.size}"
             // 任务 4.7：turn 尾变更文件卡（DeliverablesCard）。快照分支只为 when 穷尽性补齐——
             // 两份 golden 都不含 write/edit/apply_patch 工具调用（public-deflate 只有 bash，
             // 已核实：grep 工具名仅命中 request/header 工具表与 bash 一例），reducer 的
@@ -298,12 +298,14 @@ class GoldenReplayTest {
         // 1796366524925-1796366520824≈4.1s）；最后一条是助手消息「完成」；无 Error 状态行）
         assertEquals(
             listOf(
-                // 任务 1.3：system/message 现在落 System 行；job/registered|settled 同 key 结算为一行
+                // 任务 1.3：system/message 现在落 System 行；job/registered|settled 同 key 结算为一行。
+                // A2.2 golden 变化：job 行由 NoteRow 小行升级为 JobCard 实卡
+                //（label/status/detail 字段化；文案拆分改在 renderer，快照投影字段随之更新）
                 "sys8|System|You are an AI agent powered by DeepSeek ",
                 "u9|User|请用 bash 工具执行 `ls -la` 查看当前目录，然后只回复两个字：完成",
                 "a18|Assistant|reasoning:The user wants me to§tool-call:bash:call_13abd3767eb5416eb6beb9fb",
                 "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done",
-                "jobbash-86e9eceed2dd44c0|NoteRow|job|后台任务：ls -la [bash] → 已完成（exit code: 0）",
+                "jobbash-86e9eceed2dd44c0|JobCard|ls -la|completed|exit code: 0",
                 "a25|Assistant|text:完成",
             ),
             snapshotOf(rp.items),
@@ -381,11 +383,9 @@ class GoldenReplayTest {
             NodeKeys.USER, NodeKeys.ASSISTANT_STEP, NodeKeys.TOOL_CALL,
             NodeKeys.PROCESS_GROUP, NodeKeys.COMMAND, NodeKeys.COMPACTION,
             NodeKeys.TRIGGER, NodeKeys.SYSTEM, NodeKeys.ATTACHMENT_IMAGE,
-            // 任务 1.3（阶段 1.3）新增 kind
-            NodeKeys.STEERING, NodeKeys.PLAN_MODE, NodeKeys.TODO, NodeKeys.GOAL,
-            NodeKeys.MODEL_SELECTION, NodeKeys.PERMISSION_PRESET, NodeKeys.APPROVAL,
-            NodeKeys.MODEL_RETRY, NodeKeys.IMAGE_OFFLOAD, NodeKeys.JOB,
-            NodeKeys.SCHEDULE, NodeKeys.SUBAGENT_CATALOG,
+            // 任务 1.3（阶段 1.3）新增 kind（A8 决策后回落：删 5 个自造 kind，见 COVERAGE 登记）
+            NodeKeys.STEERING, NodeKeys.GOAL, NodeKeys.APPROVAL,
+            NodeKeys.MODEL_RETRY, NodeKeys.JOB, NodeKeys.SCHEDULE, NodeKeys.SUBAGENT_CATALOG,
         )
         for (name in listOf("local-follow.jsonl", "public-deflate-tool-follow.jsonl")) {
             val kinds = replay(name).nodes.map { it.kind }.toSet()

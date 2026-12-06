@@ -33,16 +33,59 @@ object ChatNodeFolder {
         is ChatItem.AttachmentImage -> NodeKeys.ATTACHMENT_IMAGE // S3.6 图片引用
         // ---- 任务 1.3（阶段 1.3）新增事件分支 ----
         is ChatItem.SteeringRow -> NodeKeys.STEERING
-        is ChatItem.PlanModeRow -> NodeKeys.PLAN_MODE
-        is ChatItem.TodoCard -> NodeKeys.TODO
+        // ---- A8 决策后保留的乙类（降噪）与 A2 实卡 payload ----
         is ChatItem.GoalRow -> NodeKeys.GOAL
-        // NoteRow 一个类型承载多个 node kind，kind 由字段给出（见 ChatItem.NoteRow 注释）
-        is ChatItem.NoteRow -> item.nodeKind
+        is ChatItem.ApprovalGroup -> NodeKeys.APPROVAL // 投影层折叠产物（kind 不变，仅换 payload）
+        is ChatItem.GoalGroup -> NodeKeys.GOAL
+        is ChatItem.NoteRow -> item.nodeKind // A8 后仅剩 APPROVAL 一类（见 NoteRow 注释）
+        is ChatItem.RetryCard -> NodeKeys.MODEL_RETRY
+        is ChatItem.JobCard -> NodeKeys.JOB
+        is ChatItem.ScheduleCard -> NodeKeys.SCHEDULE
+        is ChatItem.SubagentCatalogCard -> NodeKeys.SUBAGENT_CATALOG
         // 任务 4.7：turn 尾变更文件卡（原生 turn-tail 节点的 reducer 产物形态）
         is ChatItem.DeliverablesCard -> NodeKeys.TURN_TAIL
     }
 
-    /** 纯投影：ChatItem 序列 → ChatNode 序列（key 顺序一一对应，payload = 原 item）。 */
-    fun project(items: List<ChatItem>): List<ChatNode> =
-        items.map { ChatNode(key = it.key, kind = kindOf(it), payload = it) }
+    /**
+     * 纯投影：ChatItem 序列 → ChatNode 序列（key 顺序一一对应，payload = 原 item）。
+     * A8 乙类降噪：连续同类（APPROVAL / GOAL）记录 ≥2 条时合并为一张 [ChatItem.ApprovalGroup]
+     * / [ChatItem.GoalGroup] 节点（kind 不变、key 取首条），默认折叠渲染——reducer 产物与
+     * golden 快照不受影响（合并只发生在投影层）。单条出现不合并（保留原 payload）。
+     */
+    fun project(items: List<ChatItem>): List<ChatNode> {
+        val out = ArrayList<ChatNode>(items.size)
+        var i = 0
+        while (i < items.size) {
+            val item = items[i]
+            val kind = kindOf(item)
+            val mergeable = (item is ChatItem.NoteRow && item.nodeKind == NodeKeys.APPROVAL) ||
+                item is ChatItem.GoalRow
+            if (!mergeable) {
+                out += ChatNode(item.key, kind, item)
+                i++
+                continue
+            }
+            // 收集连续同类段（kind 相同即连续：APPROVAL 行只可能来自 approval/*，GOAL 只来自 goal/change）
+            var j = i + 1
+            while (j < items.size && kindOf(items[j]) == kind) j++
+            if (j - i == 1) {
+                out += ChatNode(item.key, kind, item)
+            } else {
+                val run = items.subList(i, j)
+                val group: ChatItem = when (kind) {
+                    NodeKeys.APPROVAL -> ChatItem.ApprovalGroup(
+                        key = item.key,
+                        rows = run.filterIsInstance<ChatItem.NoteRow>(),
+                    )
+                    else -> ChatItem.GoalGroup(
+                        key = item.key,
+                        rows = run.filterIsInstance<ChatItem.GoalRow>(),
+                    )
+                }
+                out += ChatNode(item.key, kind, group)
+            }
+            i = j
+        }
+        return out
+    }
 }

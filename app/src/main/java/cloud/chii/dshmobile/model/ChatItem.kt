@@ -136,20 +136,8 @@ sealed interface ChatItem {
      */
     data class SteeringRow(override val key: String, val text: String) : ChatItem
 
-    /**
-     * 任务 1.3：计划模式开关小行（wire plan/mode {active:boolean}，
-     * 对标 dsh-plan-mode + 原生 plan-mode 节点）。
-     */
-    data class PlanModeRow(override val key: String, val active: Boolean) : ChatItem
-
     /** todo/write 单条清单项（原生 dsh-tool-todo TodoItem：content + 三态 status）。 */
     data class TodoEntry(val content: String, val status: String)
-
-    /**
-     * 任务 1.3：todo 清单卡（wire todo/write {todos:[{content,status}]}，整表快照、
-     * last-write-wins）——固定 key="todo"，新事件同 key 覆盖旧状态（最新状态单卡）。
-     */
-    data class TodoCard(override val key: String, val todos: List<TodoEntry>) : ChatItem
 
     /**
      * 任务 1.3：目标变更小行（wire goal/change，原生 dsh-goal GoalChangeMeta：
@@ -158,23 +146,106 @@ sealed interface ChatItem {
     data class GoalRow(override val key: String, val operation: String, val objective: String?) : ChatItem
 
     /**
-     * 任务 1.3：通用审计/状态小行（图标 + 一句话；一个 ChatItem 类型承载多个 node kind，
-     * kind 由 [nodeKind] 字段给出，ChatNodeFolder 按它映射）。覆盖事件与 kind：
-     *  - model/selection   → NodeKeys.MODEL_SELECTION（「模型切换为 X」）
-     *  - permission/preset → NodeKeys.PERMISSION_PRESET（「权限预设切换为 X」）
-     *  - approval/asked|decided → NodeKeys.APPROVAL（审批请求/已决定记录行；交互卡归阶段 3）
-     *  - assistant/attempt、llm/retry → NodeKeys.MODEL_RETRY（「重试中（第 N 次）」，
-     *    对标原生 model-retry 节点）
-     *  - image/offload     → NodeKeys.IMAGE_OFFLOAD（「图片已转存」）
-     *  - job/registered|settled → NodeKeys.JOB（后台任务台账；settled 同 key 原位结算）
-     *  - schedule/change   → NodeKeys.SCHEDULE（定时任务 create|delete|dispatch）
-     *  - subagent/catalog  → NodeKeys.SUBAGENT_CATALOG（子智能体目录登记）
+     * 任务 1.3：通用审计/状态小行（无图标的一句话记录行；A8 降噪后仅剩审批记录一类，
+     * kind 恒为 NodeKeys.APPROVAL——连续同类行由 ChatNodeFolder 折叠为 [ApprovalGroup]）。
      */
     data class NoteRow(
         override val key: String,
         val nodeKind: String,
         val text: String,
     ) : ChatItem
+
+    /**
+     * A8 乙类「降噪保留」投影产物：连续同类审批记录折叠为一张卡（ChatNodeFolder.project
+     * 在投影层合并，reducer 产物不变——双写与 golden 快照不受影响）。单次出现不折叠
+     * （project 保留原 NoteRow payload），仅 ≥2 条连续时合并。
+     */
+    data class ApprovalGroup(override val key: String, val rows: List<NoteRow>) : ChatItem
+
+    /**
+     * A8 乙类：连续 goal/change 变更历史折叠（同 [ApprovalGroup] 的投影层合并口径，
+     * 默认折叠为一行「目标变更 N 次」，展开看逐次明细；单次出现保留原 GoalRow payload）。
+     */
+    data class GoalGroup(override val key: String, val rows: List<GoalRow>) : ChatItem
+
+    /**
+     * A2.1 模型重试卡（对标原生 model-retry 节点 + conversation-nodes/retry.ts 的
+     * producer-correlated RetryState 链）：同 turn 内多次重试 reducer 侧聚合为一卡，
+     * 折叠行「重试 N 次后成功/失败」，展开看逐次原因。[attempts] 按 llm/retry 与
+     * assistant/attempt 到达序累积；[settled] = 回合闭合或助手消息已提交。
+     */
+    data class RetryCard(
+        override val key: String,
+        /** wire llm/retry|assistant/attempt 的 data.turn（缺失回退 0，仅作聚合键）。 */
+        val turn: Long,
+        val attempts: List<RetryAttempt>,
+        /** true = 助手消息已提交（重试后成功）；false = 回合闭合仍未成功；null = 重试进行中。 */
+        val settled: Boolean? = null,
+    ) : ChatItem
+
+    /** 单次重试尝试（retry.ts ModelRetryNode 的安卓投影）。 */
+    data class RetryAttempt(
+        /** 第几次重试（wire retry；assistant/attempt 无此字段为 null）。 */
+        val retry: Long?,
+        /** 最大重试次数（wire maxRetries，mode=always 变体缺失为 null）。 */
+        val maxRetries: Long?,
+        /** 重试等待毫秒（wire delayMs）。 */
+        val delayMs: Long?,
+        /** 失败原因（wire failure.message，LlmFailure；assistant/attempt 无产出尝试为 null）。 */
+        val reason: String?,
+    )
+
+    /**
+     * A2.2 后台任务实卡（job/registered|settled；settled 同 key 原位结算）。
+     * 终态口径与 JobsPanel.JobLifecycle 一致（running/completed/killed/failed/stopping），
+     * 输出流与停止交互经 ChatNodeHost 宿主口（renderer 不持 store 单例）。
+     */
+    data class JobCard(
+        override val key: String,
+        val jobId: String,
+        val label: String,
+        val kind: String?,
+        /** running|stopping|completed|killed|failed（wire job/settled status；registered=running）。 */
+        val status: String,
+        val startedAt: Long?,
+        val finishedAt: Long?,
+        /** 终态明细（wire detail，如 "exit code: 0"；killed 由 status 表达）。 */
+        val detail: String?,
+    ) : ChatItem
+
+    /**
+     * A2.4 定时任务实卡（schedule/change）。create 携带 [scheduleJson]（LegacyScheduleRecord
+     * 原样 JSON），renderer 经 ScheduleRules.parseTask/summary/nextRunLabel 出
+     * 规则摘要 + 状态 + 下次触发；delete/dispatch 无记录，仅 op 文案。
+     */
+    data class ScheduleCard(
+        override val key: String,
+        /** create|delete|dispatch（wire operation）。 */
+        val operation: String,
+        val scheduleJson: String?,
+    ) : ChatItem
+
+    /**
+     * A2.3 子智能体目录实卡（subagent/catalog 聚合）：reducer 侧同 key "subagents"
+     * 整表 upsert（同 [childId] 覆盖），>3 条由 renderer 默认折叠为「N 个子智能体」。
+     */
+    data class SubagentCatalogCard(
+        override val key: String,
+        val children: List<SubagentEntry>,
+    ) : ChatItem
+
+    /** 目录内单个子智能体（dsh-subagent catalog.ts SubagentCatalogEvent 的行投影）。 */
+    data class SubagentEntry(
+        val childId: String,
+        /** v3 起 name 唯一（兄弟间）；旧版本 null。 */
+        val name: String?,
+        /** continuable 模式必带 label；one-shot/external 可选。 */
+        val label: String?,
+        /** one-shot|continuable|external|unknown。 */
+        val mode: String?,
+        /** 子会话创建时间（epoch ms；相对时间展示用）。 */
+        val childCreatedAt: Long?,
+    )
 
     data class System(override val key: String, val text: String) : ChatItem
 

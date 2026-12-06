@@ -89,6 +89,27 @@ interface ChatNodeHost {
 
     // seq → 已提交助手消息的原生 id（null = 尚未捕获到，动作栏不显示）。
     fun assistantMessageId(seq: Long): String?
+
+    // ---- 任务 A2「transcript 卡片化」宿主口扩展（renderer 不持 store/gateway 单例）----
+
+    /** job 输出流当前视图（text 累计 + done 是否终结）；null = 未在关注该任务。 */
+    data class JobOutputView(val text: String, val done: Boolean)
+
+    // job/kill（两次点击确认在 JobCardView 内持 StopConfirmGate，宿主只发一次）。
+    fun killJob(jobId: String)
+
+    // 开/关该任务的 job/follow 输出流（收起即断流；复用 JobsPanel.JobsFolder 纯逻辑）。
+    fun expandJobOutput(jobId: String)
+    fun collapseJobOutput(jobId: String)
+
+    // jobId → 输出视图表（text 累计 + done 是否终结）；UI 侧 collectAsState 观察流式追加。
+    val jobOutputs: kotlinx.coroutines.flow.StateFlow<Map<String, JobOutputView>>
+
+    // 打开子智能体只读视图（Screen.Subagent；SUBAGENT_CATALOG 卡点行）。
+    fun openSubagent(childId: String)
+
+    // 打开定时任务抽屉（ScheduleSheet；SCHEDULE 卡点「查看」）。
+    fun openScheduleDrawer()
 }
 
 // 宿主口的 CompositionLocal；未注入（如只读视图未接）时 renderer 走无动作降级。 
@@ -154,29 +175,30 @@ fun installChatNodeRenderers() {
     r.register(NodeKeys.STEERING) { node ->
         SteeringRowView(item = payloadOf(node) as ChatItem.SteeringRow)
     }
-    // plan：旧分支 MiniNoteRow("🗒" / 开关文案)
-    r.register(NodeKeys.PLAN_MODE) { node ->
-        val item = payloadOf(node) as ChatItem.PlanModeRow
-        MiniNoteRow(
-            icon = "🗒",
-            text = if (item.active) "计划模式已开启" else "计划模式已关闭",
-        )
+    // ---- A8 决策后的记录类注册（详见 docs/COVERAGE.md「自造节点决策」）----
+    // approval（乙：降噪保留）：单条直排；连续多条由 ChatNodeFolder 折叠为 ApprovalGroup 默认折叠
+    r.register(NodeKeys.APPROVAL) { node ->
+        ApprovalRecordsView(payloadOf(node))
     }
-    // todo：旧分支 TodoCardView(item)
-    r.register(NodeKeys.TODO) { node ->
-        TodoCardView(item = payloadOf(node) as ChatItem.TodoCard)
-    }
-    // goal：旧分支 MiniNoteRow("🎯" + operation 文案）
+    // goal（乙：降噪保留）：目标变更历史，连续多条 GoalGroup 默认折叠
     r.register(NodeKeys.GOAL) { node ->
-        val item = payloadOf(node) as ChatItem.GoalRow
-        MiniNoteRow(icon = "🎯", text = goalNoteText(item))
+        GoalHistoryView(payloadOf(node))
     }
-    // NoteRow 承载的 8 个记录 kind：旧分支 MiniNoteRow(noteIcon(nodeKind), item.text)
-    for (kind in NOTE_ROW_KINDS) {
-        r.register(kind) { node ->
-            val item = payloadOf(node) as ChatItem.NoteRow
-            MiniNoteRow(icon = noteIcon(item.nodeKind), text = item.text)
-        }
+    // model-retry（A2.1 实卡，唯一真缺口，对标原生 RetryNodeView）
+    r.register(NodeKeys.MODEL_RETRY) { node ->
+        RetryCardView(payloadOf(node) as ChatItem.RetryCard)
+    }
+    // job（A2.2 实卡：状态点 + 时长 + 终态 + 停止 + 输出面板，交互经宿主口）
+    r.register(NodeKeys.JOB) { node ->
+        JobCardView(payloadOf(node) as ChatItem.JobCard)
+    }
+    // schedule（A2.4 实卡：规则摘要 + 状态 + 下次触发，点开跳抽屉）
+    r.register(NodeKeys.SCHEDULE) { node ->
+        ScheduleCardView(payloadOf(node) as ChatItem.ScheduleCard)
+    }
+    // subagent-catalog（A2.3 实卡：>3 条折叠，点行开子智能体视图）
+    r.register(NodeKeys.SUBAGENT_CATALOG) { node ->
+        SubagentCatalogCardView(payloadOf(node) as ChatItem.SubagentCatalogCard)
     }
     // turn-tail：任务 4.7「本轮变更文件」折叠卡（reducer 在 turn/end 产出的 DeliverablesCard；
     // 原生为 turn-tail 挂载点承载，安卓改为 reducer 落卡，差异见 ChatItem.DeliverablesCard 注释）
@@ -185,17 +207,9 @@ fun installChatNodeRenderers() {
     }
 }
 
-// NoteRow 的 nodeKind 集合（与 SessionReducerEvents 的 NoteRow 写点一一对应）。 
-private val NOTE_ROW_KINDS = setOf(
-    NodeKeys.MODEL_SELECTION,
-    NodeKeys.PERMISSION_PRESET,
-    NodeKeys.APPROVAL,
-    NodeKeys.MODEL_RETRY,
-    NodeKeys.IMAGE_OFFLOAD,
-    NodeKeys.JOB,
-    NodeKeys.SCHEDULE,
-    NodeKeys.SUBAGENT_CATALOG,
-)
+// NOTE_ROW_KINDS 已删除：A8 决策后 NoteRow 仅剩 APPROVAL 一类（approval 注册处单独登记），
+// 不再有"多 kind 共用一个 emoji 渲染器"的形态；原 noteIcon emoji 映射随之删除
+// （指导书 A8 验收：grep MiniNoteRow|noteIcon 应 0 命中，不留定义）。
 
 // ---- 以下为自 ChatScreen 原样迁入的分支体（任务 1.2 瘦身：ChatScreen 只留分派）----
 
@@ -302,21 +316,7 @@ internal fun SteeringRowView(item: ChatItem.SteeringRow) {
     }
 }
 
-// 单行小记录：图标 + 中文一句话（transcript 记录行的统一最简形态）。 
-@Composable
-internal fun MiniNoteRow(icon: String, text: String) {
-    val c = DshTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(icon, style = MaterialTheme.typography.labelSmall)
-        Text(text, style = MaterialTheme.typography.labelSmall, color = c.labelTertiary)
-    }
-}
-
-// goal/change → 中文一句话（旧 ChatScreen GoalRow 分支的 when 原样迁入）。 
+// goal/change → 中文一句话（GoalHistoryView 单条/展开明细共用；旧 ChatScreen 分支 when 原样迁入）。
 internal fun goalNoteText(item: ChatItem.GoalRow): String = when (item.operation) {
     "create" -> "创建目标：${item.objective ?: ""}"
     "edit" -> "目标已更新：${item.objective ?: ""}"
@@ -328,67 +328,10 @@ internal fun goalNoteText(item: ChatItem.GoalRow): String = when (item.operation
     else -> "目标变更：${item.operation}"
 }
 
-// NoteRow 的 nodeKind → 图标（最简形态用字符图标；正式图标映射归阶段 2 渲染器细化）。 
-internal fun noteIcon(nodeKind: String): String = when (nodeKind) {
-    NodeKeys.MODEL_SELECTION -> "🤖"
-    NodeKeys.PERMISSION_PRESET -> "🛡"
-    NodeKeys.APPROVAL -> "✋"
-    NodeKeys.MODEL_RETRY -> "🔁"
-    NodeKeys.IMAGE_OFFLOAD -> "🖼"
-    NodeKeys.JOB -> "⚙"
-    NodeKeys.SCHEDULE -> "⏰"
-    NodeKeys.SUBAGENT_CATALOG -> "🧩"
-    else -> "•"
-}
+// NoteRow 的 emoji 图标映射已删除（A8：transcript 渲染路径禁止 emoji 承载信息）。
 
-// todo 清单卡（todo/write 整表快照）：首行计数「完成 n · 进行 n · 待办 n」，
-// 逐条状态点 + 文本；新事件同 key 覆盖旧状态（最新状态单卡）。完整面板归阶段 3.2。
-@Composable
-internal fun TodoCardView(item: ChatItem.TodoCard) {
-    val c = DshTheme.colors
-    val done = item.todos.count { it.status == "completed" }
-    val doing = item.todos.count { it.status == "in_progress" }
-    val pending = item.todos.count { it.status == "pending" }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(c.labelPrimary.copy(alpha = 0.04f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(
-            "清单 · 完成 $done · 进行 $doing · 待办 $pending",
-            style = MaterialTheme.typography.labelMedium,
-            color = c.labelSecondary,
-        )
-        item.todos.forEach { t ->
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    when (t.status) {
-                        "completed" -> "✓"
-                        "in_progress" -> "▶"
-                        else -> "○"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when (t.status) {
-                        "completed" -> c.accent
-                        "in_progress" -> c.labelPrimary
-                        else -> c.labelTertiary
-                    },
-                )
-                Text(
-                    t.content,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (t.status == "completed") c.labelTertiary else c.labelPrimary,
-                )
-            }
-        }
-    }
-}
+// todo 清单卡已删除（A8 丙：TODO 只留 TodoDock + todo_write 工具行，与原生一致——
+// 同一份清单不再两处显示；TodoEntry 类型保留，供 GoalTodoStore/TodoDock/工具行使用）。
 
 // ============================================================================
 // 任务 3.8「消息动作栏」（原生 conversation.chat.assistant-actions 槽对应面）：

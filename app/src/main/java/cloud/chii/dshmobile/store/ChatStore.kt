@@ -490,6 +490,12 @@ internal class ChatStore(private val ctx: StoreContext) {
                     publish(runCatching { cur.applyFrame(f.json) }
                         .onFailure { e -> chatError.value = AppError(ErrKind.Protocol, "帧解析失败：${e.message}") }
                         .getOrDefault(ApplyResult.NONE))
+                    // A8 甲（IMAGE_OFFLOAD）：reducer 的一次性提示桥接 chatNotice → snackbar
+                    // （不落 transcript 行，消费即清，重放/快照不重复打扰）
+                    cur.transientNotice.value?.let { n ->
+                        chatNotice.value = n
+                        cur.transientNotice.value = null
+                    }
                     if (connState.value == ConnState.Connecting) {
                         connState.value = ConnState.Live
                         attempts = 0

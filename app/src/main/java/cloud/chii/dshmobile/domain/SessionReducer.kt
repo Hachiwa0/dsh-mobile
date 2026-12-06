@@ -87,6 +87,12 @@ class SessionReducer(val sessionId: String) {
      */
     internal var turnUserSeen = false
 
+    // ---- A8/A2（指导书批 3）：自造节点降噪与实卡聚合状态 ----
+    // 甲类（IMAGE_OFFLOAD）：不落 transcript 行，一次性提示经本流桥接（ChatStore → chatNotice）。
+    val transientNotice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    // A2.1：同 turn 重试链聚合表（turn → 尝试列表），读写见 SessionReducerEvents.kt。
+    internal val pendingRetries = LinkedHashMap<Long, MutableList<ChatItem.RetryAttempt>>()
+
     // ---- 会话统计（对标 dsh-client-ui-chat StatsPills.tsx deriveStats 的事件折叠降级）----
     // 纯事件时间（data.time/at/timestamp → 事件级 time/at），绝不引入壁钟：快照重放结果稳定。
     // 事件流无 delta 时间戳 → ttft 不统计（恒 0，胶囊该行自然隐藏）；decodeMs 以 llmMs 之和近似，
@@ -318,6 +324,7 @@ class SessionReducer(val sessionId: String) {
         hasMoreOlder = false
         turnStartAt = null; lastSeenTurn = null
         turnUserSeen = false
+        pendingRetries.clear() // A2.1：重试聚合表随整段重置清空
         clearStats()
         pendingCompactions.clear()
         markersAwaitingSummary.clear()
@@ -389,6 +396,7 @@ class SessionReducer(val sessionId: String) {
                     statDecodeTokens += u.long("outputTokens") ?: 0L // decodeTokens：每步输出之和（近似速度分子）
                 }
                 statSteps += 1
+                settleRetries(success = true) // A2.1：消息已提交 → 本 turn 重试链以「成功」收束
                 statTime(ev, d)?.let { doneAt ->
                     if (statUseStepTiming) {
                         statStepLastMsgAt = doneAt // per-step：assistant/message 只记落点，step/end 结算
@@ -488,6 +496,7 @@ class SessionReducer(val sessionId: String) {
             "turn/end" -> {
                 running = false
                 draft.clear()
+                settleRetries(success = false) // A2.1：回合闭合仍有未收束重试链 → 以「失败」收束
                 // 统计：回合闭合后步骤不再归属该回合；per-step 未结算步骤按最后消息时间兜底
                 if (statUseStepTiming) statStepStartAt?.let { start ->
                     val endFallback = statStepLastMsgAt ?: statTurnStartAt
@@ -557,23 +566,23 @@ class SessionReducer(val sessionId: String) {
                 return ApplyResult.NONE
             }
 
-            // ---- 任务 1.3（阶段 1.3）：补 reducer 事件分支，实现在 SessionReducerEvents.kt ----
-            "plan/mode" -> return onPlanMode(seq, ev["data"].obj())
-            "todo/write" -> return onTodoWrite(ev["data"].obj())
+            // ---- 任务 1.3 分支（实现在 SessionReducerEvents.kt）。A8 决策后差异
+            //（登记 docs/COVERAGE.md）：plan/mode、todo/write 分支删除（store 层投影承载）；
+            // model/selection、permission/preset 仅同步 meta/静默；image/offload 改 notice。
             "goal/change" -> return onGoalChange(seq, ev["data"].obj())
             "system/message" -> return onSystemLikeMessage(seq, ev["data"].obj(), keyPrefix = "sys")
             "developer/message" -> return onSystemLikeMessage(seq, ev["data"].obj(), keyPrefix = "dev")
             "model/selection" -> return onModelSelection(seq, ev["data"].obj())
-            "permission/preset" -> return onPermissionPreset(seq, ev["data"].obj())
+            "permission/preset" -> return onPermissionPreset(ev["data"].obj())
             "approval/asked" -> return onApprovalAsked(seq, ev["data"].obj())
             "approval/decided" -> return onApprovalDecided(ev["data"].obj())
             "assistant/attempt" -> return onAssistantAttempt(seq, ev["data"].obj())
             "llm/retry" -> return onLlmRetry(seq, ev["data"].obj())
-            "image/offload" -> return onImageOffload(seq, ev["data"].obj())
+            "image/offload" -> return onImageOffload(ev["data"].obj())
             "job/registered" -> return onJobRegistered(ev["data"].obj())
             "job/settled" -> return onJobSettled(ev["data"].obj())
             "schedule/change" -> return onScheduleChange(seq, ev["data"].obj())
-            "subagent/catalog" -> return onSubagentCatalog(seq, ev["data"].obj())
+            "subagent/catalog" -> return onSubagentCatalog(ev["data"].obj())
             else -> return ApplyResult.NONE // 未识别事件（含良性注入）静默跳过
         }
     }

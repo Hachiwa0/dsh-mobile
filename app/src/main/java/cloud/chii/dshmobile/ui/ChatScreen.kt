@@ -294,6 +294,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         listState = listState,
                         sessionKey = sessionId,
                         following = following.value,
+                        // A2.4：SCHEDULE 卡宿主口 → schedule 抽屉（与顶栏入口同一状态/刷新口径）
+                        onOpenScheduleDrawer = { showScheduleSheet = true; vm.schedule.refresh() },
                         modifier = Modifier.weight(1f),
                     )
                     ComposerZone(
@@ -985,6 +987,7 @@ private fun MessageList(
     listState: androidx.compose.foundation.lazy.LazyListState,
     sessionKey: String?, // 审查条目10：会话标识，用于重置「已定位」标记
     following: Boolean,
+    onOpenScheduleDrawer: () -> Unit = {}, // A2.4：SCHEDULE 卡「查看」→ schedule 抽屉（宿主口）
     modifier: Modifier = Modifier,
 ) {
     val items by itemsFlow.collectAsStateWithLifecycle()
@@ -1029,8 +1032,20 @@ private fun MessageList(
             }
         }
     }
+    // 任务 A2.2：JOB 卡的 job/follow / job/kill 宿主口实现（复用 JobsPanel.JobsFolder 纯逻辑；
+    // 卡展开才拉流、收起即断；离开本组合随 remember 丢弃并断流，AppViewModel 零改动）
+    val listScope = rememberCoroutineScope()
+    val jobLive = remember(vm) {
+        cloud.chii.dshmobile.store.JobTranscriptLive(
+            gateway = { vm.gateway },
+            sessionId = { sessionKey },
+            scope = listScope,
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(jobLive) { onDispose { jobLive.dispose() } }
     // 任务 1.2：renderer 宿主口（user 乐观项重试 / attachment-image 读回经 vm 动作）
     // 任务 3.8：追加消息动作栏三口（复制=本地剪贴板；赞踩/分支=vm 转发）
+    // 任务 A2：追加 JOB 停止/输出流、SUBAGENT 视图、SCHEDULE 抽屉口（renderer 不持单例）
     val host = remember(vm) {
         object : ChatNodeHost {
             override fun retryUserById(id: String) = vm.retryById(id)
@@ -1043,6 +1058,15 @@ private fun MessageList(
             override val feedbackRatings = vm.feedbackRatings
             override fun forkSession(atSeq: Long?) = vm.forkSession(atSeq)
             override fun assistantMessageId(seq: Long) = vm.assistantMessageId(seq)
+            override fun killJob(jobId: String) = jobLive.kill(jobId)
+            override fun expandJobOutput(jobId: String) = jobLive.expand(jobId)
+            override fun collapseJobOutput(jobId: String) = jobLive.collapse()
+            override val jobOutputs = jobLive.outputs
+            override fun openSubagent(childId: String) {
+                val sid = (vm.screen.value as? Screen.Chat)?.sessionId ?: return
+                vm.openSubagentView(sid, childId) // 与 SubagentSheet.onOpen 同口径（Screen.Subagent 只读视图）
+            }
+            override fun openScheduleDrawer() = onOpenScheduleDrawer()
         }
     }
     CompositionLocalProvider(LocalChatNodeHost provides host) {

@@ -1,5 +1,7 @@
 package cloud.chii.dshmobile
 
+import cloud.chii.dshmobile.domain.ChatNodeFolder
+import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ChatNodeRenderers
 import cloud.chii.dshmobile.model.NodeKeys
 import cloud.chii.dshmobile.ui.components.installChatNodeRenderers
@@ -23,15 +25,17 @@ class NodeRenderersRegistryTest {
             .sorted()
 
     @Test
-    fun `NodeKeys 常量反射清单非空且不少于原生 20 key 量级`() {
-        // 反射清单本身可用性兜底：避免 isConst 过滤失效时测试空转
-        assertTrue("NodeKeys 常量清单异常稀少：$allNodeKeys", allNodeKeys.size >= 20)
-        // 原生 register-node-renderers.ts 的 20 个 node key 中，本 App 已有事件输入的
+    fun `NodeKeys 常量反射清单非空且注册数回落原生区间`() {
+        // A8 验收：注册节点数回落 15–18（原生 transcript 15 key）；当前 = 17
+        assertTrue("NodeKeys 常量清单异常稀少：$allNodeKeys", allNodeKeys.size >= 15)
+        assertTrue("NodeKeys 常量数超出验收区间（15–18）：${allNodeKeys.size}", allNodeKeys.size <= 18)
+        // 原生 register-node-renderers.ts 的 node key 中，本 App 已有事件输入的
         // 必须以原生同文名出现在 NodeKeys（正名对照，任务 1.2）
         for (native in setOf(
             "user", "assistant-step", "tool-call", "command", "compaction",
             "model-retry", "steering", "system-prompt", "turn-process", "turn-trigger",
-            "goal", "plan",
+            // A8 丙后 "plan"/"todo" 常量已删（composer chip / dock 承载），改验乙类保留的 approval
+            "goal", "approval",
         )) {
             assertTrue("NodeKeys 缺原生同名 kind：$native", native in allNodeKeys)
         }
@@ -43,6 +47,39 @@ class NodeRenderersRegistryTest {
         val registered = ChatNodeRenderers.registry.registeredKinds()
         val missing = allNodeKeys - registered
         assertTrue("registry 缺注册的 kind：$missing", missing.isEmpty())
+    }
+
+    /**
+     * A2 守护（指导书验收）：MODEL_RETRY / JOB / SCHEDULE / SUBAGENT_CATALOG 四个
+     * 「真缺口 + 手机适配型」key 不得回落到 emoji 小行形态——
+     *  - emoji 渲染器 MiniNoteRow/noteIcon 已整体删除（编译期保证不存在）；
+     *  - 四 key 各自注册了专用 renderer（registry 覆盖 + 不在残留 NoteRow 共用集合内）。
+     */
+    @Test
+    fun `四张实卡 key 不解析到 emoji 小行`() {
+        installChatNodeRenderers()
+        val registered = ChatNodeRenderers.registry.registeredKinds()
+        for (key in setOf(
+            NodeKeys.MODEL_RETRY, NodeKeys.JOB, NodeKeys.SCHEDULE, NodeKeys.SUBAGENT_CATALOG,
+        )) {
+            assertTrue("实卡 key 未注册专用 renderer：$key", key in registered)
+            // NoteRow 共用渲染集合已不存在（A8 后仅剩 approval 单独注册）：
+            // kindOf 对实卡 payload 的映射是专用 ChatItem 类型而非 NoteRow.nodeKind
+            val folderKind = ChatNodeFolder.kindOf(
+                when (key) {
+                    NodeKeys.MODEL_RETRY -> ChatItem.RetryCard("k", 1, emptyList())
+                    NodeKeys.JOB -> ChatItem.JobCard("k", "j", "l", null, "running", null, null, null)
+                    NodeKeys.SCHEDULE -> ChatItem.ScheduleCard("k", "create", null)
+                    else -> ChatItem.SubagentCatalogCard("k", emptyList())
+                }
+            )
+            assertEquals("实卡 payload 未映射到专用 kind：$key", key, folderKind)
+        }
+        // NoteRow 小行仅剩 approval 一类（A8 甲/丙的其余 kind 已删；MiniNoteRow emoji 路径无存）
+        assertEquals(
+            NodeKeys.APPROVAL,
+            ChatNodeFolder.kindOf(ChatItem.NoteRow("k", NodeKeys.APPROVAL, "x")),
+        )
     }
 
     @Test

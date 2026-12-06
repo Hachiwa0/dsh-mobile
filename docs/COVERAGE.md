@@ -19,6 +19,27 @@
 需拆分或重新登记并给理由）或批次名 `批1`/`批2`/`批3`（对应指导书批次；
 批次完成后该豁免即失效）。不接受"阶段 X 时"这类已完成阶段的引用。
 
+## 自造节点决策（指导书 A8，2026-12-07 执行登记）
+
+7 个原生不渲染的自造 transcript 节点逐个三选一（甲=删除 / 乙=降噪保留 / 丙=迁移）。
+格式：节点 | 决策 | 依据。
+
+| 节点 | 决策 | 依据 |
+| --- | --- | --- |
+| `MODEL_SELECTION` | 甲（删除） | 用户改模型是自主动作，不回显；reducer 仅同步 meta（selection/modelLabel），事件分支保留（防未知白名单误报），transcript 零产出。锚点：`SessionReducerEvents.onModelSelection` |
+| `PERMISSION_PRESET` | 甲（删除） | 同上：权限预设切换为自主动作，静默消费。锚点：`SessionReducerEvents.onPermissionPreset` |
+| `IMAGE_OFFLOAD` | 甲（删除 + 一次性提示） | 原生无任何 UI 消费者；知情权以一次性 snackbar 保留——reducer 发 `transientNotice`（domain 桥接流），`ChatStore` 收敛进 `chatNotice`（消费即清，快照重放不重复打扰），不再落 transcript 行。锚点：`SessionReducerEvents.onImageOffload` + `ChatStore.collect` |
+| `APPROVAL` | 乙（降噪保留，连续聚合） | 事后需回看"谁批准了什么"；连续同类行在投影层折叠为一张 `ApprovalGroup`（默认折叠"审批记录 N 条"，单次不聚合）。锚点：`ChatNodeFolder.project` + `NodeCards.ApprovalRecordsView` |
+| `GOAL` | 乙（降噪保留，连续聚合） | 目标变更历史需可回看；连续 `GoalRow` 折叠为 `GoalGroup`（"目标变更 N 次"）。锚点：同上 + `NodeCards.GoalHistoryView` |
+| `TODO` | 丙（迁移，方案甲） | 原生 todo 只在 input.dock：删除 `TodoCardView` 与 reducer `todo/write` 分支，只留 `TodoDock`（`GoalTodoProjection` 独立解析）+ `todo_write` 工具行（`TodoToolView`），同一清单不再两处显示。`TodoEntry` 类型保留 |
+| `PLAN_MODE` | 丙（迁移） | 原生是 composer 的 Plan chip：删除 transcript 行与 reducer `plan/mode` 分支，只留 `PlanModeStore` chip；计划正文归批 3 A6 计划卡 |
+
+连带清理（不留死代码）：`NodeKeys` 删 5 个常量（MODEL_SELECTION / PERMISSION_PRESET /
+IMAGE_OFFLOAD / TODO / PLAN_MODE）；`ChatNodeFolder.kindOf`、注册处、
+`SessionReducerEvents` 分支同步删除；`MiniNoteRow` 与 `noteIcon`（emoji 映射）整体删除
+（grep 只剩注释提及，0 定义）。注册节点数 21 → **17**（原生 15，指导书验收区间 15–18），
+`NodeRenderersRegistryTest` 断言常量集恰为 17 并守护四张实卡 key 不走 emoji 小行。
+
 ## 登记表（人工维护，scripts/coverage.py 读取）
 
 原生端点 / 会话事件中安卓未接入的条目，必须在此登记

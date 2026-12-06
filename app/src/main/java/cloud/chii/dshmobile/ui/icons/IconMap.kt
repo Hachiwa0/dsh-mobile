@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
@@ -74,6 +75,10 @@ object DshIcons {
     val Jobs = Icons.Outlined.Layers
     // 任务 4.5：定时任务入口（原生 ScheduleCatalogAction 时钟图标语义）
     val ScheduleClock = Icons.Outlined.AccessTime
+    // A2.1 模型重试卡（原生 RetryNodeView 循环箭头语义；Retry 曾借 PlayArrow，本次正名）
+    val RetryLoop = Icons.Outlined.Refresh
+    // A2.3 子智能体目录卡（树形/分支语义与 Fork 同源，AccountTree）
+    val Subagents = Icons.Outlined.AccountTree
 }
 
 /** 规范 §3 常用尺寸：行内控件 14dp / 标题钮 16dp / 发送 16dp。 */

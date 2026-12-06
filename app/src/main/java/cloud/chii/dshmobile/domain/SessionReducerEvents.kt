@@ -1,6 +1,5 @@
 package cloud.chii.dshmobile.domain
 
-import cloud.chii.dshmobile.data.bool
 import cloud.chii.dshmobile.data.long
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
@@ -31,8 +30,11 @@ import cloud.chii.dshmobile.model.NodeKeys
  *  - schedule/change      dsh-schedule/src/types.ts:232   { version:1, operation: create|delete|dispatch, schedule?/id? }
  *  - subagent/catalog     dsh-subagent/src/catalog.ts:32  { childId, childCreatedAt, version, mode, name?, label? }
  *
- * 展示原则（本卡边界）：全部只做 transcript 记录行（小行/单卡），正式交互卡
- * （审批 sheet、计划评审、todo 面板、goal 编辑条）归阶段 2/3。
+ * 展示原则（A8 决策后更新，登记 docs/COVERAGE.md「自造节点决策」）：
+ *  - 甲（删除）：model/selection、permission/preset 只同步 meta/静默；image/offload 改
+ *    transientNotice（一次性提示）；plan/mode、todo/write 分支已删（store 层投影承载）；
+ *  - 乙（降噪保留）：approval、goal 照旧落行，连续同类由 ChatNodeFolder 折叠；
+ *  - A2 实卡：model-retry（同 turn 聚合）、job、schedule、subagent-catalog 专用 payload。
  */
 
 /** 原位替换同 key 项；不存在则追加（todo 卡与 job 结算的「同 key 覆盖」语义）。 */
@@ -51,29 +53,26 @@ private fun textOfContent(d: kotlinx.serialization.json.JsonObject?): String? =
             .ifBlank { null }
     }
 
-// ---- plan/mode：计划模式开关小行 ----
-internal fun SessionReducer.onPlanMode(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    val active = d?.bool("active") ?: return ApplyResult.NONE
-    _items = _items.add(ChatItem.PlanModeRow(key = "pm$seq", active = active))
-    return ApplyResult.IMMEDIATE
+// ---- A8 决策（登记 docs/COVERAGE.md「自造节点决策」）后的分支形态 ----
+//  - plan/mode / todo/write 分支已删除（丙：迁移）——transcript 不落行，事件由 store 层
+//    独立投影（PlanModeProjection → composer chip；GoalTodoProjection → TodoDock），
+//    todo/write 工具行照旧由 toolviews/TodoToolView 承载；
+//  - model/selection / permission/preset（甲：删除）：用户自主动作不回显；
+//  - image/offload（甲：删除 transcript 行，改一次性 notice）；
+//  - approval / goal（乙：降噪保留）：连续同类在 ChatNodeFolder.project 折叠；
+//  - model-retry / job / schedule / subagent-catalog（A2 实卡）：专用 ChatItem payload。
+
+// ---- model/selection：仅同步 meta（与 selectModel 本地生效同一口径），不落 transcript 行 ----
+internal fun SessionReducer.onModelSelection(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
+    val model = d?.str("model") ?: return ApplyResult.NONE
+    selection = ModelSel(d.str("provider") ?: "", model, d.str("reasoningEffort"))
+    modelLabel = model
+    return ApplyResult.FRAME
 }
 
-// ---- todo/write：整表快照 → 单卡，同 key 覆盖（最新状态单卡） ----
-internal fun SessionReducer.onTodoWrite(d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    // key 固定 "todo"，不随 seq 变化（同 key 覆盖 = 最新状态单卡）
-    val arr = (d?.get("todos") as? kotlinx.serialization.json.JsonArray).orEmpty()
-    val todos = arr.mapNotNull { e ->
-        (e as? kotlinx.serialization.json.JsonObject)?.let {
-            ChatItem.TodoEntry(
-                content = it.str("content") ?: return@mapNotNull null,
-                status = it.str("status") ?: "pending",
-            )
-        }
-    }
-    if (todos.isEmpty()) return ApplyResult.NONE
-    upsert(ChatItem.TodoCard(key = "todo", todos = todos))
-    return ApplyResult.IMMEDIATE
-}
+// ---- permission/preset：甲（删除）——用户自主动作不回显，静默消费（防未知事件白名单误报）----
+internal fun SessionReducer.onPermissionPreset(d: kotlinx.serialization.json.JsonObject?): ApplyResult =
+    if (d?.str("preset") != null) ApplyResult.NONE else ApplyResult.NONE
 
 // ---- goal/change：目标文本变更小行 ----
 internal fun SessionReducer.onGoalChange(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
@@ -96,30 +95,8 @@ internal fun SessionReducer.onSystemLikeMessage(
     return ApplyResult.IMMEDIATE
 }
 
-// ---- model/selection：小行 + meta 同步（与 selectModel 本地生效同一口径）----
-internal fun SessionReducer.onModelSelection(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    val model = d?.str("model") ?: return ApplyResult.NONE
-    val provider = d.str("provider") ?: ""
-    selection = ModelSel(provider, model, d.str("reasoningEffort"))
-    modelLabel = model
-    _items = _items.add(ChatItem.NoteRow(
-        key = "ms$seq",
-        nodeKind = NodeKeys.MODEL_SELECTION,
-        text = "模型切换为 $model",
-    ))
-    return ApplyResult.IMMEDIATE
-}
-
-// ---- permission/preset：权限预设小行 ----
-internal fun SessionReducer.onPermissionPreset(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    val preset = d?.str("preset") ?: return ApplyResult.NONE
-    _items = _items.add(ChatItem.NoteRow(
-        key = "pp$seq", nodeKind = NodeKeys.PERMISSION_PRESET, text = "权限预设切换为 $preset",
-    ))
-    return ApplyResult.IMMEDIATE
-}
-
-// ---- approval/asked|decided：审批记录行（正式审批交互卡归阶段 3）----
+// ---- approval/asked|decided：审批记录行（A8 乙：降噪保留——谁批准了什么，事后可回看；
+// 连续同类行由 ChatNodeFolder.project 折叠为 ApprovalGroup，默认折叠渲染）----
 internal fun SessionReducer.onApprovalAsked(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val id = d?.str("id") ?: return ApplyResult.NONE
     val tool = d.str("toolName") ?: "tool"
@@ -149,81 +126,118 @@ internal fun SessionReducer.onApprovalDecided(d: kotlinx.serialization.json.Json
     return ApplyResult.IMMEDIATE
 }
 
-// ---- assistant/attempt、llm/retry：重试小行（对标原生 model-retry 节点）----
+// ---- assistant/attempt、llm/retry：A2.1 模型重试卡（同 turn 聚合，reducer 侧）----
+// wire 依据（原生 dsh-llm-retry/src/types.ts:16 LlmRetryEventData）：
+//  {retryId, turn, step, provider, mode, policyKey, retry, maxRetries?(normal 变体),
+//   delayMs, failure: LlmFailure{message, code, status?}}；assistant/attempt 为
+//  {turn, step, stream} 无产出尝试（无 failure）。原因字段以 wire failure.message
+//  实际为准（两份 golden 均无 llm/retry 实抓，以原生类型表为准并在单测锁字段）。
 internal fun SessionReducer.onAssistantAttempt(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    val step = d?.long("step")
-    val label = step?.let { "重试中（第 $it 步尝试未产出消息）" } ?: "重试中（一次未产出消息的模型尝试）"
-    _items = _items.add(ChatItem.NoteRow(key = "ma$seq", nodeKind = NodeKeys.MODEL_RETRY, text = label))
+    val turn = d?.long("turn") ?: 0L
+    appendRetryAttempt(turn, ChatItem.RetryAttempt(retry = null, maxRetries = null, delayMs = null, reason = null))
     return ApplyResult.IMMEDIATE
 }
 
 internal fun SessionReducer.onLlmRetry(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
-    val retry = d?.long("retry")
-    val max = d?.long("maxRetries")
-    val delay = d?.long("delayMs")
-    val n = retry?.let { r -> max?.let { "第 $r/$it 次" } ?: "第 $r 次" } ?: ""
-    val label = "重试中（$n${delay?.let { "，${it}ms 后" } ?: ""}）"
-    _items = _items.add(ChatItem.NoteRow(key = "lr$seq", nodeKind = NodeKeys.MODEL_RETRY, text = label))
+    val turn = d?.long("turn") ?: 0L
+    val failure = d?.get("failure").obj()
+    appendRetryAttempt(turn, ChatItem.RetryAttempt(
+        retry = d?.long("retry"),
+        maxRetries = d?.long("maxRetries"),
+        delayMs = d?.long("delayMs"),
+        reason = failure?.str("message") ?: failure?.str("code"),
+    ))
     return ApplyResult.IMMEDIATE
 }
 
-// ---- image/offload：图片转存小行 ----
-internal fun SessionReducer.onImageOffload(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
+/** 重试链聚合（A2.1）：同 turn 尝试入表 + 「retry<turn>」单卡 upsert（折叠行由 renderer 展开）。 */
+internal fun SessionReducer.appendRetryAttempt(turn: Long, attempt: ChatItem.RetryAttempt) {
+    pendingRetries.getOrPut(turn) { mutableListOf() }.add(attempt)
+    upsert(ChatItem.RetryCard(
+        key = "retry$turn",
+        turn = turn,
+        attempts = pendingRetries[turn]!!.toList(),
+        settled = null,
+    ))
+}
+
+/** 重试链收束（A2.1）：true=消息已提交（成功）/false=回合闭合仍未成功，原位结算单卡。 */
+internal fun SessionReducer.settleRetries(success: Boolean) {
+    if (pendingRetries.isEmpty()) return
+    for ((turn, attempts) in pendingRetries) {
+        val i = _items.indexOfFirst { it is ChatItem.RetryCard && it.key == "retry$turn" }
+        if (i >= 0) {
+            val card = _items[i] as ChatItem.RetryCard
+            _items = _items.set(i, card.copy(attempts = attempts.toList(), settled = success))
+        }
+    }
+    pendingRetries.clear()
+}
+
+// ---- image/offload：甲（删除 transcript 行）——一次性提示经 transientNotice 桥接
+// （ChatStore 收敛进 chatNotice → snackbar），知情权保留、消息流不再占行 ----
+internal fun SessionReducer.onImageOffload(d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val targets = (d?.get("targets") as? kotlinx.serialization.json.JsonArray)?.size ?: return ApplyResult.NONE
-    val label = if (targets > 1) "图片已转存（$targets 张不再随请求发送）" else "图片已转存"
-    _items = _items.add(ChatItem.NoteRow(key = "io$seq", nodeKind = NodeKeys.IMAGE_OFFLOAD, text = label))
-    return ApplyResult.IMMEDIATE
+    transientNotice.value =
+        if (targets > 1) "已转存 $targets 张图片（不再随请求发送）" else "图片已转存（不再随请求发送）"
+    return ApplyResult.FRAME
 }
 
-// ---- job/registered|settled：后台任务台账（settled 同 key 原位结算）----
+// ---- job/registered|settled：A2.2 后台任务实卡（settled 同 key 原位结算；
+// 状态/终态口径与 JobsPanel.JobLifecycle 一致）----
 internal fun SessionReducer.onJobRegistered(d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val jobId = d?.str("jobId") ?: return ApplyResult.NONE
-    val label = d.str("label") ?: d.str("kind") ?: "后台任务"
-    val kind = d.str("kind")
-    val text = listOfNotNull("后台任务：$label", kind?.let { "[$it]" }).joinToString(" ")
-    upsert(ChatItem.NoteRow(key = "job$jobId", nodeKind = NodeKeys.JOB, text = text))
+    upsert(ChatItem.JobCard(
+        key = "job$jobId",
+        jobId = jobId,
+        label = d.str("label") ?: d.str("kind") ?: "后台任务",
+        kind = d.str("kind"),
+        status = "running",
+        startedAt = d.long("startedAt"),
+        finishedAt = null,
+        detail = null,
+    ))
     return ApplyResult.IMMEDIATE
 }
 
 internal fun SessionReducer.onJobSettled(d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val jobId = d?.str("jobId") ?: return ApplyResult.NONE
-    val i = _items.indexOfFirst { it is ChatItem.NoteRow && it.key == "job$jobId" }
+    val i = _items.indexOfFirst { it is ChatItem.JobCard && it.key == "job$jobId" }
     if (i < 0) return ApplyResult.NONE // registered 缺失（异常流/旧日志）不落孤行
-    val row = _items[i] as ChatItem.NoteRow
-    val ok = d.str("status") == "completed"
-    val detail = d.str("detail")
-    val text = buildString {
-        append(row.text.substringBefore(" → "))
-        append(if (ok) " → 已完成" else " → ${d.str("status") ?: "已结束"}")
-        detail?.let { append("（$it）") }
-    }
-    _items = _items.set(i, row.copy(text = text))
+    val card = _items[i] as ChatItem.JobCard
+    _items = _items.set(i, card.copy(
+        status = d.str("status") ?: "failed",
+        finishedAt = d.long("finishedAt"),
+        detail = d.str("detail"),
+    ))
     return ApplyResult.IMMEDIATE
 }
 
-// ---- schedule/change：定时任务变更小行 ----
+// ---- schedule/change：A2.4 定时任务实卡（create 携带 LegacyScheduleRecord 原样 JSON，
+// renderer 经 ScheduleRules.summary/nextRunLabel 出摘要；delete/dispatch 无记录仅 op 文案）----
 internal fun SessionReducer.onScheduleChange(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val op = d?.str("operation") ?: return ApplyResult.NONE
-    val label = when (op) {
-        "create" -> "定时任务已创建"
-        "delete" -> "定时任务已删除"
-        "dispatch" -> "定时任务已触发"
-        else -> "定时任务变更：$op"
-    }
-    _items = _items.add(ChatItem.NoteRow(key = "sc$seq", nodeKind = NodeKeys.SCHEDULE, text = label))
+    _items = _items.add(ChatItem.ScheduleCard(
+        key = "sc$seq",
+        operation = op,
+        scheduleJson = d?.get("schedule").obj()?.toString(),
+    ))
     return ApplyResult.IMMEDIATE
 }
 
-// ---- subagent/catalog：子智能体目录登记小行（详情面板归阶段 4.6）----
-internal fun SessionReducer.onSubagentCatalog(seq: Long, d: kotlinx.serialization.json.JsonObject?): ApplyResult {
+// ---- subagent/catalog：A2.3 子智能体目录实卡（reducer 侧同 key "subagents" 整表聚合，
+// 同 childId 覆盖；>3 条折叠交互由 renderer 承担）----
+internal fun SessionReducer.onSubagentCatalog(d: kotlinx.serialization.json.JsonObject?): ApplyResult {
     val childId = d?.str("childId") ?: return ApplyResult.NONE
-    val name = d.str("name")
-    val mode = d.str("mode")
-    val label = listOfNotNull(
-        "子智能体登记",
-        name?.let { "：$it" },
-        mode?.let { "（$it）" },
-    ).joinToString("")
-    upsert(ChatItem.NoteRow(key = "sub$childId", nodeKind = NodeKeys.SUBAGENT_CATALOG, text = label))
+    val entry = ChatItem.SubagentEntry(
+        childId = childId,
+        name = d.str("name"),
+        label = d.str("label"),
+        mode = d.str("mode"),
+        childCreatedAt = d.long("childCreatedAt"),
+    )
+    val existing = _items.firstOrNull { it is ChatItem.SubagentCatalogCard } as ChatItem.SubagentCatalogCard?
+    val children = existing?.children?.filterNot { it.childId == childId }.orEmpty() + entry
+    upsert(ChatItem.SubagentCatalogCard(key = "subagents", children = children))
     return ApplyResult.IMMEDIATE
 }

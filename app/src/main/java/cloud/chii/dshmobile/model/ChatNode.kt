@@ -60,18 +60,17 @@ object NodeKeys {
     const val ATTACHMENT_IMAGE = "attachment-image" // 旧 ChatItem.AttachmentImage（S3.6 图片引用，App 扩展 kind）
     // ---- 任务 1.3（阶段 1.3）新增事件分支的 node kind（能对上原生 key 的用原生名）----
     const val STEERING = "steering" // ChatItem.SteeringRow（turn 中后到的用户消息，原生 steering 节点）
-    // 正名：旧 "plan-mode" → 原生扩展节点族 "plan"（plan/mode 事件）
-    const val PLAN_MODE = "plan"
-    const val TODO = "todo" // ChatItem.TodoCard（todo/write 整表快照，同 key 覆盖）
-    const val GOAL = "goal" // ChatItem.GoalRow（goal/change，原生扩展节点族 goal）
-    const val MODEL_SELECTION = "model-selection" // ChatItem.NoteRow（model/selection）
-    const val PERMISSION_PRESET = "permission-preset" // ChatItem.NoteRow（permission/preset）
-    const val APPROVAL = "approval" // ChatItem.NoteRow（approval/asked|decided 记录行；交互卡归阶段 3）
-    const val MODEL_RETRY = "model-retry" // ChatItem.NoteRow（assistant/attempt、llm/retry，原生 model-retry 节点）
-    const val IMAGE_OFFLOAD = "image-offload" // ChatItem.NoteRow（image/offload）
-    const val JOB = "job" // ChatItem.NoteRow（job/registered|settled，settled 同 key 结算）
-    const val SCHEDULE = "schedule" // ChatItem.NoteRow（schedule/change）
-    const val SUBAGENT_CATALOG = "subagent-catalog" // ChatItem.NoteRow（subagent/catalog）
+    // ---- A8「自造节点降噪决策」（指导书批 3，决策登记 docs/COVERAGE.md）----
+    // 已按甲（删除 reducer 产出）移除的自造 kind 常量：MODEL_SELECTION / PERMISSION_PRESET
+    // （用户自主动作不回显）、IMAGE_OFFLOAD（改走一次性 notice，见 reducer transientNotice）、
+    // TODO（只留 TodoDock + todo_write 工具行，方案甲）、PLAN_MODE（只留 PlanModeStore chip）。
+    // ChatNodeFolder 与注册表同步清理，注册节点数回落 17（原生 15，区间 15–18 内）。
+    const val GOAL = "goal" // ChatItem.GoalRow（goal/change；A8 乙：变更历史降噪保留，连续聚合）
+    const val APPROVAL = "approval" // ChatItem.NoteRow（approval/asked|decided；A8 乙：谁批准了什么）
+    const val MODEL_RETRY = "model-retry" // ChatItem.RetryCard（llm/retry + assistant/attempt，原生 model-retry 节点）
+    const val JOB = "job" // ChatItem.JobCard（job/registered|settled，settled 同 key 结算）
+    const val SCHEDULE = "schedule" // ChatItem.ScheduleCard（schedule/change）
+    const val SUBAGENT_CATALOG = "subagent-catalog" // ChatItem.SubagentCatalogCard（subagent/catalog 聚合）
     // 任务 4.7：turn 尾变更文件卡（ChatItem.DeliverablesCard）。原生同名 key "turn-tail"
     // 由挂载点承载；安卓改为 reducer 在 turn/end 产出（差异见 ChatItem.DeliverablesCard 注释）。
     const val TURN_TAIL = "turn-tail"

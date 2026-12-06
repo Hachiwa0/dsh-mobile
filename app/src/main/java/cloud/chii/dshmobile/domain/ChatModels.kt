@@ -378,7 +378,8 @@ data class PendingInteraction(
     val payload: JsonObject?,
     /**
      * 归属会话 id（A7：会话行"等待审批/等待回答"徽标按会话归位）。
-     * $events waterfall 只有 agentId（即会话 id），upsert 处由它带上；拿不到时为 null。
+     * 任务 0.2：$events waterfall 帧顶层的 agentId 就是会话 id（原生 dsh-agent
+     * src/types.ts:18 `Agent.id: SessionId`），upsert 处直接采用，无启发式回退。
      */
     val sessionId: String? = null,
 )

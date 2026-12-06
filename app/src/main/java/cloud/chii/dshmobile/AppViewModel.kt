@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import cloud.chii.dshmobile.data.DshCookieStore
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.PairResult
-import cloud.chii.dshmobile.domain.pendingKindBySession
 import cloud.chii.dshmobile.domain.pickReusableBlank
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.store.ChatStore
@@ -61,19 +60,19 @@ class AppViewModel(
     private val chatStore = ChatStore(ctx)
     private val settingsStore = SettingsStore(ctx) { chatStore.executeCommand(it) }
     private val sessionStore = SessionListStore(ctx, chatStore, settingsStore) { resolveBootOpen() }
-    private val interactionStore = InteractionStore(ctx, chatStore) { sessionStore.singleRunningSession() }
+    private val interactionStore = InteractionStore(ctx, chatStore)
     private val catalogStore = ModelCatalogStore(ctx, chatStore)
-    /** T3.2：图片内存缓存实例化（原 ui/ChatScreen.kt 的 object LruImages，上限 32MB 字节）。 */
-    val imageCache = ImageCache().also { it.registerTrimCallbacks(app) }
-    /** newChat 在途去重（审查修复 A3：retryBoot 与在途创建并发会重复建会话） */
-    private var newChatInFlight = false
+    val imageCache = ImageCache().also { it.registerTrimCallbacks(app) } // T3.2：图片内存缓存（原 LruImages，32MB）
+    private var newChatInFlight = false // 在途去重（A3：retryBoot 与在途创建并发）
 
-    /** A7：会话 → 待交互 kind（"等待审批/等待回答"徽标）；T3.2：待交互队列（UI 直接读）。 */
+    /** A7：会话 → 待交互 kind 徽标；任务 0.2 合并流见 InteractionStore。 */
     val pendingInteractions get() = interactionStore.pending
-    val pendingBySession: StateFlow<Map<String, String>> = interactionStore.pending
-        .map { pendingKindBySession(it) }
+    val pendingBySession: StateFlow<Map<String, String>> = interactionStore.pendingKindsBySession
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    /** 任务 0.2：session/state 的 running 权威覆盖。 */
+    val runningOverride: StateFlow<Map<String, Boolean>> = interactionStore.runningOverride
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     // ---- 转发（公开 API 不变；T3.1 只搬移）----
     val sessions get() = sessionStore.sessions
     val sessionsLoading get() = sessionStore.sessionsLoading
@@ -258,6 +257,7 @@ class AppViewModel(
         sessionStore.completedUnread.value = sessionStore.completedUnread.value - sessionId // A10：打开即清"已完成"绿点
         sessionStore.subagent.updateChip() // C1：chip 统计切换会话即刷新
         chatStore.connect(sessionId)
+        interactionStore.watchSessionState(sessionId) // 任务 0.2：权威状态（拉一次+15s 轮询）
         if (settingsStore.glmExperimentEnabled.value) refreshGlm() // 实验开关开 → 换会话后台刷新 GLM 额度（dock 展示）
         if (!fromRestore) refreshSessions()
     }

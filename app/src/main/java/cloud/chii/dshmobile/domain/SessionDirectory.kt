@@ -298,17 +298,39 @@ fun pendingKindOf(p: PendingInteraction): String? = when (p.kind) {
 }
 
 /**
- * 会话 → 待交互 kind 映射（A7 徽标数据）：归属优先 PendingInteraction.sessionId
- * （缺省回退 agentId = 会话 id）。同一会话多条待交互时保留最先到达的一条。
+ * 会话 → 待交互 kind 映射（A7 徽标数据）：归属取 PendingInteraction.sessionId，
+ * 即 $events waterfall 帧顶层的 agentId（任务 0.2 修正：agentId 就是会话 id，
+ * 原生 dsh-agent src/types.ts:18 `Agent.id: SessionId`）。同一会话多条待交互时
+ * 保留最先到达的一条。
  */
 fun pendingKindBySession(pending: Map<String, PendingInteraction>): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     for (p in pending.values) {
-        // 集成修正：agentId 是 Agent 身份不是会话 id，不能当行键回退；sessionId 由
-        // AppViewModel.resolveInteractionSession 启发式解析（callId 命中/唯一运行会话）。
+        // 任务 0.2：sessionId 直接来自 waterfall 帧 agentId（upsert 处已赋值），无启发式回退。
         val sid = p.sessionId ?: continue
         val kind = pendingKindOf(p) ?: continue
         out.putIfAbsent(sid, kind)
+    }
+    return out
+}
+
+/**
+ * 权威徽标合并（任务 0.2）：waterfall 实时归属优先；session/state 的 pendingInput
+ * （原生 SessionPendingInput："approval"|"question"|"other"）补齐未被 waterfall 覆盖的会话
+ * ——例如 App 重启后错过的请求只剩服务端权威状态可依据。"other" 不映射徽标。
+ */
+fun mergePendingKindBySession(
+    waterfall: Map<String, String>,
+    remote: Map<String, List<String>>,
+): Map<String, String> {
+    val out = LinkedHashMap(waterfall)
+    for ((sid, kinds) in remote) {
+        if (sid in out) continue
+        when (kinds.firstOrNull()) {
+            "approval" -> out[sid] = "approval"
+            "question" -> out[sid] = "question"
+            // "other" / 空列表：无对应徽标文案，跳过
+        }
     }
     return out
 }

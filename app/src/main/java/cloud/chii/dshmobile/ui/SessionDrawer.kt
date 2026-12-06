@@ -101,6 +101,8 @@ fun SessionDrawer(
     val archivedIds by vm.archivedSessionIds.collectAsStateWithLifecycle()
     val childRunning by vm.childRunningCounts.collectAsStateWithLifecycle()
     val pendingBySession by vm.pendingBySession.collectAsStateWithLifecycle()
+    // 任务 0.2：运行态权威覆盖（session/state 的 running）；已拉过快照的会话优先
+    val runningOverride by vm.runningOverride.collectAsStateWithLifecycle()
     val completed by vm.completedUnread.collectAsStateWithLifecycle()
     val loading by vm.sessionsLoading.collectAsStateWithLifecycle()
     val error by vm.sessionsError.collectAsStateWithLifecycle()
@@ -155,6 +157,7 @@ fun SessionDrawer(
                         archivedIds = archivedIds,
                         childRunningCounts = childRunning,
                         pendingBySession = pendingBySession,
+                        runningOverride = runningOverride,
                         completedUnread = completed,
                         onOpen = onOpenSession,
                         onPin = { vm.setPinned(it, true) },
@@ -251,6 +254,7 @@ private fun DrawerGroupedList(
     archivedIds: Set<String>,
     childRunningCounts: Map<String, Int>,
     pendingBySession: Map<String, String>,
+    runningOverride: Map<String, Boolean>,
     completedUnread: Set<String>,
     onOpen: (String) -> Unit,
     onPin: (String) -> Unit,
@@ -290,6 +294,7 @@ private fun DrawerGroupedList(
                         pinned = s.sessionId in pinnedIds,
                         archived = s.sessionId in archivedIds,
                         pendingKind = pendingBySession[s.sessionId],
+                        running = runningOverride[s.sessionId] ?: s.running, // 任务 0.2：session/state 权威优先
                         childRunning = childRunningCounts[s.sessionId] ?: 0,
                         completed = s.sessionId in completedUnread,
                         onOpen = { onOpen(s.sessionId) },
@@ -357,6 +362,7 @@ private fun DrawerSessionRow(
     pinned: Boolean,
     archived: Boolean,
     pendingKind: String?,
+    running: Boolean,
     childRunning: Int,
     completed: Boolean,
     onOpen: () -> Unit,
@@ -373,9 +379,11 @@ private fun DrawerSessionRow(
     val clipboard = LocalClipboardManager.current
 
     // 行状态（Rows.tsx sessionStatuses 优先级）：pending > running/子智能体 > completed > idle
+    // 任务 0.2：pending 徽标以 session/state 权威 pendingInput + waterfall 归属合并结果为准
+    // （AppViewModel.pendingBySession）；running 已由调用方按权威快照覆盖。
     val dotColor = when {
         pendingKind != null -> c.warn
-        s.running || childRunning > 0 -> c.done
+        running || childRunning > 0 -> c.done
         completed -> c.success
         else -> c.labelTertiary
     }

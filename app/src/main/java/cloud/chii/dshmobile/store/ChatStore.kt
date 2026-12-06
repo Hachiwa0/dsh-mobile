@@ -387,14 +387,9 @@ internal class ChatStore(private val ctx: StoreContext) {
         // 标志只在 forgetPairing（配对失效）时清。
     }
 
-    /** A7 归属启发式 ①：callId 命中当前打开会话运行中的工具行 → 归该会话（否则 null，由调用方兜底）。 */
-    internal fun runningToolCallOwner(callId: String): String? {
-        val r = reducer ?: return null
-        val runningCall = r.items().any {
-            it is ChatItem.ToolResult && it.callId == callId && it.status == cloud.chii.dshmobile.model.ToolStatus.Running
-        }
-        return if (runningCall) r.sessionId else null
-    }
+    // 任务 0.2：A7 归属启发式 ①（runningToolCallOwner）已删除——审批/追问归属
+    // 直接取 $events waterfall 帧顶层的 agentId（= 会话 id，原生 dsh-agent
+    // src/types.ts:18 实证），不再按 callId 命中运行中工具行猜测。
 
     /** 模型选择落地（§14.3）：reducer 记录选择并立即 flush（原 selectModel 内联逻辑，搬为 helper）。 */
     internal fun applyModelSelection(sel: ModelSel) {

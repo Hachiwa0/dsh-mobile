@@ -125,11 +125,9 @@ internal class SessionListStore(
         }?.sessionId
     }
 
-    /** A7 归属启发式 ②：恰有一个运行中的顶层会话 → 归它（否则 null，宁可缺省不误标）。 */
-    internal fun singleRunningSession(): String? {
-        val running = sessions.value.filter { it.running && it.origin != "subagent" }
-        return if (running.size == 1) running[0].sessionId else null
-    }
+    // 任务 0.2：A7 归属启发式 ②（singleRunningSession）已删除——审批/追问归属
+    // 直接取 $events waterfall 帧顶层的 agentId（= 会话 id，原生 dsh-agent
+    // src/types.ts:18 实证），不再依赖"恰一个运行中会话"猜测。
 
     // ---- 本地缓存（DataStore 换成文件版先行，几百 KB 级别）----
     // 卡4：CacheShape.lastSessionId 已删（从未读回；旧缓存文件残留该字段由

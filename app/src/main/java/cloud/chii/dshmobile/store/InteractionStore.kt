@@ -4,34 +4,46 @@ import cloud.chii.dshmobile.StoreContext
 import cloud.chii.dshmobile.classify
 import cloud.chii.dshmobile.data.DshGateway
 import cloud.chii.dshmobile.data.InteractionsClient
+import cloud.chii.dshmobile.data.bool
 import cloud.chii.dshmobile.data.obj
-import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.domain.AppError
 import cloud.chii.dshmobile.domain.ErrKind
 import cloud.chii.dshmobile.domain.PendingInteraction
+import cloud.chii.dshmobile.domain.mergePendingKindBySession
+import cloud.chii.dshmobile.domain.pendingKindBySession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.random.Random
 
 /**
  * T3.1 搬移：审批/追问交互流（InteractionStore）—— $events 流、审批/追问队列、
  * T3.2：待交互队列实例化——本 Store 持有自己的 pending MutableStateFlow（原
  * object InteractionCenter 全局单例已删除），语义/时机不变。
- * 代码自 AppViewModel 原样搬移，不改时序/调度；归属启发式 ②（恰一个运行中顶层会话）
- * 经构造参数回调指向 SessionListStore。
+ * 任务 0.2（修审批归属）：删除旧三层归属启发式（callId 命中/唯一运行会话/缺省 null）。
+ * 原生实证（~/.local/dsh-global/…/@deepseek-ai/dsh-agent/src/types.ts:18
+ * `readonly id: SessionId`）：agentId 就是会话 id；dsh-api-session-controller
+ * state/controller.ts pendingInput 也按 agentId===sessionId 比对。
+ * 因此 $events waterfall 帧（dsh-api-gateway stream-protocol.ts RemoteEventInvocationFrame
+ * = {type:"waterfall",event,eventId,agentId,request}）顶层的 agentId 直接作为归属会话 id。
+ * 本 Store 另持 session/state rpc 的权威快照（SessionRemoteState），驱动会话行徽标与运行态。
  */
 internal class InteractionStore(
     private val ctx: StoreContext,
     private val chat: ChatStore,
-    /** A7 归属启发式 ②：恰有一个运行中的顶层会话 → 归它（否则 null）。 */
-    private val singleRunningSession: () -> String?,
 ) {
 
     /** 审批/追问提交中的 eventId 集合（§14.1/§14.2：提交中整卡禁用）。 */
@@ -42,6 +54,17 @@ internal class InteractionStore(
      * closeInteractions 不清空（§14.7：重开流后按 eventId 去重）。
      */
     val pending = MutableStateFlow<Map<String, PendingInteraction>>(emptyMap())
+
+    /**
+     * 权威会话状态快照（任务 0.2）：session/state rpc 返回的 SessionState
+     * {cursor, active, running, queue, pendingInput}（dsh-api-session-controller
+     * src/types.ts:611-621），按 sessionId 存最近一次读取结果。
+     * 订阅方式：session/observeState 为 mux 流式订阅（原生 @Remote{mode:'stream'}），
+     * 现有 mux 网关（DshGateway.openStream）通用支持；但徽标/运行态只需周期性权威值，
+     * 故按事件驱动接入：打开会话（follow 建立时）拉一次 + 轻量轮询 + 应答后即时刷新，
+     * 不为每个会话行维持一条 observeState 长流（避免 N 条 WS 逻辑流开销）。
+     */
+    val sessionStates = MutableStateFlow<Map<String, SessionRemoteState>>(emptyMap())
 
     // ---- $events 审批/追问流（S3.5 §14.1/§14.7：全局层，放在会话之外，切走会话不丢）----
     private var interactionsClient: InteractionsClient? = null
@@ -61,18 +84,12 @@ internal class InteractionStore(
     }
 
     /**
-     * A7 归属启发式（集成修正）：waterfall payload 无 sessionId（agentId ≠ 会话 id）。
-     * ① request.callId 命中当前打开会话运行中的工具行 → 归该会话；
-     * ② 恰有一个运行中的顶层会话 → 归它；
-     * ③ 否则 null —— 行徽标不显示（宁可缺省不误标）。
+     * 会话归属解析（任务 0.2）：waterfall payload 无 sessionId，但 mux 帧顶层的 agentId
+     * 就是会话 id（dsh-agent/src/types.ts:18 `Agent.id: SessionId`）——直接采用，
+     * 不再做任何启发式兜底；拿不到 agentId 时返回 null（徽标缺省，不误标）。
+     * 独立成纯函数便于单测（InteractionAttributionTest）。
      */
-    private fun resolveInteractionSession(request: JsonObject?): String? {
-        val callId = request?.str("callId")
-        if (callId != null) {
-            chat.runningToolCallOwner(callId)?.let { return it }
-        }
-        return singleRunningSession()
-    }
+    internal fun attributionSessionId(agentId: String?): String? = agentId?.takeIf { it.isNotBlank() }
 
     private fun openInteractions(g: DshGateway) {
         // fix：开新流前先关旧流（cancel+close），防双活 client 泄漏旧 WS
@@ -84,11 +101,8 @@ internal class InteractionStore(
                 // OkHttp 线程 → 收敛主线程；只收审批/追问两种（§14.7：先挂起，不折叠进消息流）
                 if (event == "approval/request" || event == "user-questions/request") {
                     ctx.scope.launch(Dispatchers.Main) {
-                        // A7：waterfall 不带 sessionId（对标 dsh-user-approval ApprovalRequestEvent=
-                        // {agent,toolName,callId,…}，agentId 是 Agent 身份不是会话 id）——
-                        // 归属用启发式：callId 命中打开会话的运行中工具行 → 该会话；
-                        // 否则恰有一个运行中的顶层会话 → 归它；再不行 null（行徽标不显示，不误标）。
-                        pending.value = pending.value + (eventId to PendingInteraction(eventId, event, agentId, request, sessionId = resolveInteractionSession(request)))
+                        // 任务 0.2：归属直接取 waterfall 帧顶层 agentId（= 会话 id，见类注释）。
+                        pending.value = pending.value + (eventId to PendingInteraction(eventId, event, agentId, request, sessionId = attributionSessionId(agentId)))
                     }
                 }
             },
@@ -115,8 +129,80 @@ internal class InteractionStore(
     /** T3.2：标记已结算（原 InteractionCenter.settle）。 */
     private fun settle(eventId: String) { pending.value = pending.value - eventId }
 
+    // ---- 权威状态源：session/state rpc（任务 0.2）----
+    // 参数结构（原生 dsh-api-session-controller/src/index.ts `@Remote state(request:
+    // SessionStateRequest)`）：args 按参数名 request 包装 = {"request":{"sessionId":…}}；
+    // 与现有 session/cancel 调用同构（DshGateway.rpc 的 payload.args 包装不动）。
+
+    /** 当前轮询守卫（打开会话 → 拉一次 + 15s 轻轮询；切走/关流即停）。 */
+    private var stateWatchJob: Job? = null
+
+    /**
+     * 拉一次指定会话的权威状态并写入 [sessionStates]；失败静默（徽标回退
+     * session/list 的旧值，不打断 UI）。
+     */
+    fun refreshSessionState(sessionId: String) {
+        val g = ctx.holder.gateway ?: return
+        ctx.scope.launch(Dispatchers.IO) {
+            runCatching {
+                g.rpc("session/state", buildJsonObject {
+                    putJsonObject("request") { put("sessionId", sessionId) }
+                })
+            }.onSuccess { result ->
+                val v = result["value"].obj() ?: return@onSuccess
+                val kinds = (v["pendingInput"] as? kotlinx.serialization.json.JsonArray)
+                    .orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+                val state = SessionRemoteState(
+                    sessionId = sessionId,
+                    running = v.bool("running") == true,
+                    pendingInput = kinds,
+                )
+                // 网关可能已切换（重新配对）：过期结果丢弃
+                if (ctx.holder.gateway === g) {
+                    sessionStates.value = sessionStates.value + (sessionId to state)
+                }
+            }
+        }
+    }
+
+    /**
+     * 跟随 session/follow 生命周期接入权威状态（任务 0.2）：
+     * 打开会话时拉一次，之后 15s 轻轮询兜底（observeState 长流暂不接，见 sessionStates 注释；
+     * 审批应答成功后另有即时刷新，见 answerInteraction）。重复调用自动切换到新会话。
+     */
+    /** 任务 0.2：徽标合并流——waterfall agentId 实时归属优先，session/state 权威 pendingInput 补齐（重启后错过的请求）。 */
+    val pendingKindsBySession: Flow<Map<String, String>> = combine(
+        pending.map { pendingKindBySession(it) },
+        sessionStates.map { states -> states.mapValues { it.value.pendingInput } },
+    ) { waterfall, remote -> mergePendingKindBySession(waterfall, remote) }
+
+    /** 任务 0.2：会话运行态权威覆盖（session/state 的 running）；已拉过快照的会话才出现。 */
+    val runningOverride: Flow<Map<String, Boolean>> =
+        sessionStates.map { states -> states.mapValues { it.value.running } }
+
+    fun watchSessionState(sessionId: String) {
+        stateWatchJob?.cancel()
+        refreshSessionState(sessionId) // 打开即拉一次
+        stateWatchJob = ctx.scope.launch(Dispatchers.Main) {
+            while (isActive) {
+                delay(15_000)
+                refreshSessionState(sessionId)
+            }
+        }
+    }
+
+    /** 停止权威状态轮询（关闭会话/断开配对时）。 */
+    fun stopSessionStateWatch() {
+        stateWatchJob?.cancel()
+        stateWatchJob = null
+    }
+
     /** T3.2：解除配对时清空本实例队列（原 InteractionCenter.clearAll，时机不变）。 */
-    internal fun clearPending() { pending.value = emptyMap() }
+    internal fun clearPending() {
+        pending.value = emptyMap()
+        sessionStates.value = emptyMap() // 权威快照随网关一起失效
+        stopSessionStateWatch()
+    }
 
     internal fun closeInteractions() {
         interactionsRetry?.cancel()
@@ -124,6 +210,7 @@ internal class InteractionStore(
         interactionsClient?.close()
         interactionsClient = null
         interactionBusy.value = emptySet()
+        stopSessionStateWatch() // follow 关闭即停权威状态轮询
         // 注意：pending 不清空（§14.7 全局队列；重开流后按 eventId 去重）
     }
 
@@ -157,7 +244,13 @@ internal class InteractionStore(
             }
             interactionBusy.value = interactionBusy.value - eventId
             res.fold(
-                onSuccess = { settle(eventId) },
+                onSuccess = {
+                    // 先取归属再 settle（settle 会把 eventId 移出队列）
+                    val sid = pending.value[eventId]?.sessionId
+                    settle(eventId)
+                    // 任务 0.2：应答成功后立即刷新该会话权威状态（pendingInput 应消失 → 徽标即时消退）
+                    sid?.let { refreshSessionState(it) }
+                },
                 onFailure = { e ->
                     chat.chatError.value = AppError(ErrKind.Server, "应答失败，可重试（${e.message ?: "网络错误"}）") // 失败回滚：卡片保留可再点（§14.1）
                 },
@@ -165,3 +258,15 @@ internal class InteractionStore(
         }
     }
 }
+
+/**
+ * session/state 权威快照的安卓侧投影（任务 0.2；原生 SessionState 子集）：
+ *  - running：会话是否在跑（会话行 StateDot 绿点的权威来源）；
+ *  - pendingInput：挂起的 Remote 请求 kind（"approval"|"question"|"other"，原生
+ *    SessionPendingInput）——会话行「等待审批/等待回答」徽标的权威来源之一。
+ */
+data class SessionRemoteState(
+    val sessionId: String,
+    val running: Boolean,
+    val pendingInput: List<String>,
+)

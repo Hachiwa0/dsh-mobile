@@ -90,3 +90,10 @@
 - 5.2 scripts/coverage.py 覆盖矩阵：原生端点 91=覆盖41+不做44+排期6；事件 63=覆盖52+不做6+排期5；未登记差集即红；CI 接入 check.sh+coverage.py(SKIP)。
 - 5.5 README「明确不做」小节 + Roadmap 改指向 COVERAGE.md。
 - 方案可本地执行项全部落地：测试 89→332（+243），阶段 0–5 共 30+ 提交。
+
+## 2026-12-07 · 阶段 6 批 1（P0）完成
+- A1 前台服务保活：dataSync 前台服务 + KeepAlivePolicy 六组合纯函数测试 + 通知停止/划掉降级 + 断线恢复提示；targetSdk35 的 6h 上限以 5h50m 提醒兜底。
+- B1 覆盖门禁进 CI：native-contract.json 契约快照（91 端点/63 事件），coverage.py 两级来源、皆无即红。
+- B2 消灭永久豁免：白名单「到期条件」列（日期或批1/2/3），阶段引用/过期/缺到期即 FAIL；排期 ≤6。
+- B3 构建可复现：jvmToolchain(21) + wrapper 8.14.3 + daemon-jvm.properties；默认 JDK25 shell 实测 testDebugUnitTest 跑通（340 测试）。
+- 340 测试全绿；真机项（锁屏不断流/通知停止/10s 消失）待用户实机核。

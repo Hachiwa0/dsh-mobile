@@ -207,8 +207,9 @@ DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 
 # B3/WSL2 构建可复现：本机 WSL2 内核上 IPv4-mapped 回环 socket 收不到连接，
 # 客户端必须以 IPv6 回环（::1）连接 Gradle daemon（详见 docs/ENV.md）。
-# 默认注入该 JVM 属性，用户已显式设置 JDK_JAVA_OPTIONS 时尊重用户值。
-if [ -z "${JDK_JAVA_OPTIONS:-}" ]; then
+# 仅在 WSL2（/proc/version 含 microsoft）且用户未显式设置时注入——
+# CI/原生 Linux 强制 IPv6 偏好会导致下载发行包时 "Network is unreachable"。
+if [ -z "${JDK_JAVA_OPTIONS:-}" ] && grep -qi microsoft /proc/version 2>/dev/null; then
     export JDK_JAVA_OPTIONS="-Djava.net.preferIPv6Addresses=true"
 fi
 

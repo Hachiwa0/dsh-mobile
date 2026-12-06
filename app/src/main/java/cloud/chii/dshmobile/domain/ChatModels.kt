@@ -27,6 +27,13 @@ data class ChatMeta(
 )
 
 /**
+ * composer 发送四态中的「发送/发送中/重试」相位（规范 §4；running 停止态由 ChatMeta.running 承担）：
+ * 由末条带 sendState 的乐观项推导（Sending→发送中 disabled+spinner；Failed→重试；其余→发送）。
+ */
+enum class SendPhase { Idle, Sending, Failed }
+
+
+/**
  * 流式中的唯一可变块（高频；只有 StreamingTail 组件 collect 它）。
  * B1/B6 扩展（对标原生 process-activity.ts 的运行中活动推导）：
  *  - [runningToolName]/[runningToolArgsSoFar]：draft 里最后一个 tool 累积器的工具名与

@@ -94,6 +94,7 @@ class AppViewModel(
     val chatMeta get() = chatStore.chatMeta
     val chatUsage get() = chatStore.chatUsage
     val chatStats get() = chatStore.chatStats
+    val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
     val chatError get() = chatStore.chatError
     val chatNotice get() = chatStore.chatNotice
     val connState get() = chatStore.connState
@@ -105,8 +106,7 @@ class AppViewModel(
     val catalogState get() = catalogStore.catalogState
     val selectingModel get() = catalogStore.selectingModel
     val glmQuota get() = settingsStore.glmQuota; val glmLoading get() = settingsStore.glmLoading
-    val glmKey get() = settingsStore.glmKey
-    val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
+    val glmKey get() = settingsStore.glmKey; val glmExperimentEnabled get() = settingsStore.glmExperimentEnabled
     val permissionOptions get() = settingsStore.permissionOptions
     val permissionCurrent get() = settingsStore.permissionCurrent
     val permissionLoading get() = settingsStore.permissionLoading

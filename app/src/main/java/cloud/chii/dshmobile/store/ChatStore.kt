@@ -19,6 +19,7 @@ import cloud.chii.dshmobile.domain.ModelSel
 import cloud.chii.dshmobile.domain.OlderState
 import cloud.chii.dshmobile.domain.OutgoingState
 import cloud.chii.dshmobile.domain.Publication
+import cloud.chii.dshmobile.domain.SendPhase
 import cloud.chii.dshmobile.domain.SessionReducer
 import cloud.chii.dshmobile.domain.SessionStatsView
 import cloud.chii.dshmobile.domain.TailState
@@ -33,6 +34,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +66,22 @@ internal class ChatStore(private val ctx: StoreContext) {
     val chatUsage = MutableStateFlow(UsageView())
     /** 会话统计（StatsDock 契约）：publish 时从 reducer.stats() 同步（reducer 由 fix-dock 扩展）。 */
     val chatStats = MutableStateFlow<SessionStatsView?>(null)
+    /**
+     * composer 发送相位（规范 §4 四态）：末条带 sendState 的乐观项 → Sending/Failed/Idle。
+     * map 自 chatItems（低频：只有乐观项状态跳变时变化），stateIn 共享避免 UI 重复推导。
+     */
+    val sendPhase: StateFlow<SendPhase> = chatItems
+        .map { list ->
+            val last = list.lastOrNull { it is cloud.chii.dshmobile.model.ChatItem.User && it.sendState != null }
+                as? cloud.chii.dshmobile.model.ChatItem.User
+            when (last?.sendState) {
+                cloud.chii.dshmobile.model.SendState.Sending -> SendPhase.Sending
+                cloud.chii.dshmobile.model.SendState.Failed -> SendPhase.Failed
+                else -> SendPhase.Idle
+            }
+        }
+        .stateIn(ctx.scope, SharingStarted.WhileSubscribed(5000), SendPhase.Idle)
+
 
     val chatError = MutableStateFlow<AppError?>(null)
     val chatNotice = MutableStateFlow<String?>(null)

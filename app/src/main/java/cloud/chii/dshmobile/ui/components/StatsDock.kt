@@ -1,36 +1,24 @@
 package cloud.chii.dshmobile.ui.components
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,71 +26,45 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.feature.glm.GlmQuotaView
 import cloud.chii.dshmobile.feature.glm.fmtPct
-import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
-import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.domain.ContextBreakdownView
 import cloud.chii.dshmobile.domain.SessionStatsView
 import cloud.chii.dshmobile.model.Usage
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
- * Composer 统计胶囊坞 —— 完整对标原生 dsh-client-ui-chat/src/client/chat/StatsPills.tsx
- * （Detailed 模式；Compact 模式移动端不做）+ 第三枚 GLM 额度胶囊（移动端特有）：
+ * Composer 下方 dock（规范 §6 / 原生 .uV2eYG_dock）：composer 卡片**下方**居中 Row
+ * （gap 12dp、minHeight 22dp）= 活动 pill + 用量 pill（+ ContextMeter，由调用方并排传入）。
  *
- *  - 活动胶囊（IconGauge → Icons.Outlined.Speed）：「N 轮 M 步 · X.X tok/s」
- *    （locale stats.counts = '{turns} 轮 {steps} 步'；速度为近似口径：decodeTokens=每步
- *    usage.outputTokens 之和、decodeMs≈llmMs，事件流无 delta 时间戳）。弹窗「会话统计」
- *    （stats.dialog.title）：模型用时 / 工具调用用时 / 输出速度（TPS），行为 0 不渲染
- *    （TTFT 因 reducer 恒 0 自然隐藏；「N 轮 M 步」也作为弹窗标题右侧值，stats.counts）。
- *  - 用量胶囊（IconDatabase → Icons.Outlined.Storage）：「12.2K tok · 缓存命中 87%」
- *    （message.turnUsage.count='{count} tok'；stats.cacheHit='缓存命中 {percent}%'）。
- *    弹窗「Token 用量」（stats.dialog.usageTitle）：标题右侧精确总数（千分位分组，
- *    number.groupSeparator=','），行：缓存命中 / 未缓存输入 / 缓存读取 / 缓存写入（0 隐藏）/
- *    输出，均为精确计数。无计费（billedInput==0 且 output==0）整胶囊不渲染（StatsPills 同款门控）。
- *  - GLM 胶囊（Icons.Outlined.Bolt）：「GLM 剩 62%」（=100−5h 窗口已用%，取整）或无窗口时
- *    「积分 1,234」；弹窗「GLM 额度」：5 小时窗口已用/剩余/重置倒计时/积分剩余（含已用%）。
- *    加载中显示小 spinner；失败（glm==null）显示「GLM —」点按重试。
- *
- * 文案逐字对齐 locale.ts（zh 列）；formatDuration/formatTokensPerSecond/formatCacheHitPercent
- * 逐行移植自 StatsPills.tsx:91 / message-chrome.ts:71 / token-format.ts。两枚对标胶囊与 GLM
- * 胶囊各自独立开合；弹窗为锚定胶囊的小面板（Popup BottomStart），点外部/返回关闭。
- * 纯参数 composable：usage/stats/glm 流与 key 管理由主代理 VM 装配，本文件不接 VM。
+ *  - 活动胶囊（IconGauge → Speed）：「{turns} 轮 {steps} 步 · X.X tok/s」；点开「会话统计」dialog。
+ *  - 用量胶囊（IconDatabase → Storage）：「12.2K tok · 缓存命中 87%」；点开「Token 用量」dialog。
+ *  - pill 视觉：无边框透明底、12sp labelTertiary、icon 14dp、水平 padding 8dp、gap 6dp、tabular-nums。
+ *  - 规范 §6：去 DockPanel/PanelTitle 标题行 → 详情改为 AlertDialog；GLM 额度胶囊移出 dock
+ *    （收进用量 dialog，见 [GlmDialogRows]，由 ChatScreen 的 UsageDetailDialog 装配）。
+ *  - 纯参数 composable：usage/stats 流与 key 管理由 VM 装配，本文件不接 VM。
  */
 @Composable
-fun StatsDock(
+fun ComposerDock(
     usage: Usage?,                 // 会话累计 token usage
     contextUsed: Long?, contextWindow: Long?,
     stats: SessionStatsView?,      // null 隐藏活动胶囊
     breakdown: ContextBreakdownView?, // 上下文三段构成（由 ContextMeter 消费；本参数保留于集成契约）
-    glm: GlmQuotaView?,            // null 隐藏 GLM 胶囊
-    glmLoading: Boolean,
-    onRefreshGlm: () -> Unit,
-    // T5.1（D-GLM）：GLM 额度为实验功能，默认关闭 → 主界面不出现 GLM 入口
-    glmEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 22.dp), // §6 minHeight 22
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), // §6 gap 12
     ) {
         ActivityPill(stats)
         UsagePillView(usage)
-        if (glmEnabled) GlmPillView(glm, glmLoading, onRefreshGlm)
     }
 }
 
@@ -122,19 +84,13 @@ private fun ActivityPill(stats: SessionStatsView?) {
         if (speed != null) add("输出速度（TPS）" to speed)
     }
     // 无一行可显示时维持纯读数（StatsPills.tsx:262：不打开放空弹窗）
-    val panel: (@Composable () -> Unit)? = if (rows.isEmpty()) null else {
-        {
-            DockPanel {
-                PanelTitle(Icons.Outlined.Speed, "会话统计", counts)
-                rows.forEach { DataRow(it.first, it.second) }
-            }
-        }
+    if (rows.isEmpty()) {
+        DockPill(icon = Icons.Outlined.Speed, text = listOfNotNull(counts, speed).joinToString(" · "))
+        return
     }
-    DockPill(
-        icon = Icons.Outlined.Speed,
-        text = listOfNotNull(counts, speed).joinToString(" · "),
-        panel = panel,
-    )
+    DockPill(icon = Icons.Outlined.Speed, text = listOfNotNull(counts, speed).joinToString(" · "), title = "会话统计", titleValue = counts) {
+        rows.forEach { DataRow(it.first, it.second) }
+    }
 }
 
 // ==================== 用量胶囊（UsagePill，StatsPills.tsx:297） ====================
@@ -158,71 +114,46 @@ private fun UsagePillView(usage: Usage?) {
         if (usage.cacheWrite != 0L) add("缓存写入" to formatExactTokens(usage.cacheWrite))
         add("输出" to formatExactTokens(usage.output))
     }
-    DockPill(
-        icon = Icons.Outlined.Storage,
-        text = label,
-    ) {
-        DockPanel {
-            PanelTitle(Icons.Outlined.Storage, "Token 用量", formatExactTokens(total))
-            rows.forEach { DataRow(it.first, it.second) }
-        }
+    DockPill(icon = Icons.Outlined.Storage, text = label, title = "Token 用量", titleValue = formatExactTokens(total)) {
+        rows.forEach { DataRow(it.first, it.second) }
     }
 }
 
-// ==================== GLM 额度胶囊（移动端特有，非原生对标面） ====================
+// ==================== GLM 额度（收进用量 dialog；dock 不再常驻 GLM 胶囊，规范 §6 ④） ====================
 
+/**
+ * GLM 额度明细行（由 ChatScreen 的 UsageDetailDialog 在 GLM 实验开关开启时拼到表尾）。
+ * 行：5 小时窗口已用/剩余/重置倒计时/积分剩余（含已用%）。
+ */
 @Composable
-private fun GlmPillView(glm: GlmQuotaView?, glmLoading: Boolean, onRefreshGlm: () -> Unit) {
+fun GlmDialogRows(glm: GlmQuotaView?, glmLoading: Boolean, onRetry: () -> Unit) {
     if (glmLoading) {
-        StatPill(
-            icon = Icons.Outlined.Bolt,
-            text = "GLM",
-            onClick = null,
-            leading = {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(11.dp),
-                    strokeWidth = 1.5.dp,
-                    color = DshTheme.colors.labelSecondary,
-                )
-            },
-        )
+        DataRow("GLM 额度", "加载中…")
         return
     }
-    // 审查修复 D-m1：任一字段有值即显示（旧判定漏 winRemainingText/level → 误显「GLM —」）
     if (glm == null || (glm.winUsedPct == null && glm.winRemainingText == null && glm.creditRemainingText == null)) {
-        StatPill(icon = Icons.Outlined.Bolt, text = "GLM —", onClick = onRefreshGlm) // 失败/无 key → 点按重试
+        DataRow("GLM 额度", "读取失败") // 重试入口由外层 dialog 的「重新读取」按钮承担（glmDialogFailed）
         return
     }
-    val text = when {
-        glm.winUsedPct != null -> "GLM 剩 ${glmRemainingPct(glm.winUsedPct)}%"
-        glm.creditRemainingText != null -> "积分 ${glm.creditRemainingText}"
-        else -> "GLM ${glm.level ?: ""}".trim()
+    // 分隔线由调用方（UsageDetailDialog）在 GLM 区块前插入
+    DataRow("GLM 等级", glm.level ?: "—")
+    if (glm.winUsedPct != null || glm.winResetAt != null) {
+        glm.winUsedPct?.let { DataRow("5小时窗口 已用", "${fmtPct(it)}%") }
+        glm.winRemainingText?.let { DataRow("剩余", it) }
+        // 面板打开瞬间以当前时刻重算（UI 壁钟允许；不随重组跳变）
+        glm.winResetAt?.let { DataRow("重置", resetCountdown(it, System.currentTimeMillis())) }
     }
-    DockPill(
-        icon = Icons.Outlined.Bolt,
-        text = text,
-    ) {
-        DockPanel {
-            PanelTitle(Icons.Outlined.Bolt, "GLM 额度", glm.level)
-            buildList {
-                if (glm.winUsedPct != null || glm.winResetAt != null) {
-                    glm.winUsedPct?.let { add("5小时窗口 已用" to "${fmtPct(it)}%") }
-                    glm.winRemainingText?.let { add("剩余" to it) }
-                    // 审查修复 D-m2：面板打开瞬间以当前时刻重算（UI 壁钟允许；不随重组跳变）
-                    glm.winResetAt?.let { add("重置" to resetCountdown(it, System.currentTimeMillis())) }
-                }
-                glm.creditRemainingText?.let { remaining ->
-                    val used = glm.creditUsedPct?.let { "（已用 ${fmtPct(it)}%）" } ?: ""
-                    add("积分剩余" to remaining + used)
-                }
-            }.forEach { DataRow(it.first, it.second) }
-        }
+    glm.creditRemainingText?.let { remaining ->
+        val used = glm.creditUsedPct?.let { "（已用 ${fmtPct(it)}%）" } ?: ""
+        DataRow("积分剩余", remaining + used)
     }
 }
 
-/** 胶囊读数：100 − 窗口已用%，取整并夹在 0..100。 */
-private fun glmRemainingPct(winUsedPct: Double): Int =
-    (100.0 - winUsedPct).roundToInt().coerceIn(0, 100)
+/** GLM 额度读取失败判定（调用方据此提供「重新读取」入口）。 */
+fun glmDialogFailed(glm: GlmQuotaView?, glmLoading: Boolean): Boolean {
+    if (glmLoading) return false
+    return glm == null || (glm.winUsedPct == null && glm.winRemainingText == null && glm.creditRemainingText == null)
+}
 
 /** 重置倒计时（相对 fetchedAtMs；分钟向上取整，过期显示「已重置」）。 */
 private fun resetCountdown(resetAt: Long, nowMs: Long): String {
@@ -334,144 +265,73 @@ private fun roundedPercentUnits(cacheRead: Long, denominator: Long, decimalPlace
     return lower
 }
 
-// ==================== 胶囊与面板骨架 ====================
-
-/** 单枚胶囊：透明底 + 0.5 border + labelSmall + 12dp 图标；文字变化滚动切换（§7.2 #11）。 */
-@Composable
-private fun StatPill(
-    icon: ImageVector,
-    text: String,
-    onClick: (() -> Unit)?,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    val c = DshTheme.colors
-    val shape = RoundedCornerShape(DshRadius.pill)
-    Box(
-        modifier = Modifier.then(
-            if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier
-        ),
-    ) {
-        Surface(
-            shape = shape,
-            color = Color.Transparent,
-            border = BorderStroke(0.5.dp, c.border),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (leading != null) leading() else Icon(
-                    icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = c.labelSecondary,
-                )
-                AnimatedContent(
-                    targetState = text,
-                    transitionSpec = {
-                        (
-                            fadeIn(tween(Motion.counter, easing = Motion.standard)) +
-                                slideInVertically(tween(Motion.counter, easing = Motion.standard)) { it / 2 }
-                            ) togetherWith (
-                            fadeOut(tween(Motion.counter, easing = Motion.standard)) +
-                                slideOutVertically(tween(Motion.counter, easing = Motion.standard)) { -it / 2 }
-                            )
-                    },
-                    label = "statPillCounter",
-                ) { t ->
-                    Text(t, style = MaterialTheme.typography.labelSmall, color = c.labelSecondary, maxLines = 1)
-                }
-            }
-        }
-    }
-}
+// ==================== 胶囊与 dialog 骨架 ====================
 
 /**
- * 带独立开合弹窗的胶囊（对标 StatsPills.tsx DialogPill:201：每枚胶囊自持 open 态，
- * 点外部/返回关闭）。[panel] 为 null 时退化为纯读数（可带 [onClick] 供 GLM 重试）。
+ * 带详情 dialog 的胶囊（规范 §6：pill 点开 dialog）。[content] 为 null 时退化为纯读数。
+ * dialog 形态：AlertDialog + bgLayer（标题行由 dialog 自带，替代原 DockPanel/PanelTitle）。
  */
 @Composable
 private fun DockPill(
     icon: ImageVector,
     text: String,
-    onClick: (() -> Unit)? = null,
-    panel: (@Composable () -> Unit)? = null,
+    title: String? = null,
+    titleValue: String? = null,
+    content: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null,
 ) {
+    val c = DshTheme.colors
     var open by remember { mutableStateOf(false) }
-    val click: (() -> Unit)? = panel?.let { { open = !open } } ?: onClick
-    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    Box {
-        StatPill(icon = icon, text = text, onClick = click)
-        if (open && panel != null) {
-            Popup(
-                alignment = Alignment.BottomStart,
-                offset = IntOffset(0, gap),
-                onDismissRequest = { open = false },
-                properties = PopupProperties(focusable = true),
-            ) {
-                panel()
-            }
-        }
-    }
-}
-
-/** 弹窗面板容器：bgLayer + 12dp 圆角 + 0.5 border（深浅色随 DshTheme 自动切换）。 */
-@Composable
-private fun DockPanel(content: @Composable ColumnScope.() -> Unit) {
-    val c = DshTheme.colors
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = c.bgLayer,
-        border = BorderStroke(0.5.dp, c.border),
-        shadowElevation = 6.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(min = 236.dp, max = 330.dp)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            content = content,
-        )
-    }
-}
-
-/** 弹窗标题行（对标 stat-dialog.module.css .title/.titleRule）：图标 + 标题 + 右侧 headline 值 + 0.5dp 分隔线。 */
-@Composable
-private fun PanelTitle(icon: ImageVector, title: String, value: String?) {
-    val c = DshTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .clickable(enabled = content != null) { open = true }
+            .padding(horizontal = 8.dp), // §6 padding 水平 8
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = c.labelPrimary)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = c.labelTertiary) // §6 icon 14
         Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            color = c.labelPrimary,
+            text,
+            style = TextStyle(fontSize = 12.sp, color = c.labelTertiary).num(), // §6 12sp tabular-nums
             maxLines = 1,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        value?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelMedium.num(),
-                color = c.labelPrimary,
-                maxLines = 1,
-            )
-        }
     }
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = c.border,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-    Spacer(Modifier.height(10.dp))
+    if (open && content != null) {
+        DockDialog(title = title, value = titleValue, onDismiss = { open = false }, content = content)
+    }
 }
 
-/** 弹窗数据行：label 左（labelSecondary）、值右（labelPrimary 等宽数字）。 */
+/** 详情 AlertDialog（替代原 DockPanel/PanelTitle：dialog 自带标题行；title=null 时不渲染标题）。 */
 @Composable
-private fun DataRow(label: String, value: String) {
+private fun DockDialog(
+    title: String?,
+    value: String?,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val c = DshTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.bgLayer,
+        title = if (title != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = c.labelPrimary, modifier = Modifier.weight(1f, fill = false))
+                    value?.let {
+                        Spacer(Modifier.size(8.dp))
+                        Text(it, style = MaterialTheme.typography.labelMedium.num(), color = c.labelPrimary, maxLines = 1)
+                    }
+                }
+            }
+        } else null,
+        text = { Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content) },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/** dialog 数据行：label 左（labelSecondary）、值右（labelPrimary 等宽数字）。 */
+@Composable
+internal fun DataRow(label: String, value: String) {
     val c = DshTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),

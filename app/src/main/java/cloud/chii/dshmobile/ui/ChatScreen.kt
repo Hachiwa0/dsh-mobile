@@ -99,15 +99,20 @@ import cloud.chii.dshmobile.model.Usage
 import cloud.chii.dshmobile.ui.components.AssistantBlock
 import cloud.chii.dshmobile.ui.components.CommandRowView
 import cloud.chii.dshmobile.ui.components.ComposerCard
+import cloud.chii.dshmobile.ui.components.ComposerDock
 import cloud.chii.dshmobile.ui.components.CompactionMarkerRow
 import cloud.chii.dshmobile.ui.components.ContextMeter
+import cloud.chii.dshmobile.ui.components.GlmDialogRows
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
+import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.ProcessGroupRow
-import cloud.chii.dshmobile.ui.components.StatsDock
+import cloud.chii.dshmobile.ui.components.SlashCommand
 import cloud.chii.dshmobile.ui.components.ToolResultRow
 import cloud.chii.dshmobile.ui.components.TriggerLine
 import cloud.chii.dshmobile.ui.components.UserBubble
 import cloud.chii.dshmobile.ui.components.formatTokens
+import cloud.chii.dshmobile.ui.components.glmDialogFailed
+import cloud.chii.dshmobile.domain.SendPhase
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +156,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
 
     var showUsageDetail by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showPermissionPicker by remember { mutableStateOf(false) } // A5：斜杠命令 permission → 选择器
 
     // ---- S3.6 附件：待发送图片（选中即读为 base64 暂存，发送受理后清空）----
     val context = LocalContext.current
@@ -257,7 +263,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                             )
                         },
                         onModelClick = { showModelSheet = true },
-                        onUsageDetails = { showUsageDetail = true },
+                        onOpenPermissionPicker = { showPermissionPicker = true },
                     )
                 }
                 // 「↓ 新消息」胶囊（§5.4）
@@ -293,11 +299,18 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
 
     if (showUsageDetail) {
         val usage by vm.chatUsage.collectAsStateWithLifecycle()
+        val glm by vm.glmQuota.collectAsStateWithLifecycle()
+        val glmLoading by vm.glmLoading.collectAsStateWithLifecycle()
+        val glmEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
         UsageDetailDialog(
             usage = usage.usage,
             contextUsed = usage.used,
             contextWindow = usage.window,
             selection = vm.chatMeta.collectAsStateWithLifecycle().value.selection,
+            // A4：GLM 额度收进用量 dialog（实验开关开启时展示；dock 不再常驻 GLM 胶囊）
+            glm = if (glmEnabled) glm else null,
+            glmLoading = glmEnabled && glmLoading,
+            onRefreshGlm = { vm.refreshGlm(force = true) },
             onDismiss = { showUsageDetail = false },
         )
     }
@@ -313,6 +326,26 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             onSelect = { sel -> vm.selectModel(sel) { ok -> if (ok) showModelSheet = false } },
             onRetry = { vm.loadCatalog(force = true) },
             onDismiss = { showModelSheet = false },
+        )
+    }
+
+    // A5：斜杠命令 permission → 打开权限选择器（复用 PermissionPresetSheet，§2 语义）
+    if (showPermissionPicker) {
+        val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()
+        val permCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
+        val permLoading by vm.permissionLoading.collectAsStateWithLifecycle()
+        val permError by vm.permissionError.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { vm.loadPermissions(force = true) }
+        PermissionPresetSheet(
+            current = permCurrent,
+            options = permOptions.orEmpty(),
+            loading = permLoading,
+            error = permError,
+            onSelect = { value ->
+                vm.selectPermission(value)
+                showPermissionPicker = false
+            },
+            onDismiss = { showPermissionPicker = false },
         )
     }
 
@@ -377,10 +410,12 @@ private fun readPickedImage(
 }
 
 /**
- * composer 区（S2/S3.5/S3.6 接线，自上而下）：
+ * composer 区（S2/S3.5/S3.6 + 规范 §4/§6 接线，自上而下）：
  * 排队条（§8.2）→ 审批卡（§14.1）→ 追问卡（§14.2，与审批卡互斥、一次一张）→
- * 附件 rail（§14.4）→ StatsDock（fix-dock 契约，composer 停靠区；点按开本轮用量明细）→
- * [+ 按钮 | ComposerCard]。
+ * 附件 rail（§14.4）→ [ComposerCard（+" 命令/附件菜单、权限 pill、模型·effort pill、发送四态、
+ * 斜杠命令菜单）] → ComposerCard **下方**居中 dock（规范 §6：ContextMeter + 活动/用量 pills，
+ * gap 12dp、minHeight 22dp；点 pill 开详情 dialog）。
+ * 原上方位置的 ContextMeter/StatsDock 调用已移除；queue/todo 类输入槽（QueuedBar）保持在上方不动。
  */
 @Composable
 private fun ComposerZone(
@@ -389,19 +424,16 @@ private fun ComposerZone(
     pendingImages: MutableList<PendingImage>,
     onPickImage: () -> Unit,
     onModelClick: () -> Unit,
-    onUsageDetails: () -> Unit,
+    onOpenPermissionPicker: () -> Unit, // A5：斜杠命令 permission → 权限选择器
 ) {
     val queued by vm.queuedCount.collectAsStateWithLifecycle()
     val pendingMap by vm.pendingInteractions.collectAsStateWithLifecycle()
     val busyIds by vm.interactionBusy.collectAsStateWithLifecycle()
     val usage by vm.chatUsage.collectAsStateWithLifecycle()
     val stats by vm.chatStats.collectAsStateWithLifecycle()
-    val glm by vm.glmQuota.collectAsStateWithLifecycle()
-    val glmLoading by vm.glmLoading.collectAsStateWithLifecycle()
-    val glmEnabled by vm.glmExperimentEnabled.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxWidth()) {
-        // §8.2 排队条：rpc 已确认但 follow 未确认的细条提示（不用 dock 卡片）
+        // §8.2 排队条：rpc 已确认但 follow 未确认的细条提示（输入槽保持上方不动，§6 dock 拆分）
         if (queued > 0) QueuedBar(queued)
 
         // §14.1/§14.2：一次一张，先审批后追问（全局 pending，切会话不丢）
@@ -449,47 +481,42 @@ private fun ComposerZone(
             onRemove = { i -> pendingImages.removeAt(i) },
         )
 
-        // 审查修复 D4（接线缺口）：ContextMeter 上下文圆环——对标原生 composer 区
-        // ContextMeter，与 StatsDock 同排；breakdown 投影拿不到传 null（面板降级）
-        ContextMeter(
-            contextUsed = usage.used,
-            contextWindow = usage.window,
-            breakdown = null,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-
-        // StatsDock（fix-dock 契约）：composer 停靠区，对标原生 dock 位置 ——
-        // 顶栏不再放 UsageBar（只剩标题）；点 dock 空白处弹本轮用量明细（UsageDetailDialog），
-        // dock 内部控件（如 GLM 刷新按钮）自带点击消费，不受外层 clickable 影响
-        StatsDock(
-            usage = usage.usage,
-            contextUsed = usage.used,
-            contextWindow = usage.window,
-            stats = stats,
-            // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
-            breakdown = null,
-            glm = glm,
-            glmLoading = glmLoading,
-            onRefreshGlm = { vm.refreshGlm() },
-            glmEnabled = glmEnabled,
+        ComposerBar(
+            vm = vm,
+            draftKey = sessionKey, // 审查条目9：草稿以会话为 key，切会话清空/互不串扰
+            images = pendingImages.toList(),
+            onImagesSent = { pendingImages.clear() }, // 发送受理后清 rail（S3.6）
+            onModelClick = onModelClick,
+            onPickImage = onPickImage,
+            onOpenPermissionPicker = onOpenPermissionPicker,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClickLabel = "用量明细") { onUsageDetails() },
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         )
 
+        // 规范 §6：composer 卡片下方居中 dock（ContextMeter + 活动/用量 pills，gap 12/minHeight 22）
         Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // §14.4：「+」48dp 热区 → Photo Picker 选 1 张图
-            AttachButton(onClick = onPickImage)
-            ComposerBar(
-                vm = vm,
-                draftKey = sessionKey, // 审查条目9：草稿以会话为 key，切会话清空/互不串扰
-                images = pendingImages.toList(),
-                onImagesSent = { pendingImages.clear() }, // 发送受理后清 rail（S3.6）
-                onModelClick = onModelClick,
-                modifier = Modifier.weight(1f),
+            ContextMeter(
+                contextUsed = usage.used,
+                contextWindow = usage.window,
+                breakdown = null,
+            )
+            ComposerDock(
+                usage = usage.usage,
+                contextUsed = usage.used,
+                contextWindow = usage.window,
+                stats = stats,
+                // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
+                breakdown = null,
             )
         }
     }
@@ -509,22 +536,16 @@ private fun QueuedBar(count: Int) {
     }
 }
 
-/** 「+」附件按钮（§6.2 触控：视觉 20dp 图标，48dp 热区）。 */
-@Composable
-private fun AttachButton(onClick: () -> Unit) {
-    val c = DshTheme.colors
-    Box(
-        Modifier
-            .size(48.dp)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = "添加图片" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Default.Add, contentDescription = null, tint = c.labelSecondary, modifier = Modifier.size(20.dp))
-    }
-}
+/** 「+」附件按钮：已并入 ComposerCard 的 AddCommandButton（规范 §4，附件/命令合一入口）。 */
 
-/** Composer（叶子）：只有 running/model 变化时才重组。 */
+/**
+ * Composer（叶子）：只有 running/sendPhase/meta/permission 变化时才重组。
+ * 规范 §4/§5/§9 装配：
+ *  - 模型 pill 文案 "{模型} · {effort名|默认}"（U+00B7 分隔，§5；effort id 经目录映射显示名）；
+ *  - 权限 pill 状态来自 SettingsStore 投影，展开时触发目录加载（§2）；
+ *  - 斜杠命令：compact→/compact（commands/execute 通道，PROTOCOL 附录 A）；permission→选择器；
+ *    goal/plan/feedback/export 灰显（暂不支持，不硬造行为）。
+ */
 @Composable
 private fun ComposerBar(
     vm: AppViewModel,
@@ -532,26 +553,69 @@ private fun ComposerBar(
     images: List<PendingImage>,
     onImagesSent: () -> Unit,
     onModelClick: () -> Unit,
+    onPickImage: () -> Unit,
+    onOpenPermissionPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val meta by vm.chatMeta.collectAsStateWithLifecycle()
+    val catalog by vm.catalog.collectAsStateWithLifecycle()
+    val phase by vm.sendPhase.collectAsStateWithLifecycle()
+    val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()
+    val permCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
+    val permLoading by vm.permissionLoading.collectAsStateWithLifecycle()
+    val permError by vm.permissionError.collectAsStateWithLifecycle()
+    // §5：模型 pill 文案 "{模型} · {effort名|默认}"（selection.effort 为 id，经目录映射显示名）
+    val modelLabel = remember(meta.selection, meta.model, catalog) {
+        val sel = meta.selection
+        val model = meta.model ?: "…"
+        val effortName = sel?.effort?.let { id ->
+            catalog?.groups.orEmpty()
+                .firstOrNull { g -> g.models.any { it.id == sel.model } }
+                ?.models.orEmpty().firstOrNull { it.id == sel.model }
+                ?.efforts.orEmpty().firstOrNull { it.id == id }?.name ?: id
+        }
+        "$model · ${effortName ?: "默认"}"
+    }
     // 审查条目9：输入草稿以会话为 key remember——换会话重置为新草稿，返回时互不串扰
     val input = remember(draftKey) { mutableStateOf("") }
     ComposerCard(
         value = input.value,
         onValueChange = { input.value = it },
         running = meta.running,
+        sending = phase == SendPhase.Sending,
+        canRetry = phase == SendPhase.Failed,
+        onRetry = {
+            // 重试末条未送达乐观项（按 id 定位，同消息列表点按重试口径）
+            vm.chatItems.value.lastOrNull { it is ChatItem.User && it.sendState == SendState.Failed }
+                ?.let { vm.retryById(it.key.removePrefix("opt-")) }
+        },
         onSend = {
             val text = input.value.trim()
             if (text.isNotEmpty()) {
-                vm.send(text, images) // S3.6：图片内联随文本发送（PLAN-05）
+                vm.send(text, images) // S3.6：图片内联随文本发送（PLAN-05）；"/" 纯文本自动分流命令
                 input.value = ""
                 onImagesSent()
             }
         },
         onStop = { vm.cancel() },
-        modelLabel = meta.model ?: "…",
+        modelLabel = modelLabel,
         onModelClick = onModelClick,
+        permission = PermissionPillState(
+            current = permCurrent,
+            options = permOptions.orEmpty(),
+            loading = permLoading,
+            error = permError,
+        ),
+        onPermissionSelect = { vm.selectPermission(it) },
+        onPermissionOpen = { vm.loadPermissions() },
+        onPickImage = onPickImage,
+        onSlashCommand = { cmd ->
+            when (cmd) {
+                SlashCommand.Compact -> vm.send("/compact") // commands/execute 通道（PROTOCOL 附录 A）
+                SlashCommand.Permission -> onOpenPermissionPicker()
+                else -> { /* 灰显命令不可达（菜单 enabled=false 已拦截） */ }
+            }
+        },
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -940,7 +1004,7 @@ private fun BreathingCursor(color: androidx.compose.ui.graphics.Color) {
     Text("▍", color = color.copy(alpha = alpha), style = MaterialTheme.typography.bodyLarge)
 }
 
-// ---- 用量明细（本轮用量面板；触发点 = composer 停靠区 StatsDock 点按） ----
+// ---- 用量明细（本轮用量面板；触发点 = composer 下方 dock 的用量 pill + GLM 额度收进此处） ----
 
 @Composable
 private fun UsageDetailDialog(
@@ -948,12 +1012,21 @@ private fun UsageDetailDialog(
     contextUsed: Long?,
     contextWindow: Long?,
     selection: ModelSel?,
+    glm: cloud.chii.dshmobile.feature.glm.GlmQuotaView? = null, // A4：GLM 额度收进用量 dialog（非 null 展示）
+    glmLoading: Boolean = false,
+    onRefreshGlm: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val c = DshTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        dismissButton = {
+            // A4：GLM 额度读取失败时提供重试入口（glmDialogFailed 判定）
+            if (glm != null && glmDialogFailed(glm, glmLoading)) {
+                TextButton(onClick = onRefreshGlm) { Text("重新读取", color = c.accent) }
+            }
+        },
         title = { Text("用量明细", color = c.labelPrimary) },
         containerColor = c.bgLayer,
         text = {
@@ -987,6 +1060,11 @@ private fun UsageDetailDialog(
                 HorizontalDivider(color = c.border)
                 DetailRow("当前模型", selection?.let { s -> s.model + (s.effort?.let { " · $it" } ?: "") } ?: "—")
                 selection?.provider?.takeIf { it.isNotBlank() }?.let { DetailRow("提供商", it) }
+                // A4：GLM 额度明细收进用量 dialog（§6 ④；实验开关开启时 glm 非 null）
+                if (glm != null) {
+                    HorizontalDivider(color = c.border)
+                    GlmDialogRows(glm = glm, glmLoading = glmLoading, onRetry = onRefreshGlm)
+                }
             }
         },
     )

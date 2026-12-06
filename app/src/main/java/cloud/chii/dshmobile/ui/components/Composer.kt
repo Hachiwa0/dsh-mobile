@@ -26,22 +26,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,8 +70,11 @@ import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.design.pressScale
 
 /**
- * Composer（修改计划-v2 §6.3：圆角 24、placeholder、发送键 morph）：
- * input-major 填充卡 + 顶部文字区 + 底部按钮 dock（gap 12）。手机端字号 ≥16sp 防系统自动缩放。
+ * Composer（规范 §4 / 原生 InputBar）：input-major 填充卡 + 文字区 + 底部控制行——
+ * `[+ 28dp 圆钮 | 权限 pill] ←空白→ [模型 pill（模型 · effort）| 发送 34dp 圆形品牌色]`；
+ * 发送四态：发送（纸飞机）/ 停止（方形）/ 重试（PlayArrow）/ 发送中（disabled + spinner）；
+ * 附件并入 "+"（图片 / 命令菜单）；draft 以 "/" 开头弹斜杠命令菜单（§9，↑↓/Enter/Esc 在
+ * 输入框 onPreviewKeyEvent 处理，不抢 IME 焦点）。手机端字号 ≥16sp 防系统自动缩放。
  */
 @Composable
 fun ComposerCard(
@@ -69,8 +86,25 @@ fun ComposerCard(
     modelLabel: String,
     onModelClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // ---- 卡A1/A2/A5 增参（均带默认值，旧调用点兼容）----
+    sending: Boolean = false, // 乐观项发送中（disabled + spinner 态）
+    canRetry: Boolean = false, // 末条乐观项未送达（重试态）
+    onRetry: () -> Unit = {},
+    permission: PermissionPillState? = null, // null 隐藏权限 pill
+    onPermissionSelect: (String) -> Unit = {},
+    onPermissionOpen: () -> Unit = {}, // 展开菜单时触发目录加载
+    onPickImage: () -> Unit = {}, // "+" → 图片
+    onSlashCommand: (SlashCommand) -> Unit = {}, // 斜杠命令执行（compact/permission 等）
 ) {
     val c = DshTheme.colors
+    // ---- 斜杠菜单状态（§9）----
+    var slashForced by remember { mutableStateOf(false) } // "+" 强制展开（query 视为空）
+    var slashHighlight by remember { mutableStateOf(0) }
+    val slashQuery = slashQueryOf(value)
+    val slashVisible = slashForced || slashQuery != null
+    val slashItems = filterSlashCommands(slashQuery ?: "")
+    val haptics = LocalHapticFeedback.current
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(DshRadius.composer), // §6.2 composer 圆角 24
@@ -79,14 +113,40 @@ fun ComposerCard(
         shadowElevation = 3.dp,
         tonalElevation = 0.dp,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 6.dp)) {
             BasicTextField(
                 value = value,
-                onValueChange = onValueChange,
+                onValueChange = { onValueChange(it); slashHighlight = 0 },
                 textStyle = TextStyle(fontSize = 16.sp, lineHeight = 26.sp, color = c.labelPrimary), // §6.2 正文 16/26
                 cursorBrush = SolidColor(c.brand),
                 maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        // §9 键盘：↑↓ 换高亮、Enter 执行、Esc 关闭；仅菜单可见时消费，
+                        // 且不触碰 IME（onPreviewKeyEvent 只收到硬件/物理键，中文组合不受影响）
+                        if (!slashVisible || slashItems.isEmpty()) return@onPreviewKeyEvent false
+                        when {
+                            e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown -> {
+                                slashHighlight = (slashHighlight + 1).mod(slashItems.size); true
+                            }
+                            e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp -> {
+                                slashHighlight = (slashHighlight - 1 + slashItems.size).mod(slashItems.size); true
+                            }
+                            e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
+                                val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
+                                if (cmd.enabled) {
+                                    slashForced = false
+                                    onSlashCommand(cmd)
+                                }
+                                true
+                            }
+                            e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
+                                slashForced = false; true
+                            }
+                            else -> false
+                        }
+                    },
                 decorationBox = { inner ->
                     if (value.isEmpty()) {
                         Text("给 DSH 发送消息", fontSize = 16.sp, lineHeight = 26.sp, color = c.caption)
@@ -94,22 +154,100 @@ fun ComposerCard(
                     inner()
                 },
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, // §4：SpaceBetween
             ) {
-                ModelChip(modelLabel, onModelClick)
-                Spacer(Modifier.weight(1f))
-                // §7.2 #8 发送 ↔ 停止：同一容器内 morph（视觉 28dp 不变）
-                SendStopButton(running = running, canSend = value.isNotBlank(), onSend = onSend, onStop = onStop)
+                // 左组：+ 命令/附件菜单 + 权限 pill（§2/§4）
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AddCommandButton(onPickImage = onPickImage, onOpenCommands = { slashForced = true })
+                    if (permission != null) {
+                        PermissionPill(
+                            state = permission,
+                            onSelect = onPermissionSelect,
+                            onOpen = onPermissionOpen,
+                        )
+                    }
+                }
+                // 右组：模型 pill（模型 · effort）+ 发送（§5/§4）
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ModelChip(modelLabel, onModelClick)
+                    // §4 发送 34dp 圆形品牌色；四态：发送/停止/重试/发送中
+                    SendButtonQuad(
+                        running = running,
+                        sending = sending,
+                        canRetry = canRetry,
+                        canSend = value.isNotBlank(),
+                        onSend = {
+                            slashForced = false
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress) // §7.2 #12
+                            onSend()
+                        },
+                        onStop = onStop,
+                        onRetry = onRetry,
+                    )
+                }
             }
+        }
+    }
+
+    // §9 斜杠命令菜单：锚 composer 上方（Popup BottomStart 向上偏移）
+    if (slashVisible && slashItems.isNotEmpty()) {
+        SlashCommandMenu(
+            query = slashQuery ?: "",
+            highlighted = slashHighlight,
+            onPick = { cmd ->
+                slashForced = false
+                if (cmd.enabled) onSlashCommand(cmd)
+            },
+            onDismiss = { slashForced = false },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * "+" 按钮（§4）：28dp 圆形、bg=selector（DshTheme 无 selector token → 用近似色 c.hover）、
+ * IconPlus 14dp；点开菜单：图片（Photo Picker）/ 命令（展开斜杠菜单）。
+ */
+@Composable
+private fun AddCommandButton(onPickImage: () -> Unit, onOpenCommands: () -> Unit) {
+    val c = DshTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(c.hover)
+                .clickable { menu = true }
+                .semantics { contentDescription = "添加" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = c.labelPrimary, modifier = Modifier.size(14.dp))
+        }
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            containerColor = c.bgLayer,
+            shape = RoundedCornerShape(DshRadius.md),
+            shadowElevation = 8.dp,
+        ) {
+            DropdownMenuItem(
+                text = { Text("图片", color = c.labelPrimary) },
+                onClick = { menu = false; onPickImage() },
+            )
+            DropdownMenuItem(
+                text = { Text("命令", color = c.labelPrimary) },
+                onClick = { menu = false; onOpenCommands() },
+            )
         }
     }
 }
 
-/** 模型 chip：28px 高、radius-sm、padding 0 4px 0 8px、chevron 12px + 按压 scale（§7.2 #10）。 */
+/** 模型 chip：28px 高透明底、13sp、chevron 12dp + 按压 scale（§7.2 #10）；文案由调用方拼「模型 · effort」。 */
 @Composable
 fun ModelChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
@@ -120,15 +258,15 @@ fun ModelChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier)
             .pressScale(interaction) // §7.2 #10 按压 scale 0.97
             .clip(RoundedCornerShape(DshRadius.sm))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-        color = ColorTransparent,
+        color = Color.Transparent,
     ) {
         Row(
             modifier = Modifier.padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = c.labelPrimary, maxLines = 1)
+            Text(label, fontSize = 13.sp, color = c.labelSecondary, maxLines = 1)
             Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
+                imageVector = Icons.Filled.ArrowDropDown,
                 contentDescription = null,
                 tint = c.labelTertiary,
                 modifier = Modifier.size(12.dp),
@@ -138,91 +276,99 @@ fun ModelChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier)
 }
 
 /**
- * 发送 ↔ 停止 morph 按钮（§7.2 #8 + #12）：
- * - 视觉 28dp 圆不变，外层 48dp 触控热区（§6.2 触控）；
- * - AnimatedContent scale 0.8 + fade 150ms（Motion.morph）切换图标，容器 rotate 150ms 加强 morph 手感
- *   （180° 对圆角方块视觉对称，静止时无残余角度）；
- * - 点击发送/停止触发触觉（#12）。
+ * 发送四态按钮（§4）：34dp 圆形品牌色容器，48dp 触控热区（§6.2）。
+ * 优先级：running → 停止（10dp 方形）；sending → disabled + spinner（§3 发送中）；
+ * canRetry → 重试（PlayArrow 1.5×）；否则 → 发送（纸飞机，§3 图标映射）。
  */
 @Composable
-private fun SendStopButton(
+private fun SendButtonQuad(
     running: Boolean,
+    sending: Boolean,
+    canRetry: Boolean,
     canSend: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onRetry: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val rotation by animateFloatAsState(
-        targetValue = if (running) 180f else 0f,
-        animationSpec = tween(durationMillis = Motion.morph, easing = Motion.standard),
-        label = "sendStopRotate",
-    )
+    val haptics = LocalHapticFeedback.current
+    val description = when {
+        running -> "停止"
+        sending -> "发送中"
+        canRetry -> "重试"
+        else -> "发送"
+    }
     Box(
         modifier = Modifier
-            .size(48.dp) // §6.2：视觉 28dp 按钮 → 48dp 热区
+            .size(48.dp) // 视觉 34dp → 48dp 热区（§6.2 触控）
             .pressScale(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                enabled = running || canSend,
+                enabled = running || (!sending && (canSend || canRetry)),
                 role = Role.Button,
             ) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress) // §7.2 #12
-                if (running) onStop() else onSend()
+                when {
+                    running -> onStop()
+                    canRetry -> onRetry()
+                    else -> onSend()
+                }
             }
-            .semantics { contentDescription = if (running) "停止" else "发送" },
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.graphicsLayer { rotationZ = rotation }) {
-            AnimatedContent(
-                targetState = running,
-                transitionSpec = {
-                    // §7.2 #8：进入/退出均 scale 0.8 + fade，150ms standard 缓动
-                    (
-                        fadeIn(tween(Motion.morph, easing = Motion.standard)) +
-                            scaleIn(initialScale = 0.8f, animationSpec = tween(Motion.morph, easing = Motion.standard))
-                        ) togetherWith (
-                        fadeOut(tween(Motion.morph, easing = Motion.standard)) +
-                            scaleOut(targetScale = 0.8f, animationSpec = tween(Motion.morph, easing = Motion.standard))
-                        )
-                },
-                label = "sendStopMorph",
-            ) { isRunning ->
-                if (isRunning) StopVisual() else SendVisual(enabled = canSend)
+        AnimatedContent(
+            targetState = Triple(running, sending, canRetry),
+            transitionSpec = {
+                (
+                    fadeIn(tween(Motion.morph, easing = Motion.standard)) +
+                        scaleIn(initialScale = 0.8f, animationSpec = tween(Motion.morph, easing = Motion.standard))
+                    ) togetherWith (
+                    fadeOut(tween(Motion.morph, easing = Motion.standard)) +
+                        scaleOut(targetScale = 0.8f, animationSpec = tween(Motion.morph, easing = Motion.standard))
+                    )
+            },
+            label = "sendQuadMorph",
+        ) { (isRunning, isSending, isRetry) ->
+            when {
+                isRunning -> StopVisual()
+                isSending -> SendingVisual()
+                isRetry -> RetryVisual()
+                else -> SendVisual(enabled = canSend)
             }
         }
     }
 }
 
-/** 发送视觉：28dp 圆、brand 填充、向上箭头。 */
+/** 发送视觉：34dp 圆、brand 填充、白色纸飞机 16dp（§3：Icons.Outlined.Send）。 */
 @Composable
 private fun SendVisual(enabled: Boolean) {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(34.dp)
             .clip(CircleShape)
             .background(c.brandPrimary)
             .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Default.KeyboardArrowUp,
+            imageVector = Icons.Outlined.Send,
             contentDescription = null,
             tint = c.onBrandPrimary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(16.dp),
         )
     }
 }
 
-/** 停止视觉：28dp 圆、brand 填充、10dp 圆角方块。 */
+/** 停止视觉：34dp 圆、brand 填充、10dp 圆角方块（§3：停止自绘方形）。 */
 @Composable
 private fun StopVisual() {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(34.dp)
             .clip(CircleShape)
             .background(c.brandPrimary)
             .border(1.dp, c.bgBase, CircleShape),
@@ -232,7 +378,47 @@ private fun StopVisual() {
     }
 }
 
-/** 发送按钮（兼容保留，旧调用点可用；新代码走 ComposerCard 内建 morph 按钮）。 */
+/** 发送中视觉：34dp 圆（disabled 弱化）+ 14dp spinner（§3：发送中 spinner）。 */
+@Composable
+private fun SendingVisual() {
+    val c = DshTheme.colors
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(c.brandPrimary)
+            .alpha(0.5f),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = c.onBrandPrimary,
+        )
+    }
+}
+
+/** 重试视觉：34dp 圆、brand 填充、PlayArrow 1.5×（24dp，§3：IconTriangleRightFill → PlayArrow）。 */
+@Composable
+private fun RetryVisual() {
+    val c = DshTheme.colors
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(c.brandPrimary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.PlayArrow,
+            contentDescription = null,
+            tint = c.onBrandPrimary,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/** 发送按钮（兼容保留，旧调用点可用；新代码走 ComposerCard 内建四态按钮）。 */
 @Composable
 fun SendButton(enabled: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -253,5 +439,3 @@ fun StopButton(onStop: () -> Unit, modifier: Modifier = Modifier) {
         StopVisual()
     }
 }
-
-private val ColorTransparent = androidx.compose.ui.graphics.Color.Transparent

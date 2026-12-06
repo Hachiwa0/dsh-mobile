@@ -72,6 +72,9 @@ object NodeKeys {
     const val JOB = "job" // ChatItem.NoteRow（job/registered|settled，settled 同 key 结算）
     const val SCHEDULE = "schedule" // ChatItem.NoteRow（schedule/change）
     const val SUBAGENT_CATALOG = "subagent-catalog" // ChatItem.NoteRow（subagent/catalog）
+    // 任务 4.7：turn 尾变更文件卡（ChatItem.DeliverablesCard）。原生同名 key "turn-tail"
+    // 由挂载点承载；安卓改为 reducer 在 turn/end 产出（差异见 ChatItem.DeliverablesCard 注释）。
+    const val TURN_TAIL = "turn-tail"
 }
 
 /**

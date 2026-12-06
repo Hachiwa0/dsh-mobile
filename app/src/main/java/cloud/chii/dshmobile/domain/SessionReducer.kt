@@ -507,6 +507,9 @@ class SessionReducer(val sessionId: String) {
                 val folded = if (turnNo != null) {
                     foldTurn(turnNo, endReason(d), turnStartAt?.let { (endedAt - it).coerceAtLeast(0) })
                 } else false
+                // 任务 4.7：turn 尾变更文件卡（聚合口径见 SessionReducerDeliverables.kt；
+                // 安卓无 turn-tail 挂载点 → reducer 在回合结束时产出，无可落路径不落卡）
+                if (turnNo != null) emitTurnDeliverables(turnNo)
                 turnStartAt = null
                 return if (folded) ApplyResult.IMMEDIATE else ApplyResult.FRAME
             }

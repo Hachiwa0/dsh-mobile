@@ -38,6 +38,8 @@ object ChatNodeFolder {
         is ChatItem.GoalRow -> NodeKeys.GOAL
         // NoteRow 一个类型承载多个 node kind，kind 由字段给出（见 ChatItem.NoteRow 注释）
         is ChatItem.NoteRow -> item.nodeKind
+        // 任务 4.7：turn 尾变更文件卡（原生 turn-tail 节点的 reducer 产物形态）
+        is ChatItem.DeliverablesCard -> NodeKeys.TURN_TAIL
     }
 
     /** 纯投影：ChatItem 序列 → ChatNode 序列（key 顺序一一对应，payload = 原 item）。 */

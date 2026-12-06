@@ -233,6 +233,11 @@ class GoldenReplayTest {
             }
             is ChatItem.GoalRow -> "${it.key}|GoalRow|${it.operation}:${it.objective ?: "-"}"
             is ChatItem.NoteRow -> "${it.key}|NoteRow|${it.nodeKind}|${it.text}"
+            // 任务 4.7：turn 尾变更文件卡（DeliverablesCard）。快照分支只为 when 穷尽性补齐——
+            // 两份 golden 都不含 write/edit/apply_patch 工具调用（public-deflate 只有 bash，
+            // 已核实：grep 工具名仅命中 request/header 工具表与 bash 一例），reducer 的
+            // emitTurnDeliverables 无可聚合路径不落卡，故两份 golden 快照期望**不变**。
+            is ChatItem.DeliverablesCard -> "${it.key}|DeliverablesCard|turn${it.turn}|${it.paths.size}"
         }
     }
 

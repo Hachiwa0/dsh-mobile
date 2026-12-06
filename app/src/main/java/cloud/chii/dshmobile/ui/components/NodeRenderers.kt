@@ -178,6 +178,11 @@ fun installChatNodeRenderers() {
             MiniNoteRow(icon = noteIcon(item.nodeKind), text = item.text)
         }
     }
+    // turn-tail：任务 4.7「本轮变更文件」折叠卡（reducer 在 turn/end 产出的 DeliverablesCard；
+    // 原生为 turn-tail 挂载点承载，安卓改为 reducer 落卡，差异见 ChatItem.DeliverablesCard 注释）
+    r.register(NodeKeys.TURN_TAIL) { node ->
+        DeliverablesCardView(payloadOf(node) as ChatItem.DeliverablesCard)
+    }
 }
 
 // NoteRow 的 nodeKind 集合（与 SessionReducerEvents 的 NoteRow 写点一一对应）。 

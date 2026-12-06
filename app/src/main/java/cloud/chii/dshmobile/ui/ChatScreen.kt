@@ -63,6 +63,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -165,6 +166,22 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var showUsageDetail by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showPermissionPicker by remember { mutableStateOf(false) } // A5：斜杠命令 permission → 选择器
+    var showJobsSheet by remember { mutableStateOf(false) }
+    // 任务 4.4「后台任务」抽屉数据面：gateway/sessionId 注入取自 vm；不进 AppViewModel
+    // （300 行红线零改动），离开本屏组合即随 remember 丢弃（流句柄由 closeDrawer 显式断）。
+    val jobsPanel = remember {
+        cloud.chii.dshmobile.store.JobsPanel(
+            gateway = { vm.gateway },
+            sessionId = { (vm.screen.value as? Screen.Chat)?.sessionId },
+            scope = scope,
+        )
+    }
+    val jobsUi by jobsPanel.state.collectAsStateWithLifecycle()
+    DisposableEffect(showJobsSheet) {
+        // 展开抽屉才拉 job/list 流，收起（关闭弹层 / 离开本屏）即断流（含展开行的 follow 流）
+        if (showJobsSheet) jobsPanel.openDrawer() else jobsPanel.closeDrawer()
+        onDispose { jobsPanel.closeDrawer() }
+    }
 
     // ---- S3.6 附件：待发送图片（选中即读为 base64 暂存，发送受理后清空）----
     val context = LocalContext.current
@@ -254,6 +271,11 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     subagentChip = subagentChip,
                     onOpenSubagents = { vm.openSubagentSheet() },
                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                    // 任务 4.4：后台任务入口（原生 JobListAction 同在会话头动作槽 slot
+                    // 'conversation.session.header.actions'，slot-catalog.ts:2092；方案原定
+                    // composer 控制行按「若原生放别处按原生」改为顶栏，composer 区不动）
+                    jobsRunning = jobsUi.rows.count { it.live },
+                    onOpenJobs = { showJobsSheet = true },
                 )
                 }
             },
@@ -373,6 +395,12 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             vm.openSubagentView(sid, childId)
         },
         onDismiss = { vm.closeSubagentSheet() },
+    )
+
+    // 任务 4.4：后台任务抽屉（job/list + job/follow；展开才拉流收起即断，见 ChatScreen 顶部接线）
+    JobsSheet(
+        panel = jobsPanel,
+        onDismiss = { showJobsSheet = false },
     )
 }
 
@@ -740,6 +768,8 @@ private fun ChatTopBar(
     subagentChip: cloud.chii.dshmobile.domain.SubagentChipState? = null,
     onOpenSubagents: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
+    jobsRunning: Int = 0, // 任务 4.4：运行中后台任务数（>0 入口点染品牌色）
+    onOpenJobs: () -> Unit = {},
 ) {
     val c = DshTheme.colors
     TopAppBar(
@@ -760,6 +790,16 @@ private fun ChatTopBar(
             )
         },
         actions = {
+            // 任务 4.4：后台任务入口（原生 JobListAction，IconLayersOutlineRegular → DshIcons.Jobs；
+            // 运行中 >0 时图标点染品牌色作轻提示）
+            IconButton(onClick = onOpenJobs) {
+                Icon(
+                    cloud.chii.dshmobile.ui.icons.DshIcons.Jobs,
+                    contentDescription = "后台任务",
+                    tint = if (jobsRunning > 0) c.brand else c.labelPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             // §8：headerUtilities——子智能体 chip 在左、ConnectionChip 在右；
             // 容器 <360dp 时上下排（Column 靠右），否则同行。
             BoxWithConstraints {

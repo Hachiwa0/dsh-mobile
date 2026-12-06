@@ -9,6 +9,8 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
@@ -65,6 +67,10 @@ object DshIcons {
     val Like = Icons.Outlined.ThumbUp // 赞（feedback rating=positive）
     val Dislike = Icons.Outlined.ThumbDown // 踩（feedback rating=negative）
     val Fork = Icons.Outlined.AccountTree // 分支（session/fork）
+    // 任务 4.7/4.4：交付文件（DeliverablesCardView 标题行，原生 FileTypeIcon 的文件语义近似）
+    val Deliverable = Icons.Outlined.Description
+    // 任务 4.4：后台任务入口（原生 JobListAction 用 IconLayersOutlineRegular，Layers 语义对齐）
+    val Jobs = Icons.Outlined.Layers
 }
 
 /** 规范 §3 常用尺寸：行内控件 14dp / 标题钮 16dp / 发送 16dp。 */

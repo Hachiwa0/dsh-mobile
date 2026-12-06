@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import cloud.chii.dshmobile.ui.components.toolviews.BashToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.FileMutationToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.DetailsToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.DeliverableToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.GenericToolCard
 import cloud.chii.dshmobile.ui.components.toolviews.QuestionToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.ReadToolViewBody
@@ -338,6 +339,7 @@ fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
                     ToolView.Web -> WebToolViewBody(item)
                     ToolView.Todo -> TodoToolViewBody(item)
                     ToolView.Question -> QuestionToolViewBody(item)
+                    ToolView.Deliverable -> DeliverableToolViewBody(item) // 任务 4.7：present 交付卡
                     ToolView.Details -> DetailsToolViewBody(item)
                     null -> GenericToolCard(item)
                 }

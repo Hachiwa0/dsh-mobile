@@ -155,8 +155,30 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
         /** permissionPresets/catalog：无参数端点（现状传空对象且不包装）。 */
         val PERMISSION_PRESETS_CATALOG = RemoteSpec("permissionPresets/catalog", NO_WRAP)
 
-        // ---- goal 域（任务 3.3 GoalBar，原生参照 dsh-goal/lib/typert.remote-client.js）----
-        // typert 描述符：agent 参数 wire 名 agentId（lookup 型，顶层直传），ref/request 均
+        // ---- jobs 后台任务（任务 4.4，原生参照 dsh-api-job-controller/src/index.ts）----
+        // 原生 wire 基准（源码核实 2026-12-06，命名空间 'job'，JobController constructor 第二参）：
+        //  - job/list（index.ts:76，@Remote({mode:'stream'})）：args {sessionId}（JobListRequest，
+        //    types.ts:19-21）→ 信封 wrappedIn("request")；帧 JobListFrame {type:"rows",
+        //    jobs:[JobView...]}（types.ts:29-33，整集替换语义）；行模型 JobView
+        //    （dsh-jobs/src/view.ts:70-131：id/kind/label/owner?/status/progress?/detail?/
+        //    startedAt/finishedAt?/output{total,earliest}）。
+        //  - job/follow（index.ts:91，stream）：args {sessionId?, jobId, from?}（JobFollowRequest，
+        //    types.ts:64-80）；帧 opened{job,from} / output{chunks,next,lossy?} / status{job}
+        //    （types.ts:83-112）。手机端「展开行才开 follow 拉输出流，收起即断」。
+        //  - job/kill（index.ts:109，unary）：args {sessionId, jobId}（JobKillRequest）→
+        //    JobKillValue {outcome:"requested"|"already-finished"}；未知/不可见 job 抛
+        //    'job/not-found'（index.ts:117）。
+
+        /** job/list：会话可见任务整集流（stream），args 包 `request`（{sessionId}）。 */
+        val JOB_LIST = RemoteSpec("job/list", wrappedIn("request"))
+
+        /** job/follow：单任务输出观察流（stream），args 包 `request`（{sessionId?, jobId, from?}）。 */
+        val JOB_FOLLOW = RemoteSpec("job/follow", wrappedIn("request"))
+
+        /** job/kill：人工停止（unary），args 包 `request`（{sessionId, jobId}）。 */
+        val JOB_KILL = RemoteSpec("job/kill", wrappedIn("request"))
+
+        // ---- goal 域（任务 3.3 GoalBar，原生参照 dsh-goal/lib/typert.remote-client.js）----        // typert 描述符：agent 参数 wire 名 agentId（lookup 型，顶层直传），ref/request 均
         // source:'json' 按参数名顶层直传 —— 信封与 commands/execute 同为 NO_WRAP。
 
         /** goals/edit：CAS 改目标文本（{agentId, ref{id,revision}, request{objective}}）。 */

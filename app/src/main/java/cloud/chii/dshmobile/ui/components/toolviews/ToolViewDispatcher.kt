@@ -42,6 +42,16 @@ enum class ToolView {
 
     /** 详情视图（任务 2.9）：label+值键值表，覆盖 subagent/job/schedule 等剩余约 40 名。 */
     Details,
+
+    /**
+     * 交付视图（任务 4.7）：present 工具的交付卡——文件路径 + 描述清单，点行复制路径。
+     * 原生 present 由 dsh-client-ui-deliverables 的 PresentedFileCard 在回合尾呈现（无
+     * 专属 toolview 注册，details 兜底显示 "Presented <path>" 文本行）；手机端按原生
+     * dsh-tool-present/src/types.ts 的 PresentedFile {path, description?} 模型防
+     * 御式实现（golden 无实抓 present 调用样本，已核实：两个 golden 文件只在
+     * request/header 工具表出现 "present"，无 tool/call 实例）。
+     */
+    Deliverable,
 }
 
 /** 分派表（专名精确匹配）：与原生注册 key 同一清单，集中在此单文件（勿散落到调用点）。 */
@@ -67,6 +77,8 @@ private val dispatchTable: Map<String, ToolView> = mapOf(
     "todo_write" to ToolView.Todo,
     // ask-question-row.tsx：提问视图
     "ask_user_question" to ToolView.Question,
+    // 任务 4.7：交付视图（present 工具；数据模型 = dsh-tool-present PresentedFile，见枚举注释）
+    "present" to ToolView.Deliverable,
     // details-row.tsx 专名覆盖（前缀表管不到的散名，原生 control-details-model.ts
     // 的 switch 清单）：subagent 系 / agent 交互 / goal / lsp / teammate
     "subagent" to ToolView.Details,

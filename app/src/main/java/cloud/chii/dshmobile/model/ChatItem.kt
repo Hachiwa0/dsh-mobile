@@ -179,6 +179,20 @@ sealed interface ChatItem {
     data class System(override val key: String, val text: String) : ChatItem
 
     /**
+     * 任务 4.7「turn 尾变更文件卡」：回合结束时聚合的本回合成功 write / edit / apply_patch
+     * 调用路径集合（对标原生 dsh-client-ui-deliverables 的 turn-tail 挂载产物）。
+     * 原生是 turn-tail 挂载点（dsh-client-ui-chat 的 ConversationTurnDataMap.deliverables），
+     * 安卓无 turn-tail 挂载点 → 由 reducer 在 turn/end 时产出本 ChatItem 卡（见
+     * domain/SessionReducerDeliverables.kt 的聚合口径注释）。
+     * [paths] 保 first-seen 顺序、已去重（同回合先写后改同一文件只算一条）；空列表不落卡。
+     */
+    data class DeliverablesCard(
+        override val key: String,
+        val turn: Long,
+        val paths: List<String>,
+    ) : ChatItem
+
+    /**
      * 图片附件项（S3.6 §14.4 接收端，独立于 ContentBlock）：assistant/message content 里的
      * 图片引用 {type:"image", attachment:{…}} 渲染为单独消息项；base64 经 session/attachment 读回。
      * [bytes] 为引用的编码字节长度（session/attachment 请求会做字节长度校验，必须原样回传）。

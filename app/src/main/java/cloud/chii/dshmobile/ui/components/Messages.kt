@@ -60,9 +60,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cloud.chii.dshmobile.ui.components.toolviews.BashToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.FileMutationToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.DetailsToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.GenericToolCard
+import cloud.chii.dshmobile.ui.components.toolviews.QuestionToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.ReadToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.SearchToolViewBody
+import cloud.chii.dshmobile.ui.components.toolviews.TodoToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.ToolView
+import cloud.chii.dshmobile.ui.components.toolviews.WebToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.toolView
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
@@ -322,13 +327,18 @@ fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
                     .padding(top = 2.dp)
                     .fillMaxWidth(),
             ) {
-                // 阶段 2（任务 2.1-2.4）：先查分派表，命中专用视图渲染专用展开区；
+                // 阶段 2（任务 2.1-2.9）：先查分派表，命中专用视图渲染专用展开区；
                 // 未注册的工具名回落 GenericToolCard（= 下方通用文本卡的包装）。
                 // 收起态单行不在这里（保持上方现状：状态点 + 工具名 + 摘要）。
                 when (toolView(item.name)) {
                     ToolView.Bash -> BashToolViewBody(item)
                     ToolView.Read -> ReadToolViewBody(item)
                     ToolView.FileMutation -> FileMutationToolViewBody(item)
+                    ToolView.Search -> SearchToolViewBody(item)
+                    ToolView.Web -> WebToolViewBody(item)
+                    ToolView.Todo -> TodoToolViewBody(item)
+                    ToolView.Question -> QuestionToolViewBody(item)
+                    ToolView.Details -> DetailsToolViewBody(item)
                     null -> GenericToolCard(item)
                 }
             }

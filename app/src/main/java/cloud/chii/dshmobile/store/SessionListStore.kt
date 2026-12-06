@@ -228,6 +228,53 @@ internal class SessionListStore(
         }
     }
 
+    // ---- api-session 事件组 实时事件投影（任务 4.1；$events emit 帧经 InteractionStore 透传）----
+    // 纯逻辑见 [SessionListProjection]；本层只做线程收敛后的落盘/chip/提示副作用。
+    private val sessionEvents = SessionListProjection(
+        sessions = sessions,
+        completedUnread = completedUnread,
+        currentSessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+    )
+
+    /**
+     * $events emit 事件入口（InteractionStore 按白名单 SESSION_LIST_EVENTS 转发，主线程）。
+     * args 为 emit 帧的 args 数组（JsonArray），结构见 [SessionListProjection] 类注释。
+     */
+    fun onRemoteSessionEvent(event: String, args: JsonArray) {
+        when (event) {
+            "api-session/added" -> {
+                val o = args.getOrNull(0) as? JsonObject ?: return
+                sessionEvents.onAdded(o)
+                saveLocalCache()
+                subagent.updateChip() // C1：chip 统计跟随列表变化（新子智能体会话落列表）
+            }
+            "api-session/removed" -> {
+                val sid = args.jsonStr(0) ?: return
+                val wasCurrent = sessionEvents.onRemoved(sid)
+                // 移除的是当前打开会话：ChatScreen 常驻无"空选择"屏态，以一句话提示告知
+                // （消息流/follow 流由既有断流路径自然报错收尾，不做自动跳会话）
+                if (wasCurrent) chat.chatNotice.value = "当前会话已在宿主端删除"
+                saveLocalCache()
+                subagent.updateChip()
+            }
+            "api-session/status" -> {
+                val sid = args.jsonStr(0) ?: return
+                val running = (args.getOrNull(1) as? JsonPrimitive)?.content == "true"
+                sessionEvents.onStatus(sid, running)
+                saveLocalCache()
+            }
+            "api-session/activity" -> {
+                val sid = args.jsonStr(0) ?: return
+                val ts = (args.getOrNull(1) as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+                sessionEvents.onActivity(sid, ts)
+                saveLocalCache()
+            }
+        }
+    }
+
+    private fun JsonArray.jsonStr(i: Int): String? =
+        (getOrNull(i) as? JsonPrimitive)?.content
+
     // ---- 会话管理（A6，对标 session-actions/：置顶/重命名/归档/复制）----
 
     // 卡1：RPC 同代守卫（与 search 同款两重校验：mySeq/seq + ctx.holder.gateway !== g）——
@@ -485,5 +532,74 @@ internal class SessionListStore(
     internal fun closeSubagentState() {
         subagent.clear()
         clearSearch()
+    }
+}
+
+/**
+ * 任务 4.1：api-session 事件组 emit 事件 → 会话列表投影（纯逻辑独立类，便于单测，
+ * 风格同 [GoalTodoProjection]）。事件名逐字对照原生转发白名单
+ * dsh-api-remotes/src/remote-events.ts（api-session/added、removed、status、activity）。
+ * 原生消费对照（dsh-api-session-controller/src/client/sessions/manager.ts）：
+ *  - added    summary     handleSessionAdded(:649)：合并/插入列表；
+ *  - removed  sessionId   handleSessionRemoved(:684)：移除（subagent 耐久行降级为
+ *    status 停跑——安卓列表行不含持久实体概念，简化为一律移除）；
+ *  - status   sid,running handleSessionStatus(:707)（dsh-client-ui-session/src/client/index.ts:329
+ *    同款 running 消费）：更新列表行 running；
+ *  - activity sid,ts      handleSessionActivity(:718)：仅推进 updatedAt 重排序——
+ *    原生无 unread 语义，安卓"非当前会话已完成"提示由 A10 completedUnread 承担
+ *    （在 status 的 running→stopped 收敛处补记，口径与 refreshSessions 一致）。
+ * payload 结构（dsh-api-session-controller/src/index.ts:225-245 emit 点 + types.ts:154）：
+ *  - added    args[0] = SessionSummary 概要对象（与 session/list items 同构，
+ *    含 projections 投影块）→ 直接复用 parseSessionSummary 解析；
+ *  - removed  args[0] = sessionId 字符串；
+ *  - status   args = [sessionId, running:boolean]；
+ *  - activity args = [sessionId, updatedAt:number]。
+ * 与任务 0.2 session/state 权威快照的关系：status 事件与 15s 轮询都是 Host 权威
+ * running 事实，先到者写入、后到者覆盖（乱序一次可接受，注释明示）——列表行
+ * running 与 runningOverride 最终一致。
+ */
+internal class SessionListProjection(
+    private val sessions: MutableStateFlow<List<SessionSummary>>,
+    private val completedUnread: MutableStateFlow<Set<String>>,
+    private val currentSessionId: () -> String?,
+) {
+
+    /** added：同 id 原位替换（保序前先按 updatedAt 重排），新会话按活跃度落位。 */
+    fun onAdded(o: JsonObject) {
+        val s = parseSessionSummary(o)
+        if (s.sessionId.isEmpty()) return
+        val cur = sessions.value.toMutableList()
+        val i = cur.indexOfFirst { it.sessionId == s.sessionId }
+        if (i >= 0) cur[i] = s else cur.add(s)
+        sessions.value = cur.sortedByDescending { it.updatedAt }
+    }
+
+    /** removed：移出列表并清绿点；@return 被移除的是否为当前打开会话（调用方提示）。 */
+    fun onRemoved(sessionId: String): Boolean {
+        sessions.value = sessions.value.filterNot { it.sessionId == sessionId }
+        completedUnread.value = completedUnread.value - sessionId
+        return currentSessionId() == sessionId
+    }
+
+    /** status：更新列表行 running；未在列表中的会话忽略（等下次 session/list 对账）。 */
+    fun onStatus(sessionId: String, running: Boolean) {
+        val cur = sessions.value
+        val i = cur.indexOfFirst { it.sessionId == sessionId }
+        if (i < 0) return
+        sessions.value = cur.toMutableList().also { it[i] = it[i].copy(running = running) }
+        // A10 口径：非当前会话 running→stopped 记"已完成"绿点（打开该会话即清除）
+        if (cur[i].running && !running && currentSessionId() != sessionId) {
+            completedUnread.value = completedUnread.value + sessionId
+        }
+    }
+
+    /** activity：推进 updatedAt（只接受更新时刻）并按活跃度重排（列表 = updatedAt 降序）。 */
+    fun onActivity(sessionId: String, updatedAt: Long) {
+        val cur = sessions.value
+        val i = cur.indexOfFirst { it.sessionId == sessionId }
+        if (i < 0 || updatedAt <= cur[i].updatedAt) return
+        sessions.value = cur.toMutableList()
+            .also { it[i] = it[i].copy(updatedAt = updatedAt) }
+            .sortedByDescending { it.updatedAt }
     }
 }

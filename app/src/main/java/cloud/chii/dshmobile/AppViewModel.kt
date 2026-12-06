@@ -61,7 +61,7 @@ class AppViewModel(
     private val chatStore = ChatStore(ctx)
     private val settingsStore = SettingsStore(ctx) { chatStore.executeCommand(it) }
     private val sessionStore = SessionListStore(ctx, chatStore, settingsStore) { resolveBootOpen() }
-    private val interactionStore = InteractionStore(ctx, chatStore)
+    private val interactionStore = InteractionStore(ctx, chatStore, sessionStore)
     private val catalogStore = ModelCatalogStore(ctx, chatStore)
     val imageCache = ImageCache().also { it.registerTrimCallbacks(app) } // T3.2：图片内存缓存（原 LruImages，32MB）
     private var newChatInFlight = false // 在途去重（A3：retryBoot 与在途创建并发）
@@ -108,21 +108,21 @@ class AppViewModel(
     val permissionOptions get() = settingsStore.permissionOptions; val permissionCurrent get() = settingsStore.permissionCurrent
     val permissionLoading get() = settingsStore.permissionLoading; val permissionError get() = settingsStore.permissionError
     // 任务 3.2/3.3：TodoDock/GoalBar 数据源与变更动作（goals 命名空间 CAS 走 ChatStore.goalTodo）
-    val currentTodos get() = chatStore.goalTodo.currentTodos
-    val currentGoal get() = chatStore.goalTodo.currentGoal
+    val currentTodos get() = chatStore.goalTodo.currentTodos; val currentGoal get() = chatStore.goalTodo.currentGoal
     fun goalEdit(objective: String) = chatStore.goalEdit(objective); fun goalPause() = chatStore.goalPause()
     fun goalResume() = chatStore.goalResume(); fun goalClear() = chatStore.goalClear()
     // 任务 3.4「计划模式」：composer 计划 chip（active/pending 两流 + 开关动作，权威以宿主 plan/mode 回执为准）
-    val planModeActive get() = chatStore.planMode.active
-    val planModePending get() = chatStore.planMode.pending
+    val planModeActive get() = chatStore.planMode.active; val planModePending get() = chatStore.planMode.pending
     fun setPlanMode(on: Boolean) = chatStore.setPlanMode(on)
+    // 任务 4.3「动态命令目录」：斜杠菜单数据源（目录命令 + 技能；离线兜底折叠在 CommandCatalogLogic）
+    val slashCommands get() = chatStore.commandCatalog.commands
+    val slashSkills get() = chatStore.commandCatalog.skills
+    fun loadCommandCatalog() = chatStore.commandCatalog.ensureLoaded()
 
     fun refreshSessions() = sessionStore.refreshSessions(); fun search(q: String) = sessionStore.search(q); fun clearSearch() = sessionStore.clearSearch()
     fun setPinned(s: String, p: Boolean) = sessionStore.setPinned(s, p); fun setArchived(s: String, a: Boolean) = sessionStore.setArchived(s, a); fun renameSession(s: String, t: String) = sessionStore.renameSession(s, t)
-    fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet()
-    fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet()
-    fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId)
-    fun closeSubagentView() = sessionStore.subagent.closeSubagentView()
+    fun openSubagentSheet() = sessionStore.subagent.openSubagentSheet(); fun closeSubagentSheet() = sessionStore.subagent.closeSubagentSheet()
+    fun openSubagentView(parentId: String, childId: String) = sessionStore.subagent.openSubagentView(parentId, childId); fun closeSubagentView() = sessionStore.subagent.closeSubagentView()
 
     fun send(text: String, images: List<PendingImage> = emptyList()) = chatStore.send(text, images)
     fun retryById(id: String) = chatStore.retryById(id)
@@ -133,11 +133,8 @@ class AppViewModel(
     fun answerApproval(eventId: String, allowed: Boolean) = interactionStore.answerApproval(eventId, allowed)
     fun answerQuestions(eventId: String, answersJson: kotlinx.serialization.json.JsonObject) = interactionStore.answerQuestions(eventId, answersJson)
     fun cancelQuestions(eventId: String) = interactionStore.cancelQuestions(eventId)
-    fun loadCatalog(force: Boolean = false) = catalogStore.loadCatalog(force)
-    fun selectModel(sel: cloud.chii.dshmobile.domain.ModelSel, onDone: (Boolean) -> Unit) = catalogStore.selectModel(sel, onDone)
-    fun setGlmKey(key: String) = settingsStore.glm.setGlmKey(key)
-    fun refreshGlm(force: Boolean = false) = settingsStore.glm.refreshGlm(force)
-    fun setGlmExperimentEnabled(on: Boolean) = settingsStore.glm.setExperimentEnabled(on)
+    fun loadCatalog(force: Boolean = false) = catalogStore.loadCatalog(force); fun selectModel(sel: cloud.chii.dshmobile.domain.ModelSel, onDone: (Boolean) -> Unit) = catalogStore.selectModel(sel, onDone)
+    fun setGlmKey(key: String) = settingsStore.glm.setGlmKey(key); fun refreshGlm(force: Boolean = false) = settingsStore.glm.refreshGlm(force); fun setGlmExperimentEnabled(on: Boolean) = settingsStore.glm.setExperimentEnabled(on)
     fun loadPermissions(force: Boolean = false) = settingsStore.loadPermissions(force)
     fun selectPermission(value: String) = settingsStore.selectPermission(value)
     init {
@@ -261,7 +258,9 @@ class AppViewModel(
         chatStore.connect(sessionId)
         interactionStore.watchSessionState(sessionId) // 任务 0.2：权威状态（拉一次+15s 轮询）
         if (settingsStore.glmExperimentEnabled.value) refreshGlm() // 实验开关开 → 换会话后台刷新 GLM 额度（dock 展示）
-        if (!fromRestore) refreshSessions()
+        // 任务 4.1：不再"打开会话才 refreshSessions"——列表由首屏 session/list 一次
+        // 拉取 + api-session 事件组 实时事件增量维护（SessionListStore.onRemoteSessionEvent）；
+        // 手动下拉刷新与重命名后刷新保留。
     }
 
     /** 新会话（A9 blank 复用）：优先复用当前选中/最近可见 blank；服务端可能返回不同 id，以回值为准打开。 */

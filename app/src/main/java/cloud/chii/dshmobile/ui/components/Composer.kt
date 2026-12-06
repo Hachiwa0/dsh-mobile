@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.ui.icons.DshIcons
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.store.CommandCatalogLogic
 import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.design.pressScale
 
@@ -93,7 +94,10 @@ fun ComposerCard(
     onPermissionSelect: (String) -> Unit = {},
     onPermissionOpen: () -> Unit = {}, // 展开菜单时触发目录加载
     onPickImage: () -> Unit = {}, // "+" → 图片
-    onSlashCommand: (SlashCommand) -> Unit = {}, // 斜杠命令执行（compact/permission 等）
+    // 任务 4.3：斜杠菜单数据由调用方传入（宿主目录命令 + 技能 + Permission 本地固定项；
+    // 离线兜底已由 CommandCatalogLogic.effectiveCommands 折叠），Composer 只做过滤/高亮/点选
+    menuItems: List<CommandCatalogLogic.SlashMenuItem> = emptyList(),
+    onSlashCommand: (CommandCatalogLogic.SlashMenuItem) -> Unit = {}, // 斜杠行执行（分流在 ChatScreen）
     // ---- 任务 3.4「计划模式」增参（带默认值，旧调用点兼容）----
     planActive: Boolean = false, // 计划模式开（宿主 plan/mode 回执为准）
     planPending: Boolean = false, // 本端 /plan 选择在途（chip 禁用防抖）
@@ -105,7 +109,7 @@ fun ComposerCard(
     var slashHighlight by remember { mutableStateOf(0) }
     val slashQuery = slashQueryOf(value)
     val slashVisible = slashForced || slashQuery != null
-    val slashItems = filterSlashCommands(slashQuery ?: "")
+    val slashItems = CommandCatalogLogic.filterMenuItems(slashQuery ?: "", menuItems)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -145,10 +149,8 @@ fun ComposerCard(
                                 }
                                 e.type == KeyEventType.KeyDown && e.key == Key.Enter -> {
                                     val cmd = slashItems[slashHighlight.coerceIn(0, slashItems.lastIndex)]
-                                    if (cmd.enabled) {
-                                        slashForced = false
-                                        onSlashCommand(cmd)
-                                    }
+                                    slashForced = false
+                                    onSlashCommand(cmd)
                                     true
                                 }
                                 e.type == KeyEventType.KeyDown && e.key == Key.Escape -> {
@@ -184,11 +186,12 @@ fun ComposerCard(
                         .coerceAtLeast(-anchorLeftPx.toInt())
                     SlashCommandMenu(
                         query = slashQuery ?: "",
+                        items = menuItems, // 任务 4.3：目录数据由调用方传入（Composer 只过滤/渲染）
                         highlighted = slashHighlight,
                         offsetX = clampedX,
                         onPick = { cmd ->
                             slashForced = false
-                            if (cmd.enabled) onSlashCommand(cmd)
+                            onSlashCommand(cmd)
                         },
                         onDismiss = { slashForced = false },
                         modifier = Modifier.fillMaxWidth(),

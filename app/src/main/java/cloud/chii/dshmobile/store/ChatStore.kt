@@ -139,6 +139,17 @@ internal class ChatStore(private val ctx: StoreContext) {
         else chatError.value = AppError(ErrKind.Server, err ?: "计划模式切换失败")
     }
 
+    // ---- 命令/技能目录（任务 4.3「动态命令目录」）：commands/list + skills/list + commands/change ----
+    // 仅加接线（不动队列/goal/plan 既有段）：斜杠菜单数据源，SlashCommand enum 已删（方案 §3.4）。
+    val commandCatalog = CommandCatalogStore(
+        scope = ctx.scope,
+        sessionId = { (ctx.screen.value as? Screen.Chat)?.sessionId },
+        rpc = { spec, args ->
+            val g = ctx.holder.gateway ?: throw IllegalStateException("gateway 未连接")
+            g.rpc(spec, args)
+        },
+    )
+
     // ---- 消息动作栏（任务 3.8）：复制（UI 本地）/ 赞踩（feedback）/ 分支（fork）----
 
     /** seq → 助手消息 id：从 follow 帧旁路收集（reducer 只落 key="a<seq>"，id 不进 domain/）。 */
@@ -369,6 +380,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         attempts = 0
         connState.value = ConnState.Connecting
         openStream(g, sessionId)
+        commandCatalog.ensureLoaded() // 任务 4.3：打开会话即预拉命令/技能目录（单飞；失败走离线兜底）
     }
 
     /**
@@ -447,6 +459,8 @@ internal class ChatStore(private val ctx: StoreContext) {
                     goalTodo.observeFrame(f.json)
                     // 任务 3.4：同帧透传给计划模式投影（plan/mode 折叠，含快照 records）
                     planMode.observeFrame(f.json)
+                    // 任务 4.3：同帧透传给命令目录（commands/change 空事件 → 软失效重拉）
+                    commandCatalog.observeFrame(f.json)
                     // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
                     // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
                     if (frameClearsDraft(f.json)) drainDeltas()
@@ -541,6 +555,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         queue.opError.value = null
         goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
         planMode.reset() // 任务 3.4：计划模式投影随会话流关闭清空（重连由快照重建）
+        commandCatalog.reset() // 任务 4.3：命令/技能目录随会话流关闭清空（重进会话重拉）
         collectJob?.cancel()
         collectJob = null
         while (structuralFrames.tryReceive() != null) { /* 排干积压 */ }

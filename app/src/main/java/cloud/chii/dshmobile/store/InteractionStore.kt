@@ -45,6 +45,9 @@ import kotlin.random.Random
 internal class InteractionStore(
     private val ctx: StoreContext,
     private val chat: ChatStore,
+    // 任务 4.1：$events emit 帧里的 api-session 事件组 会话列表事件透传给 SessionListStore
+    // （透传模式同 ChatStore → GoalTodoStore/QueueStore；事件解析投影在 SessionListStore 侧）
+    private val sessionList: SessionListStore,
 ) {
 
     /** 审批/追问提交中的 eventId 集合（§14.1/§14.2：提交中整卡禁用）。 */
@@ -109,6 +112,22 @@ internal class InteractionStore(
             },
             onCancel = { eventId ->
                 ctx.scope.launch(Dispatchers.Main) { settle(eventId) }
+            },
+            // 任务 4.1：api-session 事件组 emit 事件 → 会话列表实时投影（白名单见 SESSION_LIST_EVENTS）
+            onEmit = { event, args ->
+                if (event in SESSION_LIST_EVENTS) {
+                    ctx.scope.launch(Dispatchers.Main) {
+                        sessionList.onRemoteSessionEvent(event, args)
+                        // status 事件同步纠正已拉过快照会话的权威 running（与 session/state
+                        // 轮询"先到为准互相覆盖"：两边都是 Host 权威事实，乱序一次可接受）
+                        if (event == "api-session/status") {
+                            val sid = (args.getOrNull(0) as? JsonPrimitive)?.content ?: return@launch
+                            val running = (args.getOrNull(1) as? JsonPrimitive)?.content == "true"
+                            val cur = sessionStates.value[sid] ?: return@launch
+                            sessionStates.value = sessionStates.value + (sid to cur.copy(running = running))
+                        }
+                    }
+                }
             },
             onEnd = { _ ->
                 ctx.scope.launch(Dispatchers.Main) { scheduleInteractionsRetry(g) }
@@ -275,6 +294,19 @@ internal class InteractionStore(
  */
 internal fun approvalOutcomeValue(allowed: Boolean): JsonPrimitive =
     JsonPrimitive(if (allowed) "allowed-once" else "rejected")
+
+/**
+ * 任务 4.1：$events emit 帧消费白名单（逐字对照原生转发白名单
+ * dsh-api-remotes/src/remote-events.ts API_REMOTE_FORWARDED_EVENTS 中的
+ * api-session/{added,removed,status,activity} 四条；emit 模式事件由 Host
+ * 自动转发到每条 $events 代际，安卓侧只需按名消费，无订阅注册动作）。
+ */
+internal val SESSION_LIST_EVENTS = setOf(
+    "api-session/added",
+    "api-session/removed",
+    "api-session/status",
+    "api-session/activity",
+)
 
 /**
  * session/state 权威快照的安卓侧投影（任务 0.2；原生 SessionState 子集）：

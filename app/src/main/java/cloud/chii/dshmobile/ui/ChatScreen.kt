@@ -113,7 +113,7 @@ import cloud.chii.dshmobile.ui.components.LiveProcessRail
 import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.QueueDock
-import cloud.chii.dshmobile.ui.components.SlashCommand
+import cloud.chii.dshmobile.store.CommandCatalogLogic
 import cloud.chii.dshmobile.ui.components.TodoDock
 import cloud.chii.dshmobile.ui.components.formatTokens
 import cloud.chii.dshmobile.ui.components.glmDialogFailed
@@ -610,6 +610,12 @@ private fun ComposerBar(
     val meta by vm.chatMeta.collectAsStateWithLifecycle()
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val phase by vm.sendPhase.collectAsStateWithLifecycle()
+    // 任务 4.3「动态命令目录」：菜单数据源（目录命令 + 技能；离线兜底折叠在 CommandCatalogLogic）
+    val slashCommands by vm.slashCommands.collectAsStateWithLifecycle()
+    val slashSkills by vm.slashSkills.collectAsStateWithLifecycle()
+    val slashMenuItems = remember(slashCommands, slashSkills) {
+        CommandCatalogLogic.buildMenuItems(slashCommands, slashSkills)
+    }
     val permOptions by vm.permissionOptions.collectAsStateWithLifecycle()
     val permCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
     val permLoading by vm.permissionLoading.collectAsStateWithLifecycle()
@@ -666,20 +672,23 @@ private fun ComposerBar(
         planActive = planActive,
         planPending = planPending,
         onTogglePlan = { vm.setPlanMode(it) },
+        // 任务 4.3：斜杠菜单数据（目录命令 + 技能 + Permission 本地固定项）传入 Composer
+        menuItems = slashMenuItems,
         onSlashCommand = { cmd ->
-            when (cmd) {
-                // C8：goal/plan/feedback/export/compact 全部走 commands/execute（send 的 "/" 分流）；
-                // 剥掉 "/query" 前缀，保留草稿里命令后的参数（"输入 /goal xxx + 回车选中" → line=/goal xxx）
-                SlashCommand.Goal, SlashCommand.Plan, SlashCommand.Feedback,
-                SlashCommand.Compact, SlashCommand.Export,
-                -> {
-                    val draft = input.value.trim()
-                    val args = draft.substringAfter(' ', "").trim()
-                    val line = "/" + cmd.en + if (args.isEmpty()) "" else " " + args
-                    vm.send(line)
-                    input.value = ""
-                }
-                SlashCommand.Permission -> onOpenPermissionPicker()
+            // 任务 4.3：统一分流——命令走 commands/execute（send 的 "/" 分流），本地特判项除外；
+            // 剥掉 "/query" 前缀，保留草稿里命令后的参数（"输入 /goal xxx + 回车选中" → line=/goal xxx）
+            val draft = input.value.trim()
+            val args = draft.substringAfter(' ', "").trim()
+            val line = "/" + cmd.name + if (args.isEmpty()) "" else " " + args
+            when (cmd.kind) {
+                // 本地特判：Permission 仍走本地权限 sheet（permission pill 同源 permissionPresets/catalog）
+                CommandCatalogLogic.Kind.LocalPermission -> onOpenPermissionPicker()
+                // 技能（原生 ui-skill 语义）：选中技能 = 落 plain text "/name args" 随普通消息发送，
+                // 宿主预步（dsh-tool-skill）识别行首 /技能名后注入技能正文；send 的 "/" 分流先走
+                // commands/execute，宿主 admission miss（技能非命令）回退普通 prompt——与原生等价
+                CommandCatalogLogic.Kind.Skill -> { vm.send(line); input.value = "" }
+                // 命令：统一 commands/execute 通道（含目录动态命令，不再限定内置六条）
+                CommandCatalogLogic.Kind.Command -> { vm.send(line); input.value = "" }
             }
         },
         modifier = modifier.fillMaxWidth(),

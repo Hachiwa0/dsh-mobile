@@ -2,13 +2,10 @@ package cloud.chii.dshmobile.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,43 +31,26 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.store.CommandCatalogLogic
 
 /**
- * 斜杠命令菜单（规范 §9 / 原生 PopupSelectView）：
+ * 斜杠命令菜单（规范 §9 / 原生 PopupSelectView；任务 4.3「动态命令目录」重写）：
+ *  - **SlashCommand enum 已删除**（方案 §3.4 缺陷）：菜单数据 = 宿主目录命令（commands/list，
+ *    分组 Add/Commands 按目录折叠，见 CommandCatalogLogic.groupOf）+ 技能（skills/list，
+ *    分组 Skills）+ Permission 本地固定项（仍走本地权限 sheet，特判见 ChatScreen 分流）；
  *  - draft 以 "/" 开头触发（点 "+" 选「命令」亦可强制展开）；query = "/" 后到首个空白前的词，
- *    过滤匹配英文名或中文别名（目标/计划/反馈/压缩/权限/导出），空 query 列全部；
+ *    过滤匹配英文名或中文别名（目录下发 aliases 优先，内置六命令走 目标/计划/反馈/压缩/权限/导出
+ *    硬编码兜底），空 query 列全部；目录加载失败/为空时由 CommandCatalogLogic.effectiveCommands
+ *    回退内置六命令（离线兜底）；
  *  - 菜单锚 composer 上方（Popup BottomStart，offset 向上 4dp），min-width 220dp、max-height 320dp、
- *    内 padding 4dp、圆角 lg + 阴影（通用 token「弹层」）；
- *  - 行高 26dp、label 12sp + badge + detail 11sp tertiary，高亮 = c.hover 底（非实心蓝），
+ *    内 padding 4dp、圆角 lg + 阴影（通用 token「弹层」）；分组标题小字行（原生 Add/Commands 节标题）；
+ *  - 行高 28dp、label 13sp + badge + detail 12sp tertiary，高亮 = c.hover 底（非实心蓝），
  *    高亮行行尾 Check 14dp；
  *  - 键盘 ↑↓/Enter/Esc 由 Composer 的 BasicTextField onPreviewKeyEvent 处理（本文件只出
- *    filter/highlight 的纯函数与渲染，不持有选中态）；
- *  - 六个内置命令全部可执行（C8）：统一走 commands/execute 通道（ChatStore.send 的 "/" 分流）；
- *    permission→权限选择器（复用现有 sheet）。
+ *    filter/build 的纯函数与渲染，不持有选中态）。
  */
 
-/** 内置斜杠命令（顺序对齐原生：goal、plan、feedback、compact、permission、export；C8 全部启用）。 */
-enum class SlashCommand(
-    val en: String,
-    val zh: String,
-    val detail: String,
-    val enabled: Boolean,
-) {
-    Goal("goal", "目标", "设定当前会话的目标", true),
-    Plan("plan", "计划", "让 DSH 先制定执行计划", true),
-    Feedback("feedback", "反馈", "提交使用反馈", true),
-    Compact("compact", "压缩", "压缩当前会话上下文", true),
-    Permission("permission", "权限", "调整当前会话的权限模式", true),
-    Export("export", "导出", "导出当前会话内容", true),
-}
-
-/** 命令显示名：中文别名优先（原生 zh locale 命令名形态）。 */
-private val SlashCommand.label: String get() = "$zh /$en"
-
-/**
- * 从 draft 提取过滤词：以 "/" 开头且 "/" 后到首个空白前无更多 "/" 时取该词（大小写不敏感），
- * 其余情况返回 null（菜单不显示）。
- */
+/** 从 draft 提取过滤词：以 "/" 开头且 "/" 后到首个空白前无更多 "/" 时取该词（大小写不敏感），其余情况返回 null。 */
 fun slashQueryOf(draft: String): String? {
     if (!draft.startsWith("/")) return null
     val rest = draft.substring(1)
@@ -79,35 +58,41 @@ fun slashQueryOf(draft: String): String? {
     return rest.substringBefore(' ').ifEmpty { "" }
 }
 
-/** query 过滤：英文名或中文别名 contains 匹配（忽略大小写）；空 query 返回全部。 */
-fun filterSlashCommands(query: String): List<SlashCommand> {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return SlashCommand.entries.toList()
-    return SlashCommand.entries.filter { it.en.lowercase().contains(q) || it.zh.contains(q) }
+/**
+ * 菜单行分组标题（原生 Add/Commands 节形态）：组名原样展示（Add / Commands / Skills）。
+ * 行模型与过滤逻辑全部在 [CommandCatalogLogic]（纯函数，单测覆盖）。
+ */
+private fun groupTitle(group: String): String = when (group) {
+    CommandCatalogLogic.GROUP_ADD -> "添加"
+    CommandCatalogLogic.GROUP_COMMANDS -> "命令"
+    CommandCatalogLogic.GROUP_SKILLS -> "技能"
+    else -> group
 }
 
 /**
- * 斜杠命令菜单渲染（锚定调用点上方）。纯展示 + 点选；选中态（高亮索引）由调用方传入，
+ * 斜杠菜单渲染（锚定调用点上方）。纯展示 + 点选；菜单数据由调用方传入（目录折叠结果），
  * 键盘事件也在调用方（输入框 onPreviewKeyEvent）处理。
  *
  * @param query 过滤词（"/" 后的词，可为空）
- * @param highlighted 高亮行索引（在 [filterSlashCommands] 结果内；越界取 0）
- * @param onPick 点选命令（含灰显命令——调用方自行忽略 disabled 项）
+ * @param items 菜单数据（CommandCatalogLogic.buildMenuItems 的输出）
+ * @param highlighted 高亮行索引（在 [CommandCatalogLogic.filterMenuItems] 结果内；越界取 0）
+ * @param onPick 点选行（执行分流在 ChatScreen：命令/权限特判/技能）
  * @param onDismiss 点外部关闭
  */
 @Composable
 fun SlashCommandMenu(
     query: String,
+    items: List<CommandCatalogLogic.SlashMenuItem>,
     highlighted: Int,
-    onPick: (SlashCommand) -> Unit,
+    onPick: (CommandCatalogLogic.SlashMenuItem) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     offsetX: Int = 0, // C6：水平 clamp 偏移（由调用方按锚点/屏宽计算，防止菜单出屏）
 ) {
     val c = DshTheme.colors
-    val items = filterSlashCommands(query)
-    if (items.isEmpty()) return
-    val safe = highlighted.coerceIn(0, items.lastIndex)
+    val visible = CommandCatalogLogic.filterMenuItems(query, items)
+    if (visible.isEmpty()) return
+    val safe = highlighted.coerceIn(0, visible.lastIndex)
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
     Popup(
         alignment = Alignment.BottomStart,
@@ -128,11 +113,17 @@ fun SlashCommandMenu(
                     .verticalScroll(rememberScrollState())
                     .padding(4.dp),
             ) {
-                items.forEachIndexed { i, cmd ->
+                // 分组标题：按首现顺序插小字行（对齐原生 groupOptions 的「组按首现排」口径）
+                var lastGroup: String? = null
+                visible.forEachIndexed { i, item ->
+                    if (item.group != lastGroup) {
+                        lastGroup = item.group
+                        GroupHeaderRow(groupTitle(item.group))
+                    }
                     SlashRow(
-                        command = cmd,
+                        item = item,
                         highlighted = i == safe,
-                        onClick = { onPick(cmd) },
+                        onClick = { onPick(item) },
                     )
                 }
             }
@@ -140,24 +131,45 @@ fun SlashCommandMenu(
     }
 }
 
-/** 单行：badge「命令」+ label（12sp）+ detail（11sp tertiary）+ 高亮底 c.hover + 行尾 Check。 */
+/** 分组标题小字行（10sp tertiary，行高紧凑）。 */
 @Composable
-private fun SlashRow(command: SlashCommand, highlighted: Boolean, onClick: () -> Unit) {
+private fun GroupHeaderRow(title: String) {
+    Text(
+        title,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        color = MaterialTheme.colorScheme.outline, // 走主题 outline（比 tertiary 更弱一级）
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 7.dp, end = 7.dp, top = 5.dp, bottom = 2.dp),
+    )
+}
+
+/** 单行：badge + label（13sp）+ detail（12sp tertiary）+ 高亮底 c.hover + 行尾 Check。 */
+@Composable
+private fun SlashRow(
+    item: CommandCatalogLogic.SlashMenuItem,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
     val c = DshTheme.colors
-    val labelColor = if (command.enabled) c.labelPrimary else c.labelTertiary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 28.dp) // C6：行高 26→28dp（对齐 native）
             .clip(RoundedCornerShape(DshRadius.md))
             .then(if (highlighted) Modifier.background(c.hover) else Modifier)
-            .clickable(enabled = command.enabled, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // C8：8px badge（原生命令分组标记），固定小尺寸不参与挤压
+        // C8：8px badge（分组标记：命令/技能/本地），固定小尺寸不参与挤压
         Text(
-            "命令",
+            when (item.kind) {
+                CommandCatalogLogic.Kind.Skill -> "技能"
+                CommandCatalogLogic.Kind.LocalPermission -> "本地"
+                else -> "命令"
+            },
             fontSize = 8.sp,
             lineHeight = 10.sp,
             color = c.labelTertiary,
@@ -169,16 +181,16 @@ private fun SlashRow(command: SlashCommand, highlighted: Boolean, onClick: () ->
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            command.label,
+            item.title,
             fontSize = 13.sp, // C6：12→13sp（对齐 native）
             lineHeight = 18.sp,
-            color = labelColor,
+            color = c.labelPrimary,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            command.detail,
+            item.detail,
             fontSize = 12.sp, // C6：11→12sp
             lineHeight = 16.sp,
             color = c.labelTertiary,

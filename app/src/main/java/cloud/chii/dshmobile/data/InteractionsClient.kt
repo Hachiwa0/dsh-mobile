@@ -1,6 +1,7 @@
 package cloud.chii.dshmobile.data
 
 import cloud.chii.dshmobile.data.RemoteSpec
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -28,11 +29,16 @@ class InteractionsClient(private val gateway: DshGateway) {
 
     /**
      * 打开（或重开）事件流。回调可能在 OkHttp 线程触发，调用方自行收敛线程。
+     * 任务 4.1：新增 [onEmit] —— 同一条 $events mux 流上的 emit 帧
+     * （{type:"emit",event,args:[…]}，dsh-api-gateway/src/stream-protocol.ts
+     * RemoteEventEmitFrame）原来被丢弃，现在按事件名分发给调用方
+     * （api-session 事件组 四个事件在 Host 侧白名单内自动转发，无需额外订阅注册）。
      * @return 流句柄（调用方可 cancel）。
      */
     fun open(
         onWaterfall: (event: String, eventId: String, agentId: String?, request: JsonObject?) -> Unit,
         onCancel: (eventId: String) -> Unit,
+        onEmit: (event: String, args: JsonArray) -> Unit = { _, _ -> },
         onEnd: (error: String?) -> Unit,
     ): MuxStream {
         close()
@@ -50,7 +56,12 @@ class InteractionsClient(private val gateway: DshGateway) {
                         onWaterfall(event, eventId, m.str("agentId"), m["request"].obj())
                     }
                     "cancel" -> m.str("eventId")?.let(onCancel)
-                    // emit 等其余帧不进待交互层（§14.7：不折叠进消息流）
+                    "emit" -> {
+                        // 任务 4.1：emit 帧（api-session 事件组 等转发白名单事件）→ 按名分发
+                        val event = m.str("event") ?: return@openStream
+                        val arr = m["args"] as? JsonArray ?: return@openStream
+                        onEmit(event, arr)
+                    }
                 }
             },
             onEnd = onEnd,

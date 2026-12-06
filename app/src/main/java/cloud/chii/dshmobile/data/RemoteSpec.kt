@@ -124,6 +124,28 @@ data class RemoteSpec(val name: String, val wrap: (JsonObject) -> JsonObject) {
 
         // ---- 其他 ----
 
+        // ---- 命令目录 / 技能目录（任务 4.3「动态命令目录」）----
+        // 原生 wire 基准（源码核实，非 golden 实抓）：
+        //  - commands/list（dsh-commands/lib/typert.remote-client.d.ts:19）：
+        //    TypertRemoteMethod<{ agentId: SessionId }, readonly CommandDescriptor[]>，
+        //    agent 参数 wire 名 agentId（lookup 型，顶层直传）→ 信封 NO_WRAP，与 goals/* 同款；
+        //    回值元素 {definitionId?, name, description, input?{hint, attachments?}} —— 注意原生
+        //    CommandDescriptor（dsh-commands/src/types.ts:57-66）wire 上**没有** group/aliases 字段，
+        //    分组（Add/Commands）与中文别名（目标/计划/反馈/压缩/权限/导出）都是客户端按
+        //    definitionId（dsh-commands/src/builtin.ts BUILTINS）+ locale 表自行折叠的。
+        //  - skills/list（dsh-api-session-controller/lib/typert.remote-client.d.ts:112）：
+        //    TypertRemoteMethod<{ request: SkillListRequest }, SkillListValue> —— 参数包 `request`
+        //    信封；回值 {skills:[{path?, name, description, whenToUse?, modelInvocable}]}
+        //    （dsh-api-session-controller/src/types.ts:228-240）。
+        //  - commands/change：宿主注册表事件，mode emit、**空 payload**
+        //    （dsh-commands/src/types.ts:82-93 'commands/change'(): void），仅作失效信号 → 目录重拉。
+
+        /** commands/list：args 顶层直传（{agentId}），回值 CommandDescriptor[]（见上注释）。 */
+        val COMMANDS_LIST = RemoteSpec("commands/list", NO_WRAP)
+
+        /** skills/list：args 包 `request`（{sessionId}），回值 {skills:[…]}（见上注释）。 */
+        val SKILLS_LIST = RemoteSpec("skills/list", wrappedIn("request"))
+
         /** commands/execute：参数顶层直传（{agentId,line,submittedAttachments[]}）。 */
         val COMMANDS_EXECUTE = RemoteSpec("commands/execute", NO_WRAP)
 

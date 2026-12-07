@@ -1220,11 +1220,10 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 6.dp),
             ) {
-                Icon(
-                    Icons.Outlined.Psychology, // 修复：bare 引用不解析（extension property 需 Icons.Outlined 接收者）
-                    contentDescription = null,
-                    tint = c.labelTertiary,
-                    modifier = Modifier.size(16.dp),
+                // B6（用户指认补齐）：蓝色鲸尾动态图标（原生 chat.deepDiving 同款摆动）
+                cloud.chii.dshmobile.ui.components.WhaleTailIcon(
+                    tint = c.brand,
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(

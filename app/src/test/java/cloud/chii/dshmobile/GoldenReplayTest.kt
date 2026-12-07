@@ -288,11 +288,15 @@ class GoldenReplayTest {
         val rp = replay("local-follow.jsonl")
         assertReplayHealthy(rp, "local-follow.jsonl")
         // 节点序列（人工核对：用户气泡在首、最后一条是助手消息、无工具/无 Error 行）
+        // 0.9.8：本回合虽无工具调用，但有推理块——推理是过程内容，原生同样给这一回合
+        // 一条 turn-process 行（「已完成，用时 3秒」），位置在第一个过程证据之前、
+        // 回复行之前（turn-process.ts:337 controlAnchorSeq - 0.1）。
         assertEquals(
             listOf(
                 // 任务 1.3：system/message 现在落 System 行（prompt 回显截断 160 字符）
                 "sys8|System|You are an AI agent powered by DeepSeek ",
                 "u9|User|请只回复一个字：好",
+                "pg1|ProcessGroup|已完成，用时 3秒#turn1##r0#open",
                 "a18|Assistant|reasoning:The user asks for ex§text:好",
             ),
             snapshotOf(rp.items),
@@ -314,7 +318,7 @@ class GoldenReplayTest {
         val rp = replay("public-deflate-tool-follow.jsonl")
         assertReplayHealthy(rp, "public-deflate-tool-follow.jsonl")
         // 节点序列（人工核对：用户气泡在首；第一段助手消息含 reasoning + tool-call 块；
-        // turn/end 后工具行原位折叠为 ProcessGroup「执行了命令，用时 4秒」（事件时间差
+        // turn/end 后工具行原位折叠为 ProcessGroup「已完成，用时 4秒」（事件时间差
         // 1796366524925-1796366520824≈4.1s）；最后一条是助手消息「完成」；无 Error 状态行）
         assertEquals(
             listOf(
@@ -325,7 +329,7 @@ class GoldenReplayTest {
                 "u9|User|请用 bash 工具执行 `ls -la` 查看当前目录，然后只回复两个字：完成",
                 "a18|Assistant|reasoning:The user wants me to§tool-call:bash:call_13abd3767eb5416eb6beb9fb",
                 // 卡4 golden 变化：ProcessGroup 摘要追加「#r0#open」（默认 All 档无折进回复、可展开）
-                "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done#r0#open",
+                "pg1|ProcessGroup|已完成，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done#r0#open",
                 "jobbash-86e9eceed2dd44c0|JobCard|ls -la|completed|exit code: 0",
                 "a25|Assistant|text:完成",
             ),

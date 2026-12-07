@@ -40,6 +40,7 @@ import cloud.chii.dshmobile.domain.liveProcessOf
 import cloud.chii.dshmobile.domain.liveToolDetail
 import cloud.chii.dshmobile.domain.processActivityOf
 import cloud.chii.dshmobile.domain.processDoneLabel
+import cloud.chii.dshmobile.domain.processDoneTitle
 import cloud.chii.dshmobile.domain.processRunningLabel
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
@@ -241,14 +242,18 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
     var expanded by remember(group.turn) { mutableStateOf(group.autoExpand) }
     val c = DshTheme.colors
     val policy = presentationPolicyOf(UiPrefs.stepDetail.collectAsStateWithLifecycle().value)
-    val detailOn = policy.liveProcessDetail
-    val activity = remember(group.turn) { topProcessActivity(group.items.map { it.name }) }
-    // 展开态标题：现在时活动语 + 同款「 · 」+ detail（取最后一条工具的 arguments detail，
-    // 无工具 detail 为空 → 只出活动语）；detail 文案在简洁档由下方 if 关闭
-    // 简洁档（liveProcessDetail=false）不拼 detail —— 原生 compact 档口径
-    val expandedTitle = remember(group.turn, expanded, detailOn) {
-        val d = if (detailOn) liveToolDetail(group.items.lastOrNull()?.arguments) else ""
-        processRunningLabel(activity) + if (d.isEmpty()) "" else " · $d"
+    val activity = remember(group.turn, group.items) { topProcessActivity(group.items.map { it.name }) }
+    // 组头文案（逐条对齐原生两层揭示）：
+    //  - 运行中（closed=false）：原生 turn-process 节点此时**自身不渲染**，屏上只有组头一行
+    //    实时活动语 message.stepProcess.<activity>，detail 紧随 liveProcessDetail（ChatGroupSeat.tsx:103-114）；
+    //  - 已结束折叠态：原生 TurnProcessNodeView 的标签只有「已完成 / 已完成，用时 X秒」；
+    //  - 已结束展开态：原生组头 processTitle(summary)——「已读取文件并执行了命令」这类活动摘要
+    //    （step-process.ts:12-30；共用前缀合并成「…并…」）。
+    val liveDetail = if (policy.liveProcessDetail) liveToolDetail(group.items.lastOrNull()?.arguments) else ""
+    val headerTitle = when {
+        !group.closed -> processRunningLabel(activity) + if (liveDetail.isEmpty()) "" else " · $liveDetail"
+        expanded -> processDoneTitle(group.items.map { it.name })
+        else -> group.title
     }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -271,16 +276,39 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 )
                 Spacer(Modifier.width(4.dp))
             }
-            Text(
-                text = if (expanded) expandedTitle else group.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = c.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            // 运行中的组头套扫光（原生 ChatGroupSeat.tsx:125-127 `<TextShimmer active={!data.closed}>`）
+            if (group.closed) {
+                Text(
+                    text = headerTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                ShimmerText(
+                    text = headerTitle,
+                    base = c.labelSecondary,
+                    highlight = c.labelShimmer,
+                    active = true,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         if (expanded) {
+            // 推理成员（原生 process-groups.ts:158「推理进组」）：think 图标 + 「思考」，
+            // detail 跟 settledReasoningPreview（简洁档关闭首行预览）。
+            group.reasoning.forEach { r ->
+                ProcessMemberRow(
+                    iconRes = R.drawable.ic_dsh_think,
+                    title = "思考",
+                    detail = reasoningTailDetail(r.text),
+                    detailVisible = policy.settledReasoningPreview,
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                )
+            }
             // 卡4：折进组的助手回复——推理块呈成员行（think 图标+「思考」，locale
             // message.think；detail=尾段摘要），Text 块保持 Markdown 补显；
             group.replies.forEach { reply ->

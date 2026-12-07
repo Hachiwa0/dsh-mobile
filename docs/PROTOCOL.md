@@ -133,7 +133,7 @@ P2 = 记录在案、明确不做/暂缓。
 |---|---|---|---|
 | B1 | **无活动状态行**：原生流式时显示"[图标] 正在运行命令 · detail"，安卓只显示裸工具名行 | P0 | 新增 LiveProcessRail：从 draft（运行中 tool 累积器 + reasoning 尾段）推导 activity+detail，图标+中文文案+shimmer |
 | B2 | **无防闪烁**：活动快速切换时标题抖动 | P0 | 150ms 最短显示（同原生 PROCESS_TITLE_MINIMUM_MS） |
-| B3 | **无回合折叠**：原生回合结束后过程折叠为"已完成，用时 Xs"一行 | P0 | reducer 记录 tool/call 的 turn 归属；turn/end 后该回合工具行折叠进 ProcessGroup（done-title：top-3 类别组合"已读取文件并执行了命令"；用时=turn/end−turn/start；aborted→"已停止"） |
+| B3 | **无回合折叠**：原生回合结束后过程折叠为"已完成，用时 Xs"一行 | P0 | reducer 记录 tool/call 的 turn 归属；turn/end 后该回合工具行折叠进 ProcessGroup。**折叠行文案 = 原生 TurnProcessNodeView 的「已完成 / 已完成，用时 X秒」（aborted→"已停止"，error→"处理失败"）；活动摘要（top-3 类别组合"已读取文件并执行了命令"）是展开后的组头，分属两层**。推理段是组成员（process-groups.ts:158），回复段留在组外 |
 | B4 | **/compact 无反馈**：命令 run/done 事件被丢弃；压缩检查点被当普通用户消息渲染成巨型指令气泡 | P0 | 新增事件：`command/run`→命令行"compact · 正在压缩…"（Running）；`command/done`→结算（success→收起为完成态，error→错误文案）；`source.kind=='compact-checkpoint'` 的 user/message → CompactionMarker 行"上下文已压缩 · 已压缩 N 条（约 X tokens）"，点开看 summary（配对 compaction/summary 的 shadowedSeqs.size/shadowedTokenCount/summary blocks） |
 | B5 | **无 trigger 行**：goal/计划/定时/subagent 唤醒的回合开头原生有"自动化任务"等来源行，安卓静默丢弃 | P1 | `user/message` 且 source.kind 非 user/runtime-context 时按 kind 映射小行（goal→"继续执行目标"、schedule→"自动化任务"、subagent(+reason)→"子任务状态更新/已完成任务"、job→"后台任务状态更新"、agent-message→"收到任务消息"、retry+空 content→不显示） |
 | B6 | 流式尾无用时（原生"深度求索中，用时 X ···"+鲸尾） | P1 | StreamingTail 加运行计时（turn/start 起算），保留呼吸光标 |

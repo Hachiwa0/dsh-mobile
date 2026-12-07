@@ -1,11 +1,13 @@
 package cloud.chii.dshmobile.domain
 
+import cloud.chii.dshmobile.model.AssistantPart
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ChatNode
+import cloud.chii.dshmobile.model.ContentBlock
 import cloud.chii.dshmobile.model.NodeKeys
 
 /**
- * 任务 1.1（审计方案 §5 阶段 1）：精简的事件 → ChatNode 折叠器。
+ * 任务 1.1（审计方案 §5 阶段 1）：事件 → ChatNode 折叠器。
  *
  * 实现选择（方案给的两条路，选成本最低且不为双写引入状态分叉的那条）：
  * 不复制 SessionReducer 的事件解析（那会在 command/compaction/trigger 等带配对逻辑的
@@ -17,6 +19,16 @@ import cloud.chii.dshmobile.model.NodeKeys
  *     golden 回放断言 (key, kind) 一一对应才有意义地约束后续卡的 payload 拆分；
  *  3. 后续卡把某个 kind 的 payload 换成专用 NodePayload 时，只改本文件对应分支，
  *     reducer 事件解析不动。
+ *
+ * 第二阶段（0.9.8）：本文件同时承担**过程分组**，对标原生 `conversation-nodes/
+ * process-groups.ts` 的 `rebuild()`——原生 reducer 从不折叠，分组是独立投影 pass：
+ *  - 一条 `assistant-step` 拆两行：推理段进「步骤串」、回复段留在组外
+ *    （process-groups.ts:156-163「One Node, two rows」）；
+ *  - 连续的步骤串成员（工具行 + 推理段）合成一个过程组，键为 `pg<turn>`
+ *    （原生 GroupKey = `['process', firstKey, groupPart]`，本端按回合归一，使运行中
+ *    合成的组与 turn/end 后 reducer 落的组同键，避免列表项重建导致滚动跳动）；
+ *  - 投影入口带 `groupProcess` 开关（= 原生 `stepGrouping !== 'none'`）：冗长档不分组，
+ *    推理块与工具行保持旧有的平铺形态。
  */
 object ChatNodeFolder {
 
@@ -25,7 +37,7 @@ object ChatNodeFolder {
         is ChatItem.User -> NodeKeys.USER // user/message（source.kind=user）
         is ChatItem.Assistant -> NodeKeys.ASSISTANT_STEP // assistant/message 提交（+流式收束）
         is ChatItem.ToolResult -> NodeKeys.TOOL_CALL // tool/call + tool/result 折叠
-        is ChatItem.ProcessGroup -> NodeKeys.PROCESS_GROUP // turn/end 回合工具折叠
+        is ChatItem.ProcessGroup -> NodeKeys.PROCESS_GROUP // turn/end 回合折叠（或投影层合成）
         is ChatItem.CommandRow -> NodeKeys.COMMAND // command/run|done
         is ChatItem.CompactionMarker -> NodeKeys.COMPACTION // compact-checkpoint + compaction/summary
         is ChatItem.TriggerRow -> NodeKeys.TRIGGER // B5 触发来源行
@@ -49,13 +61,23 @@ object ChatNodeFolder {
     }
 
     /**
-     * 纯投影：ChatItem 序列 → ChatNode 序列（key 顺序一一对应，payload = 原 item）。
-     * A8 乙类降噪：连续同类（APPROVAL / GOAL）记录 ≥2 条时合并为一张 [ChatItem.ApprovalGroup]
-     * / [ChatItem.GoalGroup] 节点（kind 不变、key 取首条），默认折叠渲染——reducer 产物与
-     * golden 快照不受影响（合并只发生在投影层）。单条出现不合并（保留原 payload）。
+     * 纯投影：ChatItem 序列 → ChatNode 序列。
+     *
+     * @param groupProcess true = 按原生 `stepGrouping: collapsed` 口径分组（简洁/标准/详细档），
+     *   false = 不分组的平铺形态（冗长档 `stepGrouping: none`，也是 reducer 快照投影的默认口径）。
      */
-    fun project(items: List<ChatItem>): List<ChatNode> {
-        val out = ArrayList<ChatNode>(items.size)
+    fun project(items: List<ChatItem>, groupProcess: Boolean = false): List<ChatNode> {
+        val rows = mergeAdjacent(items)
+        if (!groupProcess) return rows.map { ChatNode(it.key, kindOf(it), it) }
+        return compose(rows)
+    }
+
+    /**
+     * 连续同类（APPROVAL / GOAL）记录 ≥2 条时合并为一张默认折叠卡。
+     * A8 乙类降噪：合并只发生在投影层，reducer 产物与 golden 快照不受影响。
+     */
+    private fun mergeAdjacent(items: List<ChatItem>): List<ChatItem> {
+        val out = ArrayList<ChatItem>(items.size)
         var i = 0
         while (i < items.size) {
             val item = items[i]
@@ -63,7 +85,7 @@ object ChatNodeFolder {
             val mergeable = (item is ChatItem.NoteRow && item.nodeKind == NodeKeys.APPROVAL) ||
                 item is ChatItem.GoalRow
             if (!mergeable) {
-                out += ChatNode(item.key, kind, item)
+                out += item
                 i++
                 continue
             }
@@ -71,10 +93,10 @@ object ChatNodeFolder {
             var j = i + 1
             while (j < items.size && kindOf(items[j]) == kind) j++
             if (j - i == 1) {
-                out += ChatNode(item.key, kind, item)
+                out += item
             } else {
                 val run = items.subList(i, j)
-                val group: ChatItem = when (kind) {
+                out += when (kind) {
                     NodeKeys.APPROVAL -> ChatItem.ApprovalGroup(
                         key = item.key,
                         rows = run.filterIsInstance<ChatItem.NoteRow>(),
@@ -84,10 +106,136 @@ object ChatNodeFolder {
                         rows = run.filterIsInstance<ChatItem.GoalRow>(),
                     )
                 }
-                out += ChatNode(item.key, kind, group)
             }
             i = j
         }
+        return out
+    }
+
+    /** 运行中合成的暂态组（尚未有 turn/end 结算）的累计器。 */
+    private class Run {
+        var turn: Long? = null
+        val tools = ArrayList<ChatItem.ToolResult>()
+        val reasoning = ArrayList<ChatItem.ReasoningMember>()
+        fun isEmpty(): Boolean = tools.isEmpty() && reasoning.isEmpty()
+    }
+
+    /**
+     * 原生 `rebuild()` 的等价实现：按行序把「过程成员」收成组。
+     *
+     * 分界规则（逐条对齐 process-groups.ts:147-164）：
+     *  - 带 groupTree 的节点（user / turn-trigger / turn-process / turn-error / turn-tail…）
+     *    在组外独占一行 → 先 flush；
+     *  - assistant-step：推理段进组、回复段 flush 后独占一行；
+     *  - 其余（工具行）进组；
+     *  - 回合切换（turn 号变化）同样 flush，避免跨回合并组。
+     */
+    private fun compose(rows: List<ChatItem>): List<ChatNode> {
+        val out = ArrayList<ChatNode>(rows.size)
+        val foldedTurns = rows.filterIsInstance<ChatItem.ProcessGroup>().map { it.turn }.toSet()
+        val perTurnRuns = HashMap<Long, Int>()
+        var run = Run()
+
+        fun flush() {
+            if (run.isEmpty()) return
+            val turn = run.turn
+            val key = if (turn == null) {
+                "pgr${run.tools.firstOrNull()?.key ?: run.reasoning.firstOrNull()?.text?.hashCode()}"
+            } else {
+                val n = perTurnRuns[turn] ?: 0
+                perTurnRuns[turn] = n + 1
+                if (n == 0) "pg$turn" else "pg$turn#$n"
+            }
+            out += ChatNode(
+                key,
+                NodeKeys.PROCESS_GROUP,
+                ChatItem.ProcessGroup(
+                    key = key,
+                    turn = turn ?: -1L,
+                    title = "",
+                    durationMs = null,
+                    items = run.tools.toList(),
+                    reasoning = run.reasoning.toList(),
+                    // 运行中的组：原生 turn-process 节点自身不渲染，组头一行实时活动语，
+                    // 组体按 stepGrouping 收起（compact/standard），点击才展开。
+                    autoExpand = false,
+                    expandable = true,
+                    closed = false,
+                ),
+            )
+            run = Run()
+        }
+
+        fun admitTool(item: ChatItem.ToolResult) {
+            val turn = item.turn
+            if (turn == null) {
+                // 无回合归属的历史行不并组（原生 processStart 之前的内容不是成员）
+                flush()
+                out += ChatNode(item.key, NodeKeys.TOOL_CALL, item)
+                return
+            }
+            if (run.turn != null && run.turn != turn) flush()
+            run.turn = turn
+            run.tools += item
+        }
+
+        fun admitAssistant(item: ChatItem.Assistant) {
+            val reasoningBlocks = item.blocks
+                .filterIsInstance<ContentBlock.Reasoning>()
+                .filter { it.text.isNotBlank() }
+            // 回复段：推理块与 tool-call 块都不是「回复正文」——tool-call 由独立 ToolResult 行承载，
+            // 原生 AssistantMarkdown 的 switch 对 tool-call 也是 skip（AssistantMarkdown.tsx:134-136）。
+            val replyBlocks = item.blocks.filter { it !is ContentBlock.Reasoning && it !is ContentBlock.ToolCall }
+            // 该回合的折叠组已由 reducer 建立：推理已被收进组，本行只留回复段（否则重复渲染）
+            val covered = item.turn != null && item.turn in foldedTurns
+            // 没有回复正文（只有推理 / 只有 tool-call / 空）时不占组外一行——
+            // 原生 AssistantMarkdown 的 `hasVisible` 同样返回 null（AssistantMarkdown.tsx:73-76），
+            // tool-call 块另有独立工具行承载。
+            val emitReply = replyBlocks.isNotEmpty()
+            when {
+                reasoningBlocks.isEmpty() -> if (emitReply) {
+                    flush()
+                    out += ChatNode(
+                        item.key, NodeKeys.ASSISTANT_STEP,
+                        item.copy(blocks = replyBlocks, part = AssistantPart.Response),
+                    )
+                }
+                covered -> if (emitReply) {
+                    flush()
+                    out += ChatNode(
+                        item.key, NodeKeys.ASSISTANT_STEP,
+                        item.copy(blocks = replyBlocks, part = AssistantPart.Response),
+                    )
+                }
+                else -> {
+                    if (run.turn == null) run.turn = item.turn
+                    reasoningBlocks.forEach { run.reasoning += ChatItem.ReasoningMember(it.text) }
+                    if (emitReply) {
+                        flush()
+                        out += ChatNode(
+                            item.key, NodeKeys.ASSISTANT_STEP,
+                            item.copy(blocks = replyBlocks, part = AssistantPart.Response),
+                        )
+                    }
+                }
+            }
+        }
+
+        for (row in rows) {
+            when (row) {
+                is ChatItem.ToolResult -> admitTool(row)
+                is ChatItem.Assistant -> admitAssistant(row)
+                is ChatItem.ProcessGroup -> {
+                    flush()
+                    out += ChatNode(row.key, NodeKeys.PROCESS_GROUP, row)
+                }
+                else -> {
+                    flush()
+                    out += ChatNode(row.key, kindOf(row), row)
+                }
+            }
+        }
+        flush()
         return out
     }
 }

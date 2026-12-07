@@ -439,7 +439,7 @@ class SessionReducer(val sessionId: String) {
                     draft.clear()
                     // 图片-only 提交不落空 Assistant 项（hadDraft 时仍落一项以收束流式草稿）
                     if (blocks.isNotEmpty() || hadDraft) {
-                        _items = _items.add(ChatItem.Assistant(key = "a$seq", blocks = blocks))
+                        _items = _items.add(ChatItem.Assistant(key = "a$seq", blocks = blocks, turn = at))
                     }
                     images.forEach { _items = _items.add(it) }
                     return ApplyResult.IMMEDIATE

@@ -283,17 +283,21 @@ fun processDoneTitle(toolNames: List<String>): String {
 }
 
 /**
- * B3 折叠标题（对标 TurnProcessNodeView/locale.ts:71-74,172）：
- * aborted/interrupted→「已停止」；error→「处理失败」；否则 done-title（无类别时
- * 「已完成」）+ 用时≥1s 追加「，用时 X秒」（locale duration.compactSeconds）。
+ * 回合过程折叠行标题（对标原生 `TurnProcessNodeView` + locale.ts:70-72）：
+ * aborted/interrupted→「已停止」(message.stopped)；error→「处理失败」(message.turnProcess.failed)；
+ * 否则「已完成」(worked)，用时≥1s 追加「，用时 X秒」(took + duration.compactSeconds)。
+ * 注意原生这一行**不带**活动摘要——摘要是展开后的组头（见 [processDoneTitle]）。
  */
 fun processGroupTitle(toolNames: List<String>, reason: String?, durationMs: Long?): String {
     val stopped = reason == "aborted" || reason == "interrupted"
     if (stopped) return "已停止"
     if (reason == "error") return "处理失败"
-    val base = processDoneTitle(toolNames)
+    // 原生 TurnProcessNodeView 的标签只有「已完成 / 已完成，用时 X秒」两种（locale.ts:70-71
+    // message.turnProcess.worked / took）——活动摘要（「已读取文件并执行了命令」）是**组头**，
+    // 展开后才出现，不能塞进折叠行。此前把两者拼成一句「已读取文件并执行了命令，用时 4秒」，
+    // 折叠行因此变长、与原生观感不符。
     val seconds = durationMs?.let { it / 1000 } ?: 0L
-    return if (seconds >= 1) "${base}，用时 ${seconds}秒" else base
+    return if (seconds >= 1) "已完成，用时 ${seconds}秒" else "已完成"
 }
 
 /**

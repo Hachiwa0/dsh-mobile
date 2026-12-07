@@ -4,6 +4,7 @@ import cloud.chii.dshmobile.data.long
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.ContentBlock
 import kotlinx.collections.immutable.mutate
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -123,13 +124,19 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
     // 让 replyFilter 的回复搬移在回合末仍能生效（否则 FinalOnly/Summary 会漏折回复）。
     val existing = _items.firstOrNull { it is ChatItem.ProcessGroup && it.turn == turnNo }
         as? ChatItem.ProcessGroup
-    if (idxs.isEmpty() && existing == null) return false
-    val folded = if (idxs.isEmpty()) existing!!.items else idxs.map { _items[it] as ChatItem.ToolResult }
     // 卡4：按 replyFilter 决定要折进组的助手回复（按登记 seq 顺序；最后一条视为最终回复）
     val seqs = assistantSeqsByTurn[turnNo].orEmpty()
     val replyItems = seqs.mapNotNull { s ->
         _items.firstOrNull { it is ChatItem.Assistant && it.key == "a$s" } as? ChatItem.Assistant
     }
+    // 推理进组（对标 process-groups.ts:157-158「One Node, two rows: reasoning joins the
+    // step run」）：本回合所有助手行的推理块都是组成员，回复段留在组外。不这么做时，
+    // 简洁档把推理块留在回复上方——就是「简洁模式还有推理」的漏点。
+    val reasoning = replyItems.flatMap { item ->
+        item.blocks.filterIsInstance<ContentBlock.Reasoning>().map { ChatItem.ReasoningMember(it.text) }
+    }.filter { it.text.isNotBlank() }
+    if (idxs.isEmpty() && existing == null && reasoning.isEmpty()) return false
+    val folded = if (idxs.isEmpty()) existing?.items.orEmpty() else idxs.map { _items[it] as ChatItem.ToolResult }
     val toFold = when (replyFilter) {
         ReplyFilterMode.All -> emptyList()
         ReplyFilterMode.FinalOnly -> replyItems.dropLast(1) // 最终回复（最后一条）留在组外
@@ -149,6 +156,8 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         autoExpand = (reason == "aborted" || reason == "interrupted" || reason == "error") ||
             (reason != null && collapseMode == CollapseMode.Manual && !foldCompletedTurns),
         expandable = replyFilter != ReplyFilterMode.Summary,
+        reasoning = reasoning,
+        closed = true,
     )
     _items = _items.mutate { list ->
         // 审查修复 D-m14（防御）：回合号理论上单调，但若重放/异常路径导致同 key 组
@@ -161,8 +170,17 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
             val ri = list.indexOfFirst { it.key == r.key }
             if (ri >= 0) list.removeAt(ri)
         }
-        // 插入位：回合首个工具行原位；步进重折（idxs 空）沿用旧组原位 oldIdx
-        list.add(if (idxs.isNotEmpty()) idxs.first() else oldIdx.coerceAtLeast(0).coerceAtMost(list.size), group)
+        // 插入位：回合首个工具行原位；步进重折（idxs 空）沿用旧组原位 oldIdx；
+        // 纯推理回合（无工具行、无旧组）插到本回合第一条助手行之前——
+        // 对标原生 turn-process 行的 anchorSeq = controlAnchorSeq - 0.1
+        // （turn-process.ts:337）：过程证据起点之前、回复行之前。
+        val insertAt = when {
+            idxs.isNotEmpty() -> idxs.first()
+            oldIdx >= 0 -> oldIdx
+            else -> seqs.firstNotNullOfOrNull { s -> list.indexOfFirst { it.key == "a$s" }.takeIf { it >= 0 } }
+                ?: list.size
+        }
+        list.add(insertAt.coerceIn(0, list.size), group)
     }
     return true
 }

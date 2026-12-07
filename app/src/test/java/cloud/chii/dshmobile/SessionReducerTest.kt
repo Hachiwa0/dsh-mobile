@@ -516,8 +516,9 @@ class SessionReducerTest {
         val group = r.items().single() as ChatItem.ProcessGroup
         assertEquals("pg1", group.key)
         assertEquals(1L, group.turn)
-        // done-title：read→已读取文件、bash→执行了命令，两句「并」连接；用时 4 秒
-        assertEquals("已读取文件并执行了命令，用时 4秒", group.title)
+        // 原生 TurnProcessNodeView 标签只有「已完成 + 用时」；活动摘要
+        //（「已读取文件并执行了命令」）是展开后的组头，不进折叠行
+        assertEquals("已完成，用时 4秒", group.title)
         assertEquals(4000L, group.durationMs)
         assertFalse(group.autoExpand)
         assertEquals(2, group.items.size)

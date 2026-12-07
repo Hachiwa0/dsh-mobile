@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,7 @@ import cloud.chii.dshmobile.domain.UsageView
 import cloud.chii.dshmobile.domain.ChatNodeFolder
 import cloud.chii.dshmobile.domain.parseApprovalView
 import cloud.chii.dshmobile.domain.parseQuestionsView
+import cloud.chii.dshmobile.store.StepGrouping
 import cloud.chii.dshmobile.store.planReviewLabelsOf
 import cloud.chii.dshmobile.store.questionTimedWait
 import cloud.chii.dshmobile.model.ChatItem
@@ -214,42 +216,29 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
     LaunchedEffect(showModelSheet) { if (showModelSheet) vm.loadCatalog() }
 
-    // 跟随策略：**按到"底"的像素距离判定**，与原生 ScrollFollow.nearBottom 同口径。
-    // 原生 use-scroll-follow.ts：`nearBottom = |floor - top| <= 24`（FOLLOW_THRESHOLD = 24px），
-    // 且每次读者移动都重算 `following = nearBottom(...)` —— 翻回底部就自动重新跟随。
-    // 此前用「最后可见项 index >= total-2」，两个问题：
-    //   1) 最后一条消息很高时，停在它的顶部也算 nearBottom → 自动跟随把你往下拽；
-    //   2) 与"离底部多远"无关，短列表/分页边界会误判。
-    val followThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val nearBottom by remember(followThresholdPx) {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val lastIndex = info.totalItemsCount - 1
-            val last = info.visibleItemsInfo.lastOrNull()
-            // 末项可见且其底边距视口底 ≤ 24dp 才算"在底部"
-            last != null && last.index == lastIndex &&
-                (last.offset + last.size) <= info.viewportEndOffset + followThresholdPx
-        }
-    }
-    // 0.9.4 弹顶根因修复：following 以会话为 key remember——旧实现跨会话保留旧值，
-    // 上一会话停在非底部时 nearBottom(旧 layoutInfo)=false → following=false，
-    // 新会话打开后 MessageList 锚定 LaunchedEffect 被 following 门禁挡住不执行 → 停在最顶。
+    // 跟随策略（0.9.8 重写，逐条对齐原生 ScrollFollow / use-chat-reading）：
+    //
+    // 此前两处错：
+    //   1) 用 `nearBottom`（布局派生）**无条件**覆盖 following——内容一长高就判 false，
+    //      程序化滚动动画进行中也被判 false 并把自身动画取消（LaunchedEffect 键变 → 重启）；
+    //   2) 跟随触发键只有「节点数/末条 key/流式块长度」，节点内文本增长（最常见的情况）
+    //      不改变这些键 → 根本不触发滚动。
+    //
+    // 原生口径（use-scroll-follow.ts:90-95 / use-chat-reading.ts:159-190）：
+    //   - `sample(metrics, movedByReader)`：**只有读者移动**才重算
+    //     `following = nearBottom(metrics)`；原生动画中的位移不算读者移动；
+    //   - 内容增长由 viewport 的 ResizeObserver 触发 `reading.onResize()`，
+    //     followingTail 时 `followTail()` 贴底（instant），与"谁让它长高"无关。
+    //
+    // 所以这里 following 只由「滚动停止时的位置」决定（读者松手 / 我们的滚动落地），
+    // 不再由布局变化直接改写；贴底由 MessageList 的布局观察器执行。
     val following = remember(sessionId) { mutableStateOf(true) }
-    // 锚定完成标记：锚定落地前不启用 nearBottom 跟随判定（新会话 layoutInfo 未挂齐时
-    // 的瞬时判定会把 following 拉成 false，同样造成弹顶）
-    var anchoredOnce = remember { mutableStateOf(false) }
-    // C7：IME 动画期间列表被压缩，nearBottom 瞬时抖动会把 following 拉成 false（跳顶根源之一）——
-    // inset 值 120ms 不变（动画已稳定）才更新 following；动画结束由 settledIme 变化触发补判
+    // C7：IME 动画期间列表被压缩，此时不做锚定判定，settled 后再补
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var settledImeBottom by remember { mutableStateOf(-1) }
     LaunchedEffect(imeBottom) {
         kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才会走到这
         settledImeBottom = imeBottom
-    }
-    LaunchedEffect(nearBottom, settledImeBottom) {
-        // 锚定未落地前跟随值恒为 true（首次定位由 MessageList 的锚定 effect 负责，
-        // 不受未挂齐 layoutInfo 的 nearBottom 瞬时判定干扰）
-        if (anchoredOnce.value && imeBottom == settledImeBottom) following.value = nearBottom
     }
 
     // BackHandler（结构重构）：抽屉开 → 关抽屉；子智能体只读视图的返回由 MainActivity 处理；
@@ -329,7 +318,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         listState = listState,
                         sessionKey = sessionId,
                         following = following.value,
-                        onAnchorDone = { anchoredOnce.value = true },
+                        onFollowingChange = { following.value = it },
                         // A2.4：SCHEDULE 卡宿主口 → schedule 抽屉（与顶栏入口同一状态/刷新口径）
                         onOpenScheduleDrawer = { showScheduleSheet = true; vm.schedule.refresh() },
                         modifier = Modifier.weight(1f),
@@ -1046,71 +1035,86 @@ private fun MessageList(
     listState: androidx.compose.foundation.lazy.LazyListState,
     sessionKey: String?, // 审查条目10：会话标识，用于重置「已定位」标记
     following: Boolean,
-    onAnchorDone: () -> Unit = {}, // 0.9.4：锚定落地回调（宿主在此之前不启用 nearBottom 跟随判定）
+    onFollowingChange: (Boolean) -> Unit = {}, // 滚动落地时回报跟随意图（读者移动才改）
     onOpenScheduleDrawer: () -> Unit = {}, // A2.4：SCHEDULE 卡「查看」→ schedule 抽屉（宿主口）
     modifier: Modifier = Modifier,
 ) {
     val items by itemsFlow.collectAsStateWithLifecycle()
+    // 展示策略（原生 presentation-policy）：stepGrouping 决定投影层是否做过程分组——
+    // `none`（冗长档）不分组，推理块与工具行保持平铺；其余档分组，推理段进组。
+    val stepDetailMode by cloud.chii.dshmobile.store.UiPrefs.stepDetail.collectAsStateWithLifecycle()
+    val stepGrouping = cloud.chii.dshmobile.store.presentationPolicyOf(stepDetailMode).stepGrouping
     // 任务 1.2：渲染数据源切到节点流——由 ChatNodeFolder 纯投影派生 ChatNode 序列
     //（与 SessionReducer.nodes 是同一投影函数；此处直接从 items 投影是因为 store 层乐观项
     // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store 层本卡冻结——reducer 把乐观项
     // 收编进自身后，这里可无缝换成直读 reducer.nodes，分派逻辑零改动）
-    val nodes = remember(items) { ChatNodeFolder.project(items) }
+    val nodes = remember(items, stepGrouping) {
+        ChatNodeFolder.project(items, groupProcess = stepGrouping != StepGrouping.None)
+    }
     val olderState by vm.olderState.collectAsStateWithLifecycle()
     val olderAvailable by vm.olderAvailable.collectAsStateWithLifecycle()
-    // 审查条目1：尾部锚点加入 tail 增长信号（块数 + 末块长度组合 key）——
-    // 只用 lastOrNull()?.key 会在流式增长（同一 Assistant 项追加内容）时漏跟随；
-    // 加载更早是头插，不改变尾部锚点，避免把用户拽回底部
     val tail by tailFlow.collectAsStateWithLifecycle()
     // 0.9.5：「深度求索中」状态已上提至会话宿主层（固定槽位），本组件不再 collect running
-    val tailAnchor = nodes.lastOrNull()?.key
-    val tailGrowth = tail?.let { t ->
-        val last = t.blocks.lastOrNull()
-        t.blocks.size to when (last) {
-            is cloud.chii.dshmobile.model.ContentBlock.Text -> last.text.length
-            is cloud.chii.dshmobile.model.ContentBlock.Reasoning -> last.text.length
-            else -> 1
-        }
-    }
-    // 审查条目10：首次进入会话 scrollToItem 直接定位（无动画），后续跟随保持 animateScrollToItem
-    var anchored by remember(sessionKey) { mutableStateOf(false) }    // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
+    var anchored by remember(sessionKey) { mutableStateOf(false) }
+    // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var settledIme by remember { mutableStateOf(-1) }
     LaunchedEffect(imeBottom) {
         kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才提交并触发下方锚定
         settledIme = imeBottom
     }
-    // 列表结构 = older 行 + nodes + tail 行 → 尾部索引为 nodes.size + 1；目标恒为最后一个 item。
-    // 0.9.4 弹顶根因链（宿主侧 following 门禁已修，见 ChatScreen following 注释；本 effect
-    // 侧再补两点：sessionKey 入 key 保证换会话必重启；锚定分支不再受 following 门禁——
-    // 会话打开时宿主 following 已重置 true，这里双保险）：
-    // 跳顶 bug 根因：LazyColumn 有大量未测量行高时，scrollToItem 按平均估高跳转，
-    // 估高偏差会落在列表顶部（表现为「点开对话框弹到最上面」）。
-    // 对策（定位后校验+重试）：锚定前先等列表 item 全部挂齐（totalItemsCount == nodes.size + 2，
-    // 含 older 行与 tail 行），再 scrollToItem 后逐次校验「最后一项已可见」，未见底则以 60ms
-    // delay 等一帧布局落地后重跳（项目帧纪律：不用 withFrameNanos，用 delay），最多 10 次。
-    LaunchedEffect(sessionKey, tailAnchor, tailGrowth, following, settledIme) {
-        if (nodes.isNotEmpty() && imeBottom == settledIme) {
-            if (!anchored) {
-                val index = nodes.size + 1
-                // 等列表挂全再开始锚定，避免 item 未齐时按旧结构估高跳错
-                var wait = 0
-                while (listState.layoutInfo.totalItemsCount != nodes.size + 2 && wait++ < 50) {
-                    kotlinx.coroutines.delay(20)
-                }
-                anchored = true
-                onAnchorDone()
-                var tries = 0
-                while (tries++ < 10) {
-                    listState.scrollToItem(index)
-                    kotlinx.coroutines.delay(60) // 等一帧布局落地（项目帧纪律：不用 withFrameNanos，用 delay）
-                    val li = listState.layoutInfo
-                    val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
-                }
-            } else if (following) {
-                val index = nodes.size + 1
-                listState.animateScrollToItem(index)
+    val followThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    fun nearBottomNow(): Boolean {
+        val info = listState.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return false
+        // 原生 nearBottom：|floor - top| <= 24px —— 末项已挂进视口且其底边距视口底 ≤ 24dp
+        return last.index == info.totalItemsCount - 1 &&
+            (last.offset + last.size) <= info.viewportEndOffset + followThresholdPx
+    }
+    suspend fun scrollToBottomInstant() {
+        val n = listState.layoutInfo.totalItemsCount
+        if (n > 0) listState.scrollToItem(n - 1)
+    }
+    // ---- 1) 跟随意图：只有读者移动才改写（原生 ScrollFollow.sample 的 movedByReader 语义）----
+    // 滚动停止时结算：停到底（≤24dp）→ 重新跟随；停在中途 → 交出跟随权。
+    // 程序化滚动也以"落地位置"结算，落地在底部则维持跟随，因此不会自我取消。
+    LaunchedEffect(listState, sessionKey) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling -> if (!scrolling) onFollowingChange(nearBottomNow()) }
+    }
+    // ---- 2) 首次进入会话锚定到底（保护逻辑不变：等行挂齐 + 落地校验 + 重试）----
+    LaunchedEffect(sessionKey, settledIme) {
+        if (anchored || nodes.isEmpty() || imeBottom != settledIme) return@LaunchedEffect
+        val index = nodes.size + 1
+        var wait = 0
+        while (listState.layoutInfo.totalItemsCount != nodes.size + 2 && wait++ < 50) {
+            kotlinx.coroutines.delay(20)
+        }
+        anchored = true
+        var tries = 0
+        while (tries++ < 10) {
+            listState.scrollToItem(index)
+            kotlinx.coroutines.delay(60) // 等一帧布局落地（项目帧纪律：不用 withFrameNanos，用 delay）
+            val li = listState.layoutInfo
+            val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
+        }
+    }
+    // ---- 3) 内容增长跟随（原生 viewport ResizeObserver → reading.onResize → followTail）----
+    // 布局一变就检查：只要意图仍是跟随且不在底部，立即贴底（instant，同原生 followTail 默认）。
+    // 这一步覆盖"同一节点内文本变长"——旧实现只盯节点数与流式块长度，恰好漏掉最常见的情况。
+    LaunchedEffect(sessionKey, following) {
+        if (!following) return@LaunchedEffect
+        var stalled = 0
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.totalItemsCount to info.visibleItemsInfo.map { it.index to (it.offset to it.size) }
+        }.collect {
+            if (nearBottomNow()) {
+                stalled = 0
+            } else if (stalled < 8) {
+                stalled++
+                scrollToBottomInstant()
             }
         }
     }
@@ -1182,7 +1186,14 @@ private fun MessageList(
             item(key = "tail", contentType = "tail") {
                 // 0.9.5：流式内容留在列表尾槽；「深度求索中」已上移至 ComposerZone
                 // 上方固定槽位（与消息流解耦、不随内容滚动），此处不再挂载
-                StreamingTail(tailFlow)
+                StreamingTail(
+                    tailFlow = tailFlow,
+                    // 末尾若已是运行中的过程组，它的组头就是那一行实时活动语
+                    showLiveRail = !(nodes.lastOrNull()?.let { n ->
+                        n.kind == cloud.chii.dshmobile.model.NodeKeys.PROCESS_GROUP &&
+                            (n.payload as? cloud.chii.dshmobile.model.ChatItem.ProcessGroup)?.closed == false
+                    } ?: false),
+                )
             }
         }
     }
@@ -1234,10 +1245,14 @@ private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) 
  * tail 的 tool 块只作为活动行数据源，不落可见行。
  */
 @Composable
-private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
+private fun StreamingTail(tailFlow: StateFlow<TailState?>, showLiveRail: Boolean = true) {
     val tail by tailFlow.collectAsStateWithLifecycle()
     val t = tail ?: return
     val c = DshTheme.colors
+    // 展示策略：collapsed 档（简洁/标准）推理段属组成员，流式期间不逐字外露。
+    val policy = cloud.chii.dshmobile.store.presentationPolicyOf(
+        cloud.chii.dshmobile.store.UiPrefs.stepDetail.collectAsStateWithLifecycle().value,
+    )
 
     // 排空状态：每块的已显示长度 + 快照状态计数（驱动重组）；跨 effect 重启保留
     val shown = remember { mutableMapOf<Int, Int>() }
@@ -1266,16 +1281,23 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
         drainTick // 建立状态依赖
         // B1：活动状态行（流式尾部之前，对标原生 process group header；运行中工具
         // 的「活动标题 · detail」即本行，简洁档 detail 关闭）
-        LiveProcessRail(tail = t)
+        // 运行中的过程组（投影层合成，闭包未结束）本身已经有一行组头实时活动语——
+        // 原生只有这一个「正在xxx」行（ChatGroupSeat.tsx:116-128），这里不能再来一条。
+        if (showLiveRail) LiveProcessRail(tail = t)
         t.blocks.forEachIndexed { i, b ->
             val isLast = i == t.blocks.lastIndex
             when (b) {
                 is cloud.chii.dshmobile.model.ContentBlock.Reasoning ->
-                    cloud.chii.dshmobile.ui.components.ReasoningDisclosure(
-                        text = b.text.take(shown[i] ?: 0),
-                        streaming = isLast,
-                        modifier = Modifier.padding(top = if (i == 0) 8.dp else 6.dp),
-                    )
+                    // 原生：推理段是过程组成员，组体在 collapsed 档（简洁/标准）收起——
+                    // 运行中屏上只剩组头一行活动语（ChatGroupSeat.tsx:148-151 grouped +
+                    // body 收起）。detailed（history，开放回合平铺）/ verbose（none）才逐字流出。
+                    if (policy.stepGrouping != StepGrouping.Collapsed) {
+                        cloud.chii.dshmobile.ui.components.ReasoningDisclosure(
+                            text = b.text.take(shown[i] ?: 0),
+                            streaming = isLast,
+                            modifier = Modifier.padding(top = if (i == 0) 8.dp else 6.dp),
+                        )
+                    }
                 is cloud.chii.dshmobile.model.ContentBlock.Text -> Row {
                     Column(Modifier.weight(1f)) {
                         cloud.chii.dshmobile.ui.components.MarkdownText(

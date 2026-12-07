@@ -25,6 +25,18 @@ sealed interface ContentBlock {
 enum class ToolStatus { Running, Done, Error }
 
 /**
+ * 助手行属于「一节点两行」的哪一段（对标原生 process-groups.ts:156-163 的
+ * `pending.push({groupPart:'reasoning'})` / `emit({groupPart:'response'})`）：
+ *  - [Both]：未拆分（冗长档不分组时沿用旧形态，推理与正文同排）
+ *  - [Reasoning]：推理段，折进过程组当成员
+ *  - [Response]：回复段，留在组外
+ * 原生 `chatNode` 只有一条 assistant-step，两行由 groupPart 决定各渲哪些块；
+ * 本端在同一投影里做同样的切分。
+ */
+@Immutable
+enum class AssistantPart { Both, Reasoning, Response }
+
+/**
  * 乐观发送展示状态（修改计划-v2 §8.2，S2 接线）：与 domain/OutgoingState 一一对应，
  * 但放在 model 层避免 model → domain 反向依赖；仅 VM 生成的 opt- 前缀 User 项携带。
  */
@@ -55,6 +67,10 @@ data class SessionRef(val label: String, val sessionId: String) : UserRef
 sealed interface ChatItem {
     val key: String
 
+    /** 组内推理成员行（标尺同裸 Reasoning 块：图标 + 「思考」 + 首行预览）。 */
+    @Immutable
+    data class ReasoningMember(val text: String, val streaming: Boolean = false)
+
     /** [sendState] 非空表示乐观发送项（key 以 "opt-" 开头），气泡下方渲染状态行（S2）。 */
     data class User(
         override val key: String,
@@ -68,6 +84,14 @@ sealed interface ChatItem {
         override val key: String,
         val blocks: List<ContentBlock>,
         val streaming: Boolean = false,
+        /** 本行承载的段（见 [AssistantPart]）；拆分由投影层做，reducer 恒产 [AssistantPart.Both]。 */
+        val part: AssistantPart = AssistantPart.Both,
+        /**
+         * 回合归属（wire `assistant/message` 的 data.turn，缺省回落 lastSeenTurn）。
+         * 原生 assistant-step 节点的 location 带 turn；本端用于投影层判断「该回合的过程组
+         * 是否已建立」（已建立的组已收走推理段，本行不再重复渲染）。
+         */
+        val turn: Long? = null,
     ) : ChatItem
 
     /**
@@ -119,6 +143,17 @@ sealed interface ChatItem {
          * 只剩 done-title 行（任务口径「仅摘要=只有 done-title 行」）。
          */
         val expandable: Boolean = true,
+        /**
+         * 本回合的推理成员（对标原生 process-groups.ts:158「推理进组」）：
+         * 原生一条 assistant-step 拆两行，推理行是组成员、回复行留在组外；本端由
+         * 投影层把推理段收进组，避免简洁档把推理块漏在回复上方。
+         */
+        val reasoning: List<ReasoningMember> = emptyList(),
+        /**
+         * 回合是否已结束。false = 运行中的暂态组（投影层按连续成员合成，原生此时
+         * turn-process 节点自身不渲染，只有组头一行实时活动语）。
+         */
+        val closed: Boolean = true,
     ) : ChatItem
 
     /**

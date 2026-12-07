@@ -95,11 +95,13 @@ internal class ChatStore(private val ctx: StoreContext) {
         }
         ctx.scope.launch {
             // 反馈修复卡 3（对标原生 presentation-policy.ts 四档映射）：
-            // 简洁 compact / 标准 standard → foldCompletedTurns=true（已完成回合过程行
-            // 整体收进 turn-process 组隐藏）；详细 detailed → stepGrouping='history'，
-            // 历史回合仍折叠。verbose（foldCompletedTurns=false）安卓暂无对应档，
-            // 三档均折叠——此 collect 是档位→折叠策略的唯一交汇点。
-            UiPrefs.stepDetail.collect { reducer?.foldCompletedTurns = true }
+            // 简洁 compact / 标准 standard / 详细 detailed → foldCompletedTurns=true（已完成回合的
+            // 过程行收进 turn-process 组）；冗长 verbose → false（原样平铺）。
+            // 0.9.8 修正：此前这里硬编码 `= true`，冗长档的 foldCompletedTurns=false 永远不生效——
+            // 档位开关形同虚设。现在唯一交汇点按档位取值。
+            UiPrefs.stepDetail.collect {
+                reducer?.foldCompletedTurns = presentationPolicyOf(it).foldCompletedTurns
+            }
         }
     }
 
@@ -499,6 +501,7 @@ internal class ChatStore(private val ctx: StoreContext) {
             // 卡4：新 reducer 以当前偏好初始化（init 的 collect 只更新已有实例）
             r.collapseMode = collapseModeOf(UiPrefs.stepCollapse.value)
             r.replyFilter = replyFilterOf(UiPrefs.stepReplyFilter.value)
+            r.foldCompletedTurns = presentationPolicyOf(UiPrefs.stepDetail.value).foldCompletedTurns
             olderState.value = OlderState.Idle // 分页状态以新 follow 的 snapshot 为准
             flushNow()
             val stream = g.openStream(

@@ -233,7 +233,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         drawerContent = {
             // C4 半屏抽屉：恒定屏宽 50%（用户要求去掉 320dp 下限与 420dp 上限，小屏同口径）
             BoxWithConstraints {
-                val drawerWidth = maxWidth * 0.5f
+                val drawerWidth = maxWidth * 0.85f // 用户反馈 12-06：侧边栏加宽到 85%
                 ModalDrawerSheet(
                     modifier = Modifier.width(drawerWidth),
                     drawerContainerColor = c.bgLayer,
@@ -582,6 +582,21 @@ private fun ComposerZone(
             onRemove = { i -> pendingImages.removeAt(i) },
         )
 
+        // 用户反馈修复卡 1：计划模式开启态独立状态条（ComposerStack 之外、composer 卡紧上方，
+        // 仅 planActive||pending 时渲染；原生 PlanModeControl.tsx 口径——开启才显示、整行点击退出）
+        val planActiveBar by vm.planModeActive.collectAsStateWithLifecycle()
+        val planPendingBar by vm.planModePending.collectAsStateWithLifecycle()
+        if (planActiveBar || planPendingBar) {
+            cloud.chii.dshmobile.ui.components.PlanActiveBar(
+                active = planActiveBar,
+                pending = planPendingBar,
+                onExit = { vm.setPlanMode(false) }, // wire = commands/execute '/plan off'（ChatStore.setPlanMode）
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .imePadding(),
+            )
+        }
+
         ComposerBar(
             vm = vm,
             draftKey = sessionKey, // 审查条目9：草稿以会话为 key，切会话清空/互不串扰
@@ -664,9 +679,9 @@ private fun ComposerBar(
     val permCurrent by vm.permissionCurrent.collectAsStateWithLifecycle()
     val permLoading by vm.permissionLoading.collectAsStateWithLifecycle()
     val permError by vm.permissionError.collectAsStateWithLifecycle()
-    // 任务 3.4「计划模式」：chip 状态源（宿主 plan/mode 回执为准；pending = /plan 在途）
+    // 任务 3.4「计划模式」：placeholder 状态源（宿主 plan/mode 回执为准；chip/开关 wire 已移至
+    // ComposerZone 的 PlanActiveBar——用户反馈修复卡 1）
     val planActive by vm.planModeActive.collectAsStateWithLifecycle()
-    val planPending by vm.planModePending.collectAsStateWithLifecycle()
     // §5：模型 pill 文案 "{模型} · {effort名|默认}"（selection.effort 为 id，经目录映射显示名）
     val modelLabel = remember(meta.selection, meta.model, catalog) {
         val sel = meta.selection
@@ -721,9 +736,8 @@ private fun ComposerBar(
         onPermissionOpen = { vm.loadPermissions() },
         onPickImage = onPickImage,
         // 任务 3.4「计划模式」：chip 开关 wire = commands/execute '/plan[ off]'（ChatStore.setPlanMode）
+        // 用户反馈修复卡 1：计划模式开关 wire 移至 ComposerZone 的 PlanActiveBar（整行点击退出）
         planActive = planActive,
-        planPending = planPending,
-        onTogglePlan = { vm.setPlanMode(it) },
         // 任务 4.3：斜杠菜单数据（目录命令 + 技能 + Permission 本地固定项）传入 Composer
         menuItems = slashMenuItems,
         onSlashCommand = { cmd ->

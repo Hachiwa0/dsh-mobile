@@ -107,6 +107,18 @@ sealed interface ChatItem {
         val durationMs: Long?,
         val items: List<ToolResult>,
         val autoExpand: Boolean = false,
+        /**
+         * 卡4（p92-steps）：折叠进组的助手回复（ui_step_reply_filter 接线）。原生
+         * foldedReplies=final（ChatNodeSeat.tsx:73 keepReplies=false）把非最终助手回复
+         * 折进 turn 折叠面、展开可见；安卓在 foldTurn 落位时搬移，全部回复档恒为空表。
+         * 渲染：ProcessGroupRow 展开态按 Text 块以 MarkdownText 补显在工具行之后。
+         */
+        val replies: List<Assistant> = emptyList(),
+        /**
+         * 组是否可展开。ui_step_reply_filter=仅摘要（Summary）时为 false：组头点击无效，
+         * 只剩 done-title 行（任务口径「仅摘要=只有 done-title 行」）。
+         */
+        val expandable: Boolean = true,
     ) : ChatItem
 
     /**

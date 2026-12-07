@@ -77,10 +77,11 @@ import cloud.chii.dshmobile.ui.icons.DshIcons
 /**
  * 半屏会话抽屉（对标原生侧栏，规范 §7 重样式）：
  *  - header 36dp：搜索框 28dp 高（常驻、收窄，带清除钮）+ 28×28 新会话图标钮（AddComment，§3）；
- *  - 会话行 32dp 高、圆角 md、水平 padding 8dp：StateDot → 标题 14sp → 尾部「相对时间 10sp
- *    labelTertiary + pin（PushPin 12dp）」；resting 态只留 时间+pin（徽标/缓存读数不再常驻，
- *    状态由行首 StateDot 颜色承载）；长按菜单保持：置顶 / 重命名 / 归档 / 复制会话 ID；
- *  - 组头 36dp；选中/按压底色统一 c.hover（§附 interactive-bg-hover）；
+ *  - 会话行 52dp 高（12-06 反馈：32→52dp 降密度）、圆角 md、水平 padding 8dp：StateDot（仅
+ *    running/pending/已完成未读渲染，灰色 idle 态不渲染且不留空位）→ 标题 15sp → 尾部
+ *    「相对时间 11sp labelTertiary + pin（PushPin 12dp）」；resting 态只留 时间+pin（徽标/缓存读数不再常驻，
+ *    状态由行首 StateDot 颜色承载）；行间距 +2dp；长按菜单保持：置顶 / 重命名 / 归档 / 复制会话 ID；
+ *  - 组头 36dp（12-06 反馈：32→36dp、11→12sp）；选中/按压底色统一 c.hover（§附 interactive-bg-hover）；
  *  - 已归档折叠区保留（归档行恢复唯一入口）；
  *  - 底部唯一功能行「设置」（Settings 图标，§1）：权限 / 崩溃日志 / GLM 实验功能已迁入
  *    SettingsScreen（ui/SettingsScreen.kt）。
@@ -317,7 +318,8 @@ private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, contain
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            // 用户反馈 12-06：组头 32→36dp，与加大的会话行密度匹配
+            .height(36.dp)
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -333,8 +335,8 @@ private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, contain
         Spacer(Modifier.width(6.dp))
         Text(
             text = group.title,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = 12.sp, // 用户反馈 12-06：组头 11→12sp
+            lineHeight = 16.sp,
             color = c.labelTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -381,18 +383,24 @@ private fun DrawerSessionRow(
     // 行状态（Rows.tsx sessionStatuses 优先级）：pending > running/子智能体 > completed > idle
     // 任务 0.2：pending 徽标以 session/state 权威 pendingInput + waterfall 归属合并结果为准
     // （AppViewModel.pendingBySession）；running 已由调用方按权威快照覆盖。
+    // 用户反馈 12-06：灰色 idle 态状态点不再渲染；仅保留
+    //   - pending（等待审批等）→ warn 橙点
+    //   - running / 子智能体运行 → done 绿点
+    //   - 已完成未读 → success 绿点
+    // 无点时标题行首不留空位（不渲染占位 Spacer，标题直接顶到行首）。
+    val showDot = pendingKind != null || running || childRunning > 0 || completed
     val dotColor = when {
         pendingKind != null -> c.warn
         running || childRunning > 0 -> c.done
-        completed -> c.success
-        else -> c.labelTertiary
+        else -> c.success
     }
 
-    Box {
+    Box(Modifier.padding(bottom = 2.dp)) { // 用户反馈 12-06：行间距 +2dp，降低列表密度
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                // 用户反馈 12-06：行高 32→52dp，加大间距缓解信息密度
+                .height(52.dp)
                 .clip(RoundedCornerShape(DshRadius.md))
                 .background(if (isCurrent) c.hover else Color.Transparent) // 选中/按压统一 c.hover（§附）
                 .pressScale(interaction) // §7.1 pressScale 0.97
@@ -405,12 +413,15 @@ private fun DrawerSessionRow(
                 .padding(horizontal = 16.dp), // C4：行内边距统一 16dp
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-            Spacer(Modifier.width(8.dp))
+            // 用户反馈 12-06：灰色 idle 态不渲染状态点，也不留占位（Spacer 一并去掉）
+            if (showDot) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
                 text = if (s.blank) "新会话" else displayTitle(s), // blank 行本地化（同 Web row.newSession）
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
+                fontSize = 15.sp, // 用户反馈 12-06：标题 14→15sp
+                lineHeight = 21.sp,
                 color = c.labelPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -434,8 +445,8 @@ private fun DrawerSessionRow(
             // rowResting（§7 默认显示）：相对时间 10sp labelTertiary + pin 指示（C4：短文本也加省略保护）
             Text(
                 text = relativeTime(s.updatedAt, nowMs),
-                fontSize = 10.sp,
-                lineHeight = 16.sp,
+                fontSize = 11.sp, // 用户反馈 12-06：相对时间 10→11sp
+                lineHeight = 17.sp,
                 color = c.labelTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -533,12 +544,11 @@ private fun DrawerSearchRowItem(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(c.labelTertiary))
-        Spacer(Modifier.width(8.dp))
+        // 用户反馈 12-06：搜索结果行同样不渲染灰色状态点，标题顶到行首与会话行对齐
         Text(
             text = row.title,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = 15.sp, // 用户反馈 12-06：14→15sp，与会话行一致
+            lineHeight = 21.sp,
             color = c.labelPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -1234,11 +1234,8 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 6.dp),
             ) {
-                // B6（用户指认补齐）：蓝色鲸尾动态图标（原生 chat.deepDiving 同款摆动）
-                cloud.chii.dshmobile.ui.components.WhaleTailIcon(
-                    tint = c.brand,
-                    modifier = Modifier.size(18.dp),
-                )
+                // B6（用户指认补齐）：蓝色 running-whale 逐帧动画（原生 RunningWhaleTail.tsx 同款，14px）
+                cloud.chii.dshmobile.ui.components.RunningWhale(color = c.brand)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号

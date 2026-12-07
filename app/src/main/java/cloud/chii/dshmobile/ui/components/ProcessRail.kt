@@ -13,34 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Api
-import androidx.compose.material.icons.outlined.Assignment
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import cloud.chii.dshmobile.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,9 +52,12 @@ import kotlinx.coroutines.delay
  *  - [CompactionMarkerRow]：上下文压缩标记（对标 CompactionItem.tsx）；
  *  - [TriggerLine]：回合触发来源行（对标 TurnTriggerNodeView.tsx）。
  *
- * 图标对齐（卡4 复核）：活动图标逐条对照原生 PROCESS_ICONS（ChatGroupSeat.tsx:38-54）
- * 更正为 Psychology/FolderOpen/Search/Edit/Api/Code/Public/Language/Groups/Assignment/
- * HelpOutline/AutoAwesome；命令行/压缩标记用 Bolt/Compress。
+ * 图标对齐（卡4 复核 + 原生素材替换）：活动图标逐条对照原生 PROCESS_ICONS
+ * （ChatGroupSeat.tsx:38-54），已全部换成原生 SVG 转制的 VectorDrawable
+ * （ic_dsh_*，来源 dsh-web-frontend dist Vw 注册表 / dsh-client-ui-primitives），
+ * 不再用 Material 近似图标；命令行/压缩标记按原生 CompactionItem.tsx 与
+ * GenericCommandCard.tsx 均用 api-outline（ic_dsh_api，非压缩/闪电类图标）；
+ * 触发行图标对照 TRIGGER_ICONS（TurnTriggerNodeView.tsx:14-26）。
  */
 
 private const val PROCESS_TITLE_MINIMUM_MS = 150L
@@ -118,35 +98,35 @@ private fun rememberShimmerAlpha(): Float {
 }
 
 /**
- * 活动类别 → 14dp 图标（卡4 逐条对照原生 PROCESS_ICONS，ChatGroupSeat.tsx:38-54；
- * 原生图标 → Material extended 等价）：
- *  - thinking  ← IconThinkOutlineRegular        → Psychology
- *  - read/readImage/webFetch ← IconBrowseOutlineRegular → FolderOpen / Language（浏览类）
- *  - search    ← IconSearchOutlineRegular       → Search
- *  - edit/write← IconEditOutlineRegular         → Edit（原生 write 与 edit 同图标）
- *  - commands  ← IconApiOutlineRegular          → Api（不是 Terminal——原生运行命令用 API 插头图标）
- *  - code      ← IconCodeOutlineRegular         → Code
- *  - webSearch ← IconGlobeOutlineRegular        → Public（地球）
- *  - subagents ← IconAgentPresetOutlineRegular  → Groups
- *  - plan      ← IconPlanOutlineRegular         → Assignment（规范 §3 已登记）
- *  - questions ← IconQuestionOutlineRegular     → HelpOutline
- *  - tools     ← IconSparkleRegular             → AutoAwesome
- * 尺寸：原生 thinking/commands/webSearch/plan/questions 用默认 16px、其余 14px
- * （ChatGroupSeat.tsx:38-54 size 属性）；安卓统一 14dp 展示（调用点统一传 14.dp）。
+ * 活动类别 → 14dp 图标（逐条对照原生 PROCESS_ICONS，ChatGroupSeat.tsx:38-54；
+ * 原生图标 → 原生 SVG 转制 VectorDrawable ic_dsh_*，不再是 Material 近似）：
+ *  - thinking            ← IconThinkOutlineRegular        → ic_dsh_think
+ *  - read/readImage      ← IconBrowseOutlineRegular       → ic_dsh_browse
+ *  - webFetch            ← IconBrowseOutlineRegular       → ic_dsh_browse（原生 read/readImage/webFetch 同图标）
+ *  - search              ← IconSearchOutlineRegular       → ic_dsh_search
+ *  - edit/write          ← IconEditOutlineRegular         → ic_dsh_edit（原生 write 与 edit 同图标）
+ *  - commands            ← IconApiOutlineRegular          → ic_dsh_api（原生运行命令用 API 插头图标）
+ *  - code                ← IconCodeOutlineRegular         → ic_dsh_code
+ *  - webSearch           ← IconGlobeOutlineRegular        → ic_dsh_globe
+ *  - subagents           ← IconAgentPresetOutlineRegular  → ic_dsh_agent_preset
+ *  - plan                ← IconPlanOutlineRegular         → ic_dsh_plan
+ *  - questions           ← IconQuestionOutlineRegular     → ic_dsh_question
+ *  - tools               ← IconSparkleRegular             → ic_dsh_sparkle
+ * 尺寸：安卓统一 14dp 展示（调用点统一传 14.dp）。
  */
-internal fun processActivityIcon(activity: ProcessActivity): ImageVector = when (activity) {
-    ProcessActivity.Thinking -> Icons.Outlined.Psychology
-    ProcessActivity.Read, ProcessActivity.ReadImage -> Icons.Outlined.FolderOpen
-    ProcessActivity.Search -> Icons.Outlined.Search
-    ProcessActivity.Write, ProcessActivity.Edit -> Icons.Outlined.Edit
-    ProcessActivity.Commands -> Icons.Outlined.Api
-    ProcessActivity.Code -> Icons.Outlined.Code
-    ProcessActivity.WebSearch -> Icons.Outlined.Public
-    ProcessActivity.WebFetch -> Icons.Outlined.Language
-    ProcessActivity.Subagents -> Icons.Outlined.Groups
-    ProcessActivity.Plan -> Icons.Outlined.Assignment
-    ProcessActivity.Questions -> Icons.Outlined.HelpOutline
-    ProcessActivity.Tools -> Icons.Outlined.AutoAwesome
+internal fun processActivityIcon(activity: ProcessActivity): Int = when (activity) {
+    ProcessActivity.Thinking -> R.drawable.ic_dsh_think
+    ProcessActivity.Read, ProcessActivity.ReadImage -> R.drawable.ic_dsh_browse
+    ProcessActivity.Search -> R.drawable.ic_dsh_search
+    ProcessActivity.Write, ProcessActivity.Edit -> R.drawable.ic_dsh_edit
+    ProcessActivity.Commands -> R.drawable.ic_dsh_api
+    ProcessActivity.Code -> R.drawable.ic_dsh_code
+    ProcessActivity.WebSearch -> R.drawable.ic_dsh_globe
+    ProcessActivity.WebFetch -> R.drawable.ic_dsh_browse
+    ProcessActivity.Subagents -> R.drawable.ic_dsh_agent_preset
+    ProcessActivity.Plan -> R.drawable.ic_dsh_plan
+    ProcessActivity.Questions -> R.drawable.ic_dsh_question
+    ProcessActivity.Tools -> R.drawable.ic_dsh_sparkle
 }
 
 /**
@@ -172,7 +152,7 @@ fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
         (if (detailOn && displayed.detail.isNotEmpty()) " · ${displayed.detail}" else "")
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            imageVector = processActivityIcon(displayed.activity),
+            painter = painterResource(processActivityIcon(displayed.activity)),
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(14.dp),
@@ -225,12 +205,12 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 .clickable(enabled = group.expandable) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(processActivityIcon(activity), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
+            Icon(painterResource(processActivityIcon(activity)), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             if (group.expandable) {
                 Icon(
                     // 卡4：原生 chevron 方向——收起向下 / 展开向上（ChatGroupSeat.tsx:121-123）
-                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    painter = painterResource(if (expanded) R.drawable.ic_dsh_chevron_up else R.drawable.ic_dsh_chevron_down),
                     contentDescription = if (expanded) "收起" else "展开",
                     tint = c.labelTertiary,
                     modifier = Modifier.size(14.dp),
@@ -265,14 +245,20 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
     }
 }
 
-/** trigger kind → 小图标（近似映射；对标 turn-trigger.ts 的 source-family 图标语义）。 */
-private fun triggerIcon(kind: String?): ImageVector = when (kind) {
-    "goal" -> Icons.Filled.PlayArrow
-    "schedule" -> Icons.Filled.DateRange
-    "agent-message", "team-message" -> Icons.Filled.Email
-    "job" -> Icons.Filled.Notifications
-    "subagent", "subagent-settled" -> Icons.Filled.Person
-    else -> Icons.Filled.Refresh
+/** trigger kind → 小图标（对照 TRIGGER_ICONS，TurnTriggerNodeView.tsx:14-26）。 */
+private fun triggerIcon(kind: String?): Int = when (kind) {
+    "continue" -> R.drawable.ic_dsh_play
+    "goal" -> R.drawable.ic_dsh_goal
+    "request" -> R.drawable.ic_dsh_context_injection
+    "agent", "team" -> R.drawable.ic_dsh_paper_plane
+    "agent-message", "team-message" -> R.drawable.ic_dsh_paper_plane
+    "subagent", "subagent-settled" -> R.drawable.ic_dsh_users
+    "github" -> R.drawable.ic_dsh_branch
+    "webhook" -> R.drawable.ic_dsh_globe
+    "schedule" -> R.drawable.ic_dsh_clock
+    "job" -> R.drawable.ic_dsh_queue
+    "plugin" -> R.drawable.ic_dsh_plugin
+    else -> R.drawable.ic_dsh_play
 }
 
 /**
@@ -294,7 +280,7 @@ fun CommandRowView(item: ChatItem.CommandRow, modifier: Modifier = Modifier) {
                 .clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Bolt, null, tint = c.accent, modifier = Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_dsh_api), null, tint = c.accent, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 text = item.name,
@@ -409,14 +395,14 @@ fun CompactionMarkerRow(item: ChatItem.CompactionMarker, modifier: Modifier = Mo
                 .clickable(enabled = expandable) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Compress, null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_dsh_api), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             if (expandable) {
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    painter = painterResource(R.drawable.ic_dsh_chevron_down),
                     contentDescription = if (expanded) "收起摘要" else "展开摘要",
                     tint = c.labelTertiary,
-                    modifier = Modifier.size(14.dp).rotate(if (expanded) 90f else 0f),
+                    modifier = Modifier.size(14.dp).rotate(if (expanded) 180f else 0f),
                 )
                 Spacer(Modifier.width(2.dp))
             }
@@ -472,7 +458,7 @@ fun TriggerLine(item: ChatItem.TriggerRow, modifier: Modifier = Modifier) {
         cloud.chii.dshmobile.ui.components.maskedAnnotated(item.label, maskBg = c.codeBlockBg, maskFg = c.labelPrimary)
     }
     Row(modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(triggerIcon(item.kind), null, tint = c.labelTertiary, modifier = Modifier.size(12.dp))
+        Icon(painterResource(triggerIcon(item.kind)), null, tint = c.labelTertiary, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(5.dp))
         Text(
             text = masked,

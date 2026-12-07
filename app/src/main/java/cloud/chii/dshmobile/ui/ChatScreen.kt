@@ -1083,7 +1083,8 @@ private fun MessageList(
             .collect { scrolling -> if (!scrolling) onFollowingChange(nearBottomNow()) }
     }
     // ---- 2) 首次进入会话锚定到底（保护逻辑不变：等行挂齐 + 落地校验 + 重试）----
-    LaunchedEffect(sessionKey, settledIme) {
+    LaunchedEffect(sessionKey, settledIme, nodes.size) {
+        // nodes.size 入键：会话历史晚到（先空后到）时锚定仍能触发；anchored 后本 effect 立即返回
         if (anchored || nodes.isEmpty() || imeBottom != settledIme) return@LaunchedEffect
         val index = nodes.size + 1
         var wait = 0

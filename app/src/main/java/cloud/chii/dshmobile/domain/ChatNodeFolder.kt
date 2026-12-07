@@ -144,7 +144,10 @@ object ChatNodeFolder {
             } else {
                 val n = perTurnRuns[turn] ?: 0
                 perTurnRuns[turn] = n + 1
-                if (n == 0) "pg$turn" else "pg$turn#$n"
+                // 该回合已有 reducer 折叠组（键 pg<turn>）时，合成组一律带序号——
+                // 否则两者同键，LazyColumn 会因重复 key 直接崩。
+                if (turn in foldedTurns) "pg$turn#${n + 1}"
+                else if (n == 0) "pg$turn" else "pg$turn#$n"
             }
             out += ChatNode(
                 key,

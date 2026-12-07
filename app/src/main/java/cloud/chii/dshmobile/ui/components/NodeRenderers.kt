@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,10 +164,13 @@ fun installChatNodeRenderers() {
         val item = payloadOf(node) as ChatItem.ToolResult
         if (item.status == cloud.chii.dshmobile.model.ToolStatus.Running) {
             val act = cloud.chii.dshmobile.domain.processActivityOf(item.name)
+            // 运行中散行：detail 跟随 liveProcessDetail（简洁/冗长关，标准/详细开）
+            val detailVisible = presentationPolicyOf(collectStepDetail()).liveProcessDetail
             ProcessMemberRow(
                 iconRes = processActivityIcon(act),
                 title = cloud.chii.dshmobile.domain.processRunningLabel(act),
-                detail = cloud.chii.dshmobile.domain.liveToolDetail(item.arguments),
+                detail = if (detailVisible) cloud.chii.dshmobile.domain.liveToolDetail(item.arguments) else "",
+                detailVisible = detailVisible,
             )
         }
     }
@@ -558,3 +562,17 @@ private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
         )
     }
 }
+
+/**
+ * 组合内读取「工作步骤展示」档位（供非参数化的注册器 lambda 使用）。
+ * 独立成函数是为了让 [NodeRenderers] 内部的读取点只有一处。
+ */
+@androidx.compose.runtime.Composable
+private fun collectStepDetail(): cloud.chii.dshmobile.store.UiPrefs.StepDetail =
+    cloud.chii.dshmobile.store.UiPrefs.stepDetail.collectAsStateWithLifecycle().value
+
+@androidx.compose.runtime.Composable
+private fun presentationPolicyOf(
+    mode: cloud.chii.dshmobile.store.UiPrefs.StepDetail,
+): cloud.chii.dshmobile.store.PresentationPolicy =
+    cloud.chii.dshmobile.store.presentationPolicyOf(mode)

@@ -1,17 +1,18 @@
 package cloud.chii.dshmobile.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,7 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,8 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.feature.glm.GlmQuotaView
 import cloud.chii.dshmobile.feature.glm.fmtPct
+import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
-import cloud.chii.dshmobile.ui.icons.DshIcons
+import cloud.chii.dshmobile.R
 import cloud.chii.dshmobile.domain.ContextBreakdownView
 import cloud.chii.dshmobile.domain.SessionStatsView
 import cloud.chii.dshmobile.model.Usage
@@ -52,74 +55,38 @@ import java.util.Locale
  *  - 纯参数 composable：usage/stats 流与 key 管理由 VM 装配，本文件不接 VM。
  */
 /**
- * Dock 统一布局常量（修复 user 12-06 反馈：胶囊右侧溢出、轮/步之间大间隔）——
- * 所有间距只由这里的常量控制，禁止出现散落的魔法数。
+ * Dock 统一布局常量——**全部取自原生 `dsh-client-ui-chat/src/client/chat/StatsPills.module.css`**。
+ *
+ * 原生口径（2026-12-07 复核源码）：
+ *  - `.anchor` font-size = `calc(13px - 1px)` = **12px**
+ *  - `.pill` line-height = `calc(20px + delta)` = 20px；padding `1px 8px` → 高度 = 20 + 1×2 = **22px**
+ *  - `.pill` gap = **6px**，border-radius = `--dsw-radius-sm` = 8px
+ *  - `.pill svg` = **14×14**，`flex: none`
+ *  - `.label` `min-width:0; overflow:hidden; text-overflow:ellipsis` → **溢出用省略号**
+ *  - dock 行 gap **12px**、padding-top 4px、min-height 22px、居中
+ *
+ * **原生没有等比缩放机制**：字号与图标恒定，窄了就出省略号。
+ * 本文件曾实现 dockScaleFactor 一套缩小逻辑（字号 12→10、图标 16→12），
+ * 既不符合原生、又因有下限而仍然裁字——已删除，勿再引入。
  */
 internal object DockLayout {
-    /** 基准字号（12sp）：所有胶囊文本按 scale 等比缩放。 */
-    const val FONT_BASE_SP: Float = 12f
-    /** 字号下限（10sp）：scale 缩到底也不小于此值。 */
-    const val FONT_MIN_SP: Float = 10f
-    /** 图标基准 16dp，缩放后下限 12dp。 */
-    const val ICON_BASE_DP: Float = 16f
-    const val ICON_MIN_DP: Float = 12f
-    /** 胶囊之间的间距：12dp 收敛为 8dp。 */
-    const val CAPSULE_GAP_DP: Float = 8f
-    /** 胶囊内 icon 与文字的间距：4dp。 */
-    const val ICON_TEXT_GAP_DP: Float = 4f
-    /** 文字段（「N轮N步」/「·」/「X tok/s」）之间的间距：2dp。 */
-    const val SEGMENT_GAP_DP: Float = 2f
-    /** 胶囊水平内边距。 */
+    /** 胶囊字号（12sp，固定不变）。 */
+    const val FONT_SP: Float = 12f
+    /** 胶囊图标（14dp，固定不变；原生 `.pill svg` 14×14）。 */
+    const val ICON_DP: Float = 14f
+    /** 胶囊高度（22dp = 原生 20px 行高 + 上下各 1px padding）。 */
+    const val PILL_HEIGHT_DP: Float = 22f
+    /** 胶囊之间的间距（原生 dock gap 12px）。 */
+    const val CAPSULE_GAP_DP: Float = 12f
+    /** 胶囊内 icon 与文字的间距（原生 `.pill` gap 6px）。 */
+    const val ICON_TEXT_GAP_DP: Float = 6f
+    /** 文字段之间「·」两侧的间距（原生 `.sep { margin: 0 6px }`）。 */
+    const val SEGMENT_GAP_DP: Float = 6f
+    /** 胶囊水平内边距（原生 `.pill` padding 1px 8px）。 */
     const val PILL_HPADDING_DP: Float = 8f
+    /** dock 行上内边距（原生 dock padding-top 4px）。 */
+    const val DOCK_TOP_PADDING_DP: Float = 4f
 }
-
-/**
- * 等宽字体下单字符的估算宽度系数（×字号得到 dp；纯函数，供单测）：
- * CJK/全角 ≈ 1.0 em，ASCII 数字/字母 ≈ 0.62 em（Monospace），窄标点/空白 ≈ 0.4 em。
- */
-internal fun dockCharWidthFactor(c: Char): Float = when {
-    c.code >= 0x2E80 -> 1.0f // CJK 统一表意文字及全角区
-    c in " ·.,%'/:|il" -> 0.4f // 窄标点、空格、窄字母
-    c.isLetterOrDigit() -> 0.62f
-    else -> 0.5f
-}
-
-/** 估算一段文本在等宽字体、给定字号下的自然宽度（dp；纯函数，供单测）。 */
-internal fun estimateTextWidthDp(text: String, fontSizeSp: Float): Float =
-    text.fold(0f) { acc, c -> acc + dockCharWidthFactor(c) * fontSizeSp }
-
-/** 估算单个胶囊排布后的需求宽度（icon + icon-文字间距 + 各文字段 + 段间距 + 水平内边距；纯函数）。 */
-internal fun pillRequiredWidthDp(
-    segments: List<String>,
-    fontSizeSp: Float,
-    iconSizeDp: Float,
-): Float {
-    if (segments.isEmpty()) return 0f
-    // 多段时渲染会在段间插入「·」分隔符，估算需计入其宽度
-    val sepWidth = if (segments.size > 1) estimateTextWidthDp("·", fontSizeSp) else 0f
-    val textWidth = segments.sumOf { estimateTextWidthDp(it, fontSizeSp).toDouble() }.toFloat() + sepWidth
-    // 段间夹「·」：n 段有 2n-1 个间距；单段为 0
-    val textGaps = DockLayout.SEGMENT_GAP_DP * (if (segments.size > 1) segments.size * 2 - 1 else 0)
-    val iconGaps = DockLayout.ICON_TEXT_GAP_DP
-    return iconSizeDp + iconGaps + textWidth + textGaps + DockLayout.PILL_HPADDING_DP * 2
-}
-
-/**
- * 等比缩放系数：scale = min(1, 可用宽/需求宽)，需求为 0 或异常时返回 1（纯函数，供单测）。
- * 下限由调用方在应用字号/图标尺寸时用 [DockLayout.FONT_MIN_SP]/[DockLayout.ICON_MIN_DP] 兜底。
- */
-internal fun dockScaleFactor(availableWidthDp: Float, requiredWidthDp: Float): Float {
-    if (requiredWidthDp <= 0f || availableWidthDp <= 0f) return 1f
-    return minOf(1f, availableWidthDp / requiredWidthDp)
-}
-
-/** 按缩放系数取实际字号（sp，不低于下限；纯函数）。 */
-internal fun dockFontSizeSp(scale: Float): Float =
-    (DockLayout.FONT_BASE_SP * scale).coerceAtLeast(DockLayout.FONT_MIN_SP)
-
-/** 按缩放系数取实际图标尺寸（dp，不低于下限；纯函数）。 */
-internal fun dockIconSizeDp(scale: Float): Float =
-    (DockLayout.ICON_BASE_DP * scale).coerceAtLeast(DockLayout.ICON_MIN_DP)
 
 /** 活动胶囊速度段（decodeTokens/(llmMs/1000)；decodeMs<=0 或无解码 token 时不显示）。 */
 internal fun activitySpeedText(llmMs: Long, decodeTokens: Long): String? =
@@ -169,25 +136,20 @@ fun ComposerDock(
     val useSegments = if (usageVisible && usage != null) {
         usagePillSegments(billedInput(usage) + usage.output, formatCacheHitPercent(usage.cacheRead, billedInput(usage)), compact)
     } else emptyList()
-    BoxWithConstraints(modifier = modifier.heightIn(min = 22.dp)) { // §6 minHeight 22；拿可用宽度做等比缩放
-        // 需求宽 = 两胶囊自然宽 + 胶囊间 8dp；scale 保证两胶囊在窄屏下整体等比压紧、完整显示
-        val reqAct = pillRequiredWidthDp(actSegments, dockFontSizeSp(1f), dockIconSizeDp(1f))
-        val reqUse = pillRequiredWidthDp(useSegments, dockFontSizeSp(1f), dockIconSizeDp(1f))
-        val gap = if (actSegments.isNotEmpty() && useSegments.isNotEmpty()) DockLayout.CAPSULE_GAP_DP else 0f
-        val scale = dockScaleFactor(maxWidth.value, reqAct + reqUse + gap)
-        val fontSize = dockFontSizeSp(scale)
-        val iconSize = dockIconSizeDp(scale)
-        Row(
-            modifier = Modifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DockLayout.CAPSULE_GAP_DP.dp, Alignment.CenterHorizontally),
-        ) {
-            if (actSegments.isNotEmpty()) {
-                ActivityPill(stats, compact, fontSize, iconSize)
-            }
-            if (useSegments.isNotEmpty()) {
-                UsagePillView(usage, compact, fontSize, iconSize)
-            }
+    // 原生 dock：居中、gap 12px、padding-top 4px、min-height 22px；字号图标恒定，溢出交给省略号
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = DockLayout.DOCK_TOP_PADDING_DP.dp)
+            .heightIn(min = DockLayout.PILL_HEIGHT_DP.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DockLayout.CAPSULE_GAP_DP.dp, Alignment.CenterHorizontally),
+    ) {
+        if (actSegments.isNotEmpty()) {
+            ActivityPill(stats, compact, Modifier.weight(1f, fill = false))
+        }
+        if (useSegments.isNotEmpty()) {
+            UsagePillView(usage, compact, Modifier.weight(1f, fill = false))
         }
     }
 }
@@ -198,14 +160,14 @@ fun ComposerDock(
 private fun ActivityPill(
     stats: SessionStatsView?,
     compact: Boolean = false,
-    fontSizeSp: Float = DockLayout.FONT_BASE_SP, // 等比缩放后的字号（sp）
-    iconSizeDp: Float = DockLayout.ICON_BASE_DP, // 等比缩放后的图标尺寸（dp）
+    modifier: Modifier = Modifier,
 ) {
     if (stats == null || stats.steps <= 0) return
     val counts = "${stats.turns}轮${stats.steps}步" // 紧排：不留空格（原「N 轮 N 步」空格在等宽字体下产生大间隔）
+    val icon = painterResource(R.drawable.ic_dsh_gauge) // 原生 IconGaugeOutlineRegular（gauge-outline）
     // 紧凑模式（§1）：只留 icon + 数字（轮/步合并计数）
     if (compact) {
-        DockPill(icon = DshIcons.ActivityStats, segments = listOf("${stats.turns}/${stats.steps}"), fontSizeSp = fontSizeSp, iconSizeDp = iconSizeDp)
+        DockPill(icon = icon, segments = listOf("${stats.turns}/${stats.steps}"), modifier = modifier)
         return
     }
     // 近似速度：decodeTokens / (llmMs/1000)（decodeMs≈llmMs；decodeMs<=0 时不显示速度，StatsPills 同款）
@@ -217,14 +179,13 @@ private fun ActivityPill(
     }
     // 无一行可显示时维持纯读数（StatsPills.tsx:262：不打开放空弹窗）
     if (rows.isEmpty()) {
-        DockPill(icon = DshIcons.ActivityStats, segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()), fontSizeSp = fontSizeSp, iconSizeDp = iconSizeDp)
+        DockPill(icon = icon, segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()), modifier = modifier)
         return
     }
     DockPill(
-        icon = DshIcons.ActivityStats,
+        icon = icon,
         segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()),
-        fontSizeSp = fontSizeSp,
-        iconSizeDp = iconSizeDp,
+        modifier = modifier,
         title = "会话统计", titleValue = counts,
     ) {
         rows.forEach { DataRow(it.first, it.second) }
@@ -237,16 +198,16 @@ private fun ActivityPill(
 private fun UsagePillView(
     usage: Usage?,
     compact: Boolean = false,
-    fontSizeSp: Float = DockLayout.FONT_BASE_SP,
-    iconSizeDp: Float = DockLayout.ICON_BASE_DP,
+    modifier: Modifier = Modifier,
 ) {
     if (usage == null) return
     val billed = billedInput(usage)
     // 门控同 StatsPills.tsx:302：所有步骤都没产生计费（如请求全失败）→ 无用量胶囊
     if (billed == 0L && usage.output == 0L) return
     val total = billed + usage.output
+    val icon = painterResource(R.drawable.ic_dsh_database) // 原生 IconDatabaseOutlineRegular（database-outline）
     if (compact) { // 紧凑模式（§1）：只留 icon + 总量数字
-        DockPill(icon = DshIcons.TokenUsage, segments = usagePillSegments(total, null, compact = true), fontSizeSp = fontSizeSp, iconSizeDp = iconSizeDp)
+        DockPill(icon = icon, segments = usagePillSegments(total, null, compact = true), modifier = modifier)
         return
     }
     val hit = formatCacheHitPercent(usage.cacheRead, billed)
@@ -259,7 +220,7 @@ private fun UsagePillView(
         if (usage.cacheWrite != 0L) add("缓存写入" to formatExactTokens(usage.cacheWrite))
         add("输出" to formatExactTokens(usage.output))
     }
-    DockPill(icon = DshIcons.TokenUsage, segments = segments, fontSizeSp = fontSizeSp, iconSizeDp = iconSizeDp, title = "Token 用量", titleValue = formatExactTokens(total)) {
+    DockPill(icon = icon, segments = segments, modifier = modifier, title = "Token 用量", titleValue = formatExactTokens(total)) {
         rows.forEach { DataRow(it.first, it.second) }
     }
 }
@@ -418,33 +379,45 @@ private fun roundedPercentUnits(cacheRead: Long, denominator: Long, decimalPlace
  */
 @Composable
 private fun DockPill(
-    icon: ImageVector,
+    icon: Painter,
     segments: List<String>,                 // 文字段列表：段间自动夹「·」，间距统一 SEGMENT_GAP_DP
-    fontSizeSp: Float = DockLayout.FONT_BASE_SP,
-    iconSizeDp: Float = DockLayout.ICON_BASE_DP,
+    modifier: Modifier = Modifier,
     title: String? = null,
     titleValue: String? = null,
     content: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null,
 ) {
     val c = DshTheme.colors
     var open by remember { mutableStateOf(false) }
+    // 原生 .pill：height 22（20 行高 + 1px×2 padding）、水平 padding 8、圆角 radius-sm(8)、透明底
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .height(DockLayout.PILL_HEIGHT_DP.dp)
+            .clip(RoundedCornerShape(DshRadius.sm))
             .clickable(enabled = content != null) { open = true }
-            .padding(horizontal = DockLayout.PILL_HPADDING_DP.dp), // 水平内边距统一常量
+            .padding(horizontal = DockLayout.PILL_HPADDING_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DockLayout.ICON_TEXT_GAP_DP.dp), // icon-文字 4dp
+        horizontalArrangement = Arrangement.spacedBy(DockLayout.ICON_TEXT_GAP_DP.dp), // icon-文字 6dp（原生 gap）
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(iconSizeDp.dp), tint = c.labelTertiary)
-        // 文字段紧排：段间「·」与 2dp 间距由统一常量控制；省略号保护保留
-        Row(horizontalArrangement = Arrangement.spacedBy(DockLayout.SEGMENT_GAP_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 原生 .pill svg = 14×14 flex:none —— 图标不参与压缩
+        Icon(icon, contentDescription = null, modifier = Modifier.size(DockLayout.ICON_DP.dp), tint = c.labelTertiary)
+        // 原生 .label：min-width:0 + text-overflow:ellipsis —— 窄屏用省略号，不缩字号
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalArrangement = Arrangement.spacedBy(DockLayout.SEGMENT_GAP_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             segments.forEachIndexed { i, seg ->
                 if (i > 0) {
-                    Text("·", style = TextStyle(fontSize = fontSizeSp.sp, color = c.labelTertiary).num(), maxLines = 1)
+                    Text(
+                        "·",
+                        style = TextStyle(fontSize = DockLayout.FONT_SP.sp, color = c.labelTertiary).num(),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 Text(
                     seg,
-                    style = TextStyle(fontSize = fontSizeSp.sp, color = c.labelTertiary).num(),
+                    style = TextStyle(fontSize = DockLayout.FONT_SP.sp, color = c.labelTertiary).num(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     softWrap = false,

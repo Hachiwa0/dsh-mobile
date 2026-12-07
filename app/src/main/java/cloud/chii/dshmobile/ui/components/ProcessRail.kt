@@ -44,6 +44,7 @@ import cloud.chii.dshmobile.domain.processRunningLabel
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.store.UiPrefs
+import cloud.chii.dshmobile.store.presentationPolicyOf
 import kotlinx.coroutines.delay
 
 /**
@@ -139,7 +140,7 @@ fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
     val desired = liveProcessOf(tail.runningToolName, tail.runningToolArgsSoFar, tail.lastReasoningTail)
     val displayed = rememberStableLiveProcess(desired)
     // ui_step_detail 读取（原生 liveProcessDetail 策略的安卓映射：仅简洁档关闭）
-    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
+    val detailOn = presentationPolicyOf(UiPrefs.stepDetail.collectAsStateWithLifecycle().value).liveProcessDetail
     val c = DshTheme.colors
     val shimmer = rememberShimmerHighlight()
     val tint = c.labelSecondary
@@ -188,10 +189,12 @@ internal fun ProcessMemberRow(
     @androidx.annotation.DrawableRes iconRes: Int,
     title: String,
     detail: String,
+    /** 是否显示 detail——由调用方按展示策略决定（工具行=liveProcessDetail，推理行=settledReasoningPreview）。 */
+    detailVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val c = DshTheme.colors
-    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
+    val detailOn = detailVisible
     Row(modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(iconRes), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
@@ -237,12 +240,14 @@ internal fun ProcessMemberRow(
 fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier) {
     var expanded by remember(group.turn) { mutableStateOf(group.autoExpand) }
     val c = DshTheme.colors
-    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
+    val policy = presentationPolicyOf(UiPrefs.stepDetail.collectAsStateWithLifecycle().value)
+    val detailOn = policy.liveProcessDetail
     val activity = remember(group.turn) { topProcessActivity(group.items.map { it.name }) }
     // 展开态标题：现在时活动语 + 同款「 · 」+ detail（取最后一条工具的 arguments detail，
     // 无工具 detail 为空 → 只出活动语）；detail 文案在简洁档由下方 if 关闭
-    val expandedTitle = remember(group.turn, expanded) {
-        val d = liveToolDetail(group.items.lastOrNull()?.arguments)
+    // 简洁档（liveProcessDetail=false）不拼 detail —— 原生 compact 档口径
+    val expandedTitle = remember(group.turn, expanded, detailOn) {
+        val d = if (detailOn) liveToolDetail(group.items.lastOrNull()?.arguments) else ""
         processRunningLabel(activity) + if (d.isEmpty()) "" else " · $d"
     }
     Column(modifier.fillMaxWidth()) {
@@ -285,7 +290,9 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                             ProcessMemberRow(
                                 iconRes = R.drawable.ic_dsh_think,
                                 title = "思考",
+                                // 原生 settledReasoningPreview：简洁档不显示首行预览
                                 detail = reasoningTailDetail(block.text),
+                                detailVisible = policy.settledReasoningPreview,
                                 modifier = Modifier.padding(start = 2.dp, top = 2.dp),
                             )
                         is cloud.chii.dshmobile.model.ContentBlock.Text ->
@@ -304,7 +311,8 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 ProcessMemberRow(
                     iconRes = processActivityIcon(act),
                     title = processDoneLabel(act),
-                    detail = liveToolDetail(tr.arguments),
+                    detail = if (policy.liveProcessDetail) liveToolDetail(tr.arguments) else "",
+                    detailVisible = policy.liveProcessDetail,
                     modifier = Modifier.padding(start = 2.dp, top = 2.dp),
                 )
             }

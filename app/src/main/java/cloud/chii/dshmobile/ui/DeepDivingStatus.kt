@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cloud.chii.dshmobile.design.DshLayout
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.ui.components.RunningWhale
 import cloud.chii.dshmobile.ui.components.ShimmerText
@@ -59,13 +61,22 @@ fun DeepDivingStatusRow(startTimeMs: Long, modifier: Modifier = Modifier) {
                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
         )
         Spacer(Modifier.height(4.dp))
+        // 原生：转录容器 padding = 16px 横向 + --dsh-composer-side-clearance
+        // （窄屏 8px）→ 左右各 24px（ChatView.module.css:32）；鲸鱼在 16×16 居中盒内，
+        // 与上方进程行图标的左边缘严格对齐。此前本行没有横向 padding，鲸鱼贴在屏幕左沿。
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.height(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .padding(horizontal = DshLayout.CONTENT_HORIZONTAL),
         ) {
-            // 原生鲸鱼图标 14px，染深潜蓝
-            RunningWhale(color = c.deepDiving)
-            Spacer(Modifier.width(6.dp))
+            // 原生 .leading：16×16 居中盒，内部 glyph 14×14（ChatGroupSeat.module.css:33-41）
+            Box(Modifier.size(DshLayout.LEADING_BOX), contentAlignment = Alignment.Center) {
+                // 原生鲸鱼图标 14px，染深潜蓝
+                RunningWhale(color = c.deepDiving)
+            }
+            Spacer(Modifier.width(DshLayout.LEADING_GAP))
             ShimmerText(
                 // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号
                 text = "深度求索中" + if (elapsedSeconds >= 1) "，用时 ${formatElapsed(elapsedSeconds)} ···" else "",

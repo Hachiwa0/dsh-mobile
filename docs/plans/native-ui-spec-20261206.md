@@ -1,5 +1,12 @@
 # 原生 DSH Web 客户端 UI 实现规范（2026-12-06，9 项 UI 对齐）
 
+> **2026-12-07 更正（重要）**：本文件第 3 节「图标对照表」把 `IconDatabase` 映射到 Material 的 `Storage`，
+> **该映射是错的** —— `Storage` 是硬盘方块，原生 `IconDatabaseOutlineRegular` 是数据库圆柱，形状完全不同。
+> 该错误已被实现方沿用多轮。**图标一律以原生 SVG 为准**：
+> `dsh-web-frontend/dist` 的图标注册表（键名如 `database-outline` / `gauge-outline`）→ 转制
+> `res/drawable/ic_dsh_*.xml`。Material 图标只可作为**语义**参考，不可作为**形状**来源。
+> 已按此改正的：`ic_dsh_database.xml`、`ic_dsh_gauge.xml`。
+
 原生源码基路径：`~/.local/dsh-global/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/`（下称 `PKGS`）。每个插件是 `lib/client.js` 单文件 bundle（含内联 CSS module 与 locale 字典）。安卓路径相对 `app/src/main/java/cloud/chii/dshmobile/`。
 
 ## 1. 设置页（Settings）
@@ -46,7 +53,7 @@ General 行视觉：上下 16px padding、0.5px 底部分隔线、title 14px/22p
 | IconSearchOutline | `Search` | IconNewChatOutline | `AddComment`/`ChatBubbleOutline` |
 | IconPin/Unpin 16px | `PushPin` | IconArchive* | `Inventory2/Unarchive` |
 | IconEditOutline | `Edit` | IconTrashOutline | `Delete` |
-| IconFolderClose/Open | `Folder/FolderOpen` | IconDatabase 14px（**token 用量胶囊**） | `Storage` |
+| IconFolderClose/Open | `Folder/FolderOpen` | IconDatabase 14px（**token 用量胶囊**） | ⚠️ **不要映射 Material**：`Storage` 是硬盘方块，与原生数据库圆柱形状不同。见下方更正 |
 | IconGauge 14px（**活动统计**） | `Speed` | IconChecklistOutline | `Checklist` |
 | IconClockOutline | `Schedule` | IconPlanOutline | `Assignment` |
 | IconThinkOutline | `Psychology` | IconWarning/Triangle | `Warning/WarningAmber` |

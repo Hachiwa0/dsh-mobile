@@ -20,8 +20,6 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Unarchive
@@ -52,9 +50,11 @@ object DshIcons {
     val Archive = Icons.Outlined.Inventory2 // IconArchiveClose
     val Unarchive = Icons.Outlined.Unarchive // IconArchiveOpen/恢复
 
-    // ---- dock（§6）----
-    val TokenUsage = Icons.Outlined.Storage // IconDatabase 14px
-    val ActivityStats = Icons.Outlined.Speed // IconGauge 14px
+    // ---- dock（§6）：已迁至原生 SVG 转制的 VectorDrawable ----
+    // 原生 StatsPills.tsx 用 IconDatabaseOutlineRegular（数据库圆柱）/ IconGaugeOutlineRegular（仪表盘）。
+    // Material 图标集没有 database 圆柱，最近的 Storage 是硬盘方块，形状不对 —— 故不再在此映射，
+    // 由 StatsDock 直接用 painterResource(R.drawable.ic_dsh_database / ic_dsh_gauge)。
+    // 不要再往这里加回 Storage/Speed。
 
     // ---- 设置 / 功能入口（§1）----
     val More = Icons.Outlined.MoreHoriz // IconEllipsisOutline（横向三点）

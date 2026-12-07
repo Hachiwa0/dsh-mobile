@@ -77,6 +77,7 @@ import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ContentBlock
 import cloud.chii.dshmobile.model.ToolStatus
 import cloud.chii.dshmobile.store.UiPrefs
+import cloud.chii.dshmobile.store.presentationPolicyOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -281,7 +282,7 @@ fun ToolRow(name: String, summary: String, status: ToolStatus, modifier: Modifie
 fun ToolResultRow(item: ChatItem.ToolResult, modifier: Modifier = Modifier) {
     val c = DshTheme.colors
     val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
-    val concise = stepDetail == UiPrefs.StepDetail.Concise
+    val concise = !presentationPolicyOf(stepDetail).liveProcessDetail // 原生 liveProcessDetail（含 verbose 档）
     var expanded by remember { mutableStateOf(stepDetail == UiPrefs.StepDetail.Detailed) }
     Column(modifier.fillMaxWidth()) {
         // 折叠头：与 ExpandableToolRow 同形态（状态点 + name + 单行摘要）
@@ -450,7 +451,7 @@ private fun ExpandableToolRow(
     val clipboard = LocalClipboardManager.current
     val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
     val codeView by UiPrefs.codeView.collectAsStateWithLifecycle()
-    val concise = stepDetail == UiPrefs.StepDetail.Concise
+    val concise = !presentationPolicyOf(stepDetail).liveProcessDetail // 原生 liveProcessDetail（含 verbose 档）
     val codeRaw = codeView // 代码工作视图：展开区显示原始轨迹（不做 JSON 美化）
     // 审查条目4：expanded 不以 name/summary 为 key——流式期间 arguments 增长会重置用户展开态；
     // 无 key remember（位置记忆），detailText 仍按 summary 缓存刷新；「详细」模式默认展开

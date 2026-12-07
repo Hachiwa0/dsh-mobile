@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
  *  - default_permission    新会话默认权限模式（存 preset id）
  *  - language              语言（存值待渲染：应用内文案当前仅中文）
  *  - ui_font_scale         字号大小（12–20，会话内容字号 = 基准 * 值/14）
- *  - ui_step_detail        工作步骤展示（简洁/标准/详细，接工具行渲染）
+ *  - ui_step_detail        工作步骤展示（简洁/标准/详细/冗长，四档见 PresentationPolicy）
  *  - ui_step_collapse      工作步骤收起时机（存值待渲染）
  *  - ui_step_reply_filter  收起后显示的回复（存值待渲染）
  *  - ui_code_view          显示代码工作视图（接工具行原始轨迹）
@@ -32,8 +32,12 @@ object UiPrefs {
     /** 语言（§1 language）：中文 / English / 跟随系统；存值待渲染（文案当前仅中文）。 */
     enum class Language { Chinese, English, System }
 
-    /** 工作步骤展示（§1 step-detail）：简洁（隐藏参数详情）/ 标准 / 详细（默认展开详情）。 */
-    enum class StepDetail { Concise, Standard, Detailed }
+    /**
+     * 工作步骤展示（§1 step-detail）：**四档，与原生 transcriptView 一一对应**
+     * （`dsh-client-ui-chat/src/client/presentation-policy.ts:29-56`）。
+     * 档位语义不是"一个 if"，而是四个独立开关，见 [PresentationPolicy]。
+     */
+    enum class StepDetail { Concise, Standard, Detailed, Verbose }
 
     /** 工作步骤收起时机（§1 step-collapse）：回答结束后 / 立即 / 手动；存值待渲染。 */
     enum class StepCollapse { AfterReply, Immediate, Manual }
@@ -171,4 +175,72 @@ object UiPrefs {
         _busySend.value = mode
         put(K_BUSY_SEND, mode.name)
     }
+}
+
+/** 工作步骤分组形态（对标原生 `stepGrouping`）。 */
+enum class StepGrouping {
+    /** 所有回合都可折叠成组头。 */
+    Collapsed,
+
+    /** 仅历史回合分组，当前回合平铺。 */
+    History,
+
+    /** 不分组。 */
+    None,
+}
+
+/**
+ * 展示策略——**逐字段照抄原生 `ChatPresentationPolicy`**
+ * （`dsh-client-ui-chat/src/client/presentation-policy.ts:8-19, 29-56`）。
+ *
+ * 历史教训：本端曾把"简洁档"实现成散落在各处的 `if (mode != Concise)`，
+ * 结果分组标题里的 detail 漏了门控、推理行首行预览完全没门控 —— 简洁档仍能看到
+ * 不该出现的内容。改成四个显式开关后，"哪一档关什么"只有这一处定义。
+ */
+data class PresentationPolicy(
+    /** 正常完成的回合是否把过程行折进整个回合的控制条下。 */
+    val foldCompletedTurns: Boolean,
+    /** 可折叠的组头：全部回合 / 仅历史 / 不分。 */
+    val stepGrouping: StepGrouping,
+    /** 组标题里是否显示正在运行的命令、路径、查询或推理 detail。 */
+    val liveProcessDetail: Boolean,
+    /** 已结算的推理行是否在「思考」标题旁预览首行。 */
+    val settledReasoningPreview: Boolean,
+)
+
+/**
+ * 档位 → 策略（纯函数，供单测）。四行取值与原生 `POLICIES` 完全一致：
+ *
+ * | mode     | foldCompletedTurns | stepGrouping | liveProcessDetail | settledReasoningPreview |
+ * |----------|--------------------|--------------|-------------------|-------------------------|
+ * | concise  | true               | Collapsed    | **false**         | **false**               |
+ * | standard | true               | Collapsed    | true              | true                    |
+ * | detailed | true               | History      | true              | true                    |
+ * | verbose  | **false**          | **None**     | **false**         | true                    |
+ */
+fun presentationPolicyOf(mode: UiPrefs.StepDetail): PresentationPolicy = when (mode) {
+    UiPrefs.StepDetail.Concise -> PresentationPolicy(
+        foldCompletedTurns = true,
+        stepGrouping = StepGrouping.Collapsed,
+        liveProcessDetail = false,
+        settledReasoningPreview = false,
+    )
+    UiPrefs.StepDetail.Standard -> PresentationPolicy(
+        foldCompletedTurns = true,
+        stepGrouping = StepGrouping.Collapsed,
+        liveProcessDetail = true,
+        settledReasoningPreview = true,
+    )
+    UiPrefs.StepDetail.Detailed -> PresentationPolicy(
+        foldCompletedTurns = true,
+        stepGrouping = StepGrouping.History,
+        liveProcessDetail = true,
+        settledReasoningPreview = true,
+    )
+    UiPrefs.StepDetail.Verbose -> PresentationPolicy(
+        foldCompletedTurns = false,
+        stepGrouping = StepGrouping.None,
+        liveProcessDetail = false,
+        settledReasoningPreview = true,
+    )
 }

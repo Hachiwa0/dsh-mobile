@@ -89,6 +89,7 @@ import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.PendingImage
 import cloud.chii.dshmobile.Screen
 import cloud.chii.dshmobile.design.DshRadius
+import cloud.chii.dshmobile.design.DshLayout
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.domain.ConnState
 import cloud.chii.dshmobile.domain.ModelSel
@@ -1153,7 +1154,7 @@ private fun MessageList(
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DshLayout.CONTENT_HORIZONTAL, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "older", contentType = "older") {

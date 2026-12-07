@@ -183,20 +183,12 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                     val stepDetail by UiPrefs.stepDetail.collectAsStateWithLifecycle()
                     SettingsRow(
                         title = "工作步骤展示",
-                        desc = "简洁：工具行只留标题；标准：摘要可展开；详细：默认展开详情",
+                        desc = "简洁：不显示参数与推理预览；标准：显示详情；详细：仅历史回合折叠；冗长：不折叠任何回合",
                     ) {
                         MenuSelector(
-                            currentLabel = when (stepDetail) {
-                                UiPrefs.StepDetail.Concise -> "简洁"
-                                UiPrefs.StepDetail.Standard -> "标准"
-                                UiPrefs.StepDetail.Detailed -> "详细"
-                            },
+                            currentLabel = stepDetailLabel(stepDetail),
                             contentDescription = "选择工作步骤展示",
-                            options = listOf(
-                                UiPrefs.StepDetail.Concise to "简洁",
-                                UiPrefs.StepDetail.Standard to "标准",
-                                UiPrefs.StepDetail.Detailed to "详细",
-                            ),
+                            options = UiPrefs.StepDetail.entries.map { it to stepDetailLabel(it) },
                             onSelect = { UiPrefs.setStepDetail(it) },
                         )
                     }
@@ -722,4 +714,15 @@ private fun formatCrashFileSize(bytes: Long): String = when {
     bytes >= 1 shl 20 -> "%.1f MB".format(java.util.Locale.US, bytes / 1048576.0)
     bytes >= 1 shl 10 -> "%.1f KB".format(java.util.Locale.US, bytes / 1024.0)
     else -> "$bytes B"
+}
+
+/**
+ * 工作步骤展示档位中文名（四档，对标原生 settings 文案：Compact/Standard/Detailed/Verbose）。
+ * 与 [presentationPolicyOf] 的四个开关一一对应，勿单独改名。
+ */
+private fun stepDetailLabel(mode: UiPrefs.StepDetail): String = when (mode) {
+    UiPrefs.StepDetail.Concise -> "简洁"
+    UiPrefs.StepDetail.Standard -> "标准"
+    UiPrefs.StepDetail.Detailed -> "详细"
+    UiPrefs.StepDetail.Verbose -> "冗长"
 }

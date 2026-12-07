@@ -4,6 +4,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -70,11 +75,11 @@ import java.util.Locale
  * 既不符合原生、又因有下限而仍然裁字——已删除，勿再引入。
  */
 internal object DockLayout {
-    /** 胶囊字号（12sp，固定不变）。 */
+    /** 基准字号（12sp）。实际渲染 = 本值 × scale。 */
     const val FONT_SP: Float = 12f
-    /** 胶囊图标（14dp，固定不变；原生 `.pill svg` 14×14）。 */
+    /** 基准图标（14dp）。实际渲染 = 本值 × scale。 */
     const val ICON_DP: Float = 14f
-    /** 胶囊高度（22dp = 原生 20px 行高 + 上下各 1px padding）。 */
+    /** 基准胶囊高度（22dp = 原生 20px 行高 + 上下各 1px padding）。 */
     const val PILL_HEIGHT_DP: Float = 22f
     /** 胶囊之间的间距（原生 dock gap 12px）。 */
     const val CAPSULE_GAP_DP: Float = 12f
@@ -86,6 +91,35 @@ internal object DockLayout {
     const val PILL_HPADDING_DP: Float = 8f
     /** dock 行上内边距（原生 dock padding-top 4px）。 */
     const val DOCK_TOP_PADDING_DP: Float = 4f
+    /** 缩放安全余量：实测宽度上浮 2%，吃掉字距/取整误差，保证缩完一定放得下。 */
+    const val SAFETY: Float = 1.02f
+}
+
+/** 一次 dock 渲染的等比尺寸（全部由 scale 派生，保证文字恒完整显示）。 */
+internal data class DockMetrics(
+    val fontSp: Float,
+    val iconDp: Float,
+    val heightDp: Float,
+    val iconTextGapDp: Float,
+    val segmentGapDp: Float,
+    val hPaddingDp: Float,
+    val capsuleGapDp: Float,
+) {
+    /** 按 scale 等比派生（scale=1 即原生基准值）。 */
+    companion object {
+        fun of(scale: Float): DockMetrics {
+            val s = scale.coerceIn(0.1f, 1f)
+            return DockMetrics(
+                fontSp = DockLayout.FONT_SP * s,
+                iconDp = DockLayout.ICON_DP * s,
+                heightDp = DockLayout.PILL_HEIGHT_DP * s,
+                iconTextGapDp = DockLayout.ICON_TEXT_GAP_DP * s,
+                segmentGapDp = DockLayout.SEGMENT_GAP_DP * s,
+                hPaddingDp = DockLayout.PILL_HPADDING_DP * s,
+                capsuleGapDp = DockLayout.CAPSULE_GAP_DP * s,
+            )
+        }
+    }
 }
 
 /** 活动胶囊速度段（decodeTokens/(llmMs/1000)；decodeMs<=0 或无解码 token 时不显示）。 */
@@ -136,24 +170,64 @@ fun ComposerDock(
     val useSegments = if (usageVisible && usage != null) {
         usagePillSegments(billedInput(usage) + usage.output, formatCacheHitPercent(usage.cacheRead, billedInput(usage)), compact)
     } else emptyList()
-    // 原生 dock：居中、gap 12px、padding-top 4px、min-height 22px；字号图标恒定，溢出交给省略号
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = DockLayout.DOCK_TOP_PADDING_DP.dp)
-            .heightIn(min = DockLayout.PILL_HEIGHT_DP.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DockLayout.CAPSULE_GAP_DP.dp, Alignment.CenterHorizontally),
-    ) {
-        // 原生 flex 行为：胶囊是 inline-flex 自然宽、max-width:100%，`flex-shrink` 只在真放不下时压缩，
-        // **不按容器均分**。此前给它俩各加 weight(1f) 等于各限 50% 宽，明明有空间也提前出省略号。
-        if (actSegments.isNotEmpty()) {
-            ActivityPill(stats, compact)
-        }
-        if (useSegments.isNotEmpty()) {
-            UsagePillView(usage, compact)
+    // 原生 dock：居中、min-height 22、padding-top 4、胶囊 gap 12。
+    // **缩放策略**：按真实文字度量求"原生基准尺寸下的需求宽"，再算 scale = 可用宽/需求宽
+    // （上限 1，不设下限——小一点没关系，但必须完整显示，绝不出省略号）。
+    // 与旧实现的关键区别：旧版用手写字符宽度系数估算（CJK 1.0em / ASCII 0.62em）且设了
+    // 10sp/12dp 下限，估算不准 + 有下限 = 缩到底仍然裁字。现在用 TextMeasurer 实测。
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer()
+        // 基准样式：与 DockPill 渲染一致（等宽 + tnum），否则量出来的宽度不等于实际宽度
+        val baseStyle = TextStyle(
+            fontSize = DockLayout.FONT_SP.sp,
+            fontFamily = FontFamily.Monospace,
+            fontFeatureSettings = "tnum",
+        )
+        val availPx = with(density) { maxWidth.toPx() }
+        val base = DockMetrics.of(1f)
+        val reqAct = pillRequiredWidthPx(measurer, density, actSegments, baseStyle, base)
+        val reqUse = pillRequiredWidthPx(measurer, density, useSegments, baseStyle, base)
+        val gapPx = if (actSegments.isNotEmpty() && useSegments.isNotEmpty()) {
+            with(density) { base.capsuleGapDp.dp.toPx() }
+        } else 0f
+        val required = (reqAct + reqUse + gapPx) * DockLayout.SAFETY
+        val scale = if (required <= 0f || availPx <= 0f) 1f else minOf(1f, availPx / required)
+        val m = DockMetrics.of(scale)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = DockLayout.DOCK_TOP_PADDING_DP.dp)
+                .heightIn(min = m.heightDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(m.capsuleGapDp.dp, Alignment.CenterHorizontally),
+        ) {
+            if (actSegments.isNotEmpty()) ActivityPill(stats, compact, m)
+            if (useSegments.isNotEmpty()) UsagePillView(usage, compact, m)
         }
     }
+}
+
+/**
+ * 单个胶囊在**基准尺寸**下的需求宽（px）——纯几何 + TextMeasurer 实测，不做字符宽度估算。
+ * icon + icon-文字间距 + Σ(文字段实测宽 + 「·」实测宽 + 两侧段间距) + 水平内边距×2。
+ */
+private fun pillRequiredWidthPx(
+    measurer: TextMeasurer,
+    density: androidx.compose.ui.unit.Density,
+    segments: List<String>,
+    style: TextStyle,
+    m: DockMetrics,
+): Float {
+    if (segments.isEmpty()) return 0f
+    fun dp(v: Float) = with(density) { v.dp.toPx() }
+    var w = dp(m.iconDp) + dp(m.iconTextGapDp) + dp(m.hPaddingDp) * 2f
+    val sepPx = measurer.measure(AnnotatedString("·"), style).size.width.toFloat()
+    segments.forEachIndexed { i, seg ->
+        if (i > 0) w += sepPx + dp(m.segmentGapDp) * 2f
+        w += measurer.measure(AnnotatedString(seg), style).size.width.toFloat()
+    }
+    return w
 }
 
 // ==================== 活动胶囊（ActivityPill，StatsPills.tsx:251） ====================
@@ -162,14 +236,14 @@ fun ComposerDock(
 private fun ActivityPill(
     stats: SessionStatsView?,
     compact: Boolean = false,
-    modifier: Modifier = Modifier,
+    m: DockMetrics = DockMetrics.of(1f),
 ) {
     if (stats == null || stats.steps <= 0) return
     val counts = "${stats.turns}轮${stats.steps}步" // 紧排：不留空格（原「N 轮 N 步」空格在等宽字体下产生大间隔）
     val icon = painterResource(R.drawable.ic_dsh_gauge) // 原生 IconGaugeOutlineRegular（gauge-outline）
     // 紧凑模式（§1）：只留 icon + 数字（轮/步合并计数）
     if (compact) {
-        DockPill(icon = icon, segments = listOf("${stats.turns}/${stats.steps}"), modifier = modifier)
+        DockPill(icon = icon, segments = listOf("${stats.turns}/${stats.steps}"), m = m)
         return
     }
     // 近似速度：decodeTokens / (llmMs/1000)（decodeMs≈llmMs；decodeMs<=0 时不显示速度，StatsPills 同款）
@@ -181,13 +255,13 @@ private fun ActivityPill(
     }
     // 无一行可显示时维持纯读数（StatsPills.tsx:262：不打开放空弹窗）
     if (rows.isEmpty()) {
-        DockPill(icon = icon, segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()), modifier = modifier)
+        DockPill(icon = icon, segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()), m = m)
         return
     }
     DockPill(
         icon = icon,
         segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()),
-        modifier = modifier,
+        m = m,
         title = "会话统计", titleValue = counts,
     ) {
         rows.forEach { DataRow(it.first, it.second) }
@@ -200,7 +274,7 @@ private fun ActivityPill(
 private fun UsagePillView(
     usage: Usage?,
     compact: Boolean = false,
-    modifier: Modifier = Modifier,
+    m: DockMetrics = DockMetrics.of(1f),
 ) {
     if (usage == null) return
     val billed = billedInput(usage)
@@ -209,7 +283,7 @@ private fun UsagePillView(
     val total = billed + usage.output
     val icon = painterResource(R.drawable.ic_dsh_database) // 原生 IconDatabaseOutlineRegular（database-outline）
     if (compact) { // 紧凑模式（§1）：只留 icon + 总量数字
-        DockPill(icon = icon, segments = usagePillSegments(total, null, compact = true), modifier = modifier)
+        DockPill(icon = icon, segments = usagePillSegments(total, null, compact = true), m = m)
         return
     }
     val hit = formatCacheHitPercent(usage.cacheRead, billed)
@@ -222,7 +296,7 @@ private fun UsagePillView(
         if (usage.cacheWrite != 0L) add("缓存写入" to formatExactTokens(usage.cacheWrite))
         add("输出" to formatExactTokens(usage.output))
     }
-    DockPill(icon = icon, segments = segments, modifier = modifier, title = "Token 用量", titleValue = formatExactTokens(total)) {
+    DockPill(icon = icon, segments = segments, m = m, title = "Token 用量", titleValue = formatExactTokens(total)) {
         rows.forEach { DataRow(it.first, it.second) }
     }
 }
@@ -382,8 +456,8 @@ private fun roundedPercentUnits(cacheRead: Long, denominator: Long, decimalPlace
 @Composable
 private fun DockPill(
     icon: Painter,
-    segments: List<String>,                 // 文字段列表：段间自动夹「·」，间距统一 SEGMENT_GAP_DP
-    modifier: Modifier = Modifier,
+    segments: List<String>,                 // 文字段列表：段间自动夹「·」，间距统一 segmentGapDp
+    m: DockMetrics = DockMetrics.of(1f),
     title: String? = null,
     titleValue: String? = null,
     content: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null,
@@ -392,34 +466,34 @@ private fun DockPill(
     var open by remember { mutableStateOf(false) }
     // 原生 .pill：height 22（20 行高 + 1px×2 padding）、水平 padding 8、圆角 radius-sm(8)、透明底
     Row(
-        modifier = modifier
-            .height(DockLayout.PILL_HEIGHT_DP.dp)
+        modifier = Modifier
+            .height(m.heightDp.dp)
             .clip(RoundedCornerShape(DshRadius.sm))
             .clickable(enabled = content != null) { open = true }
-            .padding(horizontal = DockLayout.PILL_HPADDING_DP.dp),
+            .padding(horizontal = m.hPaddingDp.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DockLayout.ICON_TEXT_GAP_DP.dp), // icon-文字 6dp（原生 gap）
+        horizontalArrangement = Arrangement.spacedBy(m.iconTextGapDp.dp), // icon-文字（×scale）
     ) {
-        // 原生 .pill svg = 14×14 flex:none —— 图标不参与压缩
-        Icon(icon, contentDescription = null, modifier = Modifier.size(DockLayout.ICON_DP.dp), tint = c.labelTertiary)
+        // 原生 .pill svg 固定比例；这里随 scale 等比缩小，仍不参与压缩
+        Icon(icon, contentDescription = null, modifier = Modifier.size(m.iconDp.dp), tint = c.labelTertiary)
         // 原生 .label：min-width:0 + text-overflow:ellipsis —— 窄屏用省略号，不缩字号
         Row(
             modifier = Modifier.weight(1f, fill = false),
-            horizontalArrangement = Arrangement.spacedBy(DockLayout.SEGMENT_GAP_DP.dp),
+            horizontalArrangement = Arrangement.spacedBy(m.segmentGapDp.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             segments.forEachIndexed { i, seg ->
                 if (i > 0) {
                     Text(
                         "·",
-                        style = TextStyle(fontSize = DockLayout.FONT_SP.sp, color = c.labelTertiary).num(),
+                        style = TextStyle(fontSize = m.fontSp.sp, color = c.labelTertiary).num(),
                         maxLines = 1,
                         softWrap = false,
                     )
                 }
                 Text(
                     seg,
-                    style = TextStyle(fontSize = DockLayout.FONT_SP.sp, color = c.labelTertiary).num(),
+                    style = TextStyle(fontSize = m.fontSp.sp, color = c.labelTertiary).num(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     softWrap = false,

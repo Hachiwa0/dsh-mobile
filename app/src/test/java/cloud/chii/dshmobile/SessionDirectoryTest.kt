@@ -129,10 +129,11 @@ class SessionDirectoryTest {
             WorkspaceInfo("w2", "/docs", "文档", sessionIds = listOf("a")), // a 已被 w1 记账
         )
         val groups = buildSessionGroups(list, workspaces, pinned = emptySet(), archived = emptySet(), currentSessionId = null)
-        // 组序 = follow 流顺序；w1 成员按手动序 c,a,b；w2 同样按自己的 sessionIds 记账（a 可见于两组）；
-        // 散落的 new → 未分组桶
+        // 组序 = follow 流顺序；**组内按更新时间倒序**（对标原生 tree.ts orderByRecency：
+        // updatedAt 降序、同值按 sessionId 升序 tie-break），不再沿用服务端 sessionIds 的手动顺位；
+        // w2 同样按自己的 sessionIds 记账（a 可见于两组）；散落的 new → 未分组桶
         assertEquals(listOf("w1", "w2", UNGROUPED_KEY), groups.map { it.key })
-        assertEquals(listOf("c", "a", "b"), groups[0].sessions.map { it.sessionId })
+        assertEquals(listOf("b", "a", "c"), groups[0].sessions.map { it.sessionId })
         assertEquals(listOf("a"), groups[1].sessions.map { it.sessionId }) // w2 自己的成员表
         assertEquals(listOf("new"), groups[2].sessions.map { it.sessionId }) // 组外散落 → 未分组桶
         assertEquals("未分组", groups[2].title)
@@ -147,8 +148,9 @@ class SessionDirectoryTest {
         )
         val workspaces = listOf(WorkspaceInfo("w", "/p", "W", sessionIds = listOf("z", "y", "x")))
         val groups = buildSessionGroups(list, workspaces, pinned = setOf("x", "y"), archived = emptySet(), currentSessionId = null)
-        // 置顶行领先，分区内保持成员序（同 Web sectionMembers：leading 保持 caller order）
-        assertEquals(listOf("y", "x", "z"), groups[0].sessions.map { it.sessionId })
+        // 置顶行领先；**两个分区内部各自按更新时间倒序**（原生 sectionMembers：pinned rows lead
+        // their section in the local order，local order = orderByRecency）
+        assertEquals(listOf("x", "y", "z"), groups[0].sessions.map { it.sessionId })
     }
 
     @org.junit.Test

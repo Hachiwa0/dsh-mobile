@@ -208,8 +208,23 @@ fun buildSessionGroups(
 }
 
 /** 置顶行组内领先，其余保持调用方顺序（同分区不重排）。 */
-private fun pinFirst(members: List<SessionSummary>, pinned: Set<String>): List<SessionSummary> =
-    members.filter { it.sessionId in pinned } + members.filter { it.sessionId !in pinned }
+/**
+ * 组内排序：**按更新时间倒序，置顶行领前**（对标原生 `tree.ts` 的 `orderByRecency` +
+ * `sectionMembers`）。
+ *
+ * 原生 `orderByRecency`（tree.ts:147-161）：`updatedAt` 降序，同值时以 `sessionId` 升序做
+ * 确定性 tie-break；`sectionMembers`（:261-274）再把置顶行提到前面。置顶行之间同样保持
+ * 时间倒序（原生注释：pinned rows lead their section **in the local order**）。
+ *
+ * 此前直接用服务端 `WorkspaceView.sessionIds` 的原始顺位，只在置顶/非置顶间做了一次
+ * 稳定分割——服务端手动序不等于时间序时，抽屉里看起来就是"没按时间排"。
+ */
+private fun pinFirst(members: List<SessionSummary>, pinned: Set<String>): List<SessionSummary> {
+    val byRecency = members.sortedWith(
+        compareByDescending<SessionSummary> { it.updatedAt }.thenBy { it.sessionId },
+    )
+    return byRecency.filter { it.sessionId in pinned } + byRecency.filter { it.sessionId !in pinned }
+}
 
 // ---- 搜索（A5，对标 tree.ts deriveSearchResults）----
 

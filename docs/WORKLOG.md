@@ -112,3 +112,6 @@
 - B5 提交纪律门禁 [f] + WORKLOG 纠错（e125db4 的 -199 为误写，实测 -81）。
 - 过程修复：gradlew IPv6 注入限 WSL2（CI 下载不可达）、SecretMask 敏感检查误报两处。
 - 390 测试全绿；SessionReducer 597 行回红线内；AppViewModel 300 行整。
+
+## 2026-12-07 · 发布 v0.9.0
+- versionCode 10 / versionName 0.9.0；CHANGELOG 0.9.0 段（阶段 0–6 全量）。

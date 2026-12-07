@@ -108,28 +108,58 @@ internal fun endReason(d: JsonObject?): String? {
 
 // B3 回合折叠：把该回合（tool/call data.turn 相同值）的工具行从 items 中收起，在首个
 // 工具行原位落一个 ProcessGroup（Immediate 级结构事件）；行间非工具项（助手消息等）不动。
+// 卡4（p92-steps）扩展两处：
+//  1) ui_step_reply_filter 接线（对标原生 foldedReplies，ChatNodeSeat.tsx:73 keepReplies）——
+//     All：助手回复全部留在组外（原生 all，安卓既有行为，replies 恒空）；
+//     FinalOnly：本回合非最终助手回复折进组 replies（展开可见，最终回复留在组外）；
+//     Summary：全部助手回复折进组且组不可展开（只有 done-title 行）。
+//  2) ui_step_collapse=Manual：autoExpand=true（保留展开，组头即手动折叠按钮）。
 // @return 是否发生了折叠（无可折叠行返回 false）。
 internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: Long?): Boolean {
     val idxs = _items.withIndex()
         .filter { (it.value as? ChatItem.ToolResult)?.turn == turnNo }
         .map { it.index }
-    if (idxs.isEmpty()) return false
-    val folded = idxs.map { _items[it] as ChatItem.ToolResult }
+    // 卡4：Immediate 档步进折叠后回合末重折时工具行已不在面上——沿用既有组的行，
+    // 让 replyFilter 的回复搬移在回合末仍能生效（否则 FinalOnly/Summary 会漏折回复）。
+    val existing = _items.firstOrNull { it is ChatItem.ProcessGroup && it.turn == turnNo }
+        as? ChatItem.ProcessGroup
+    if (idxs.isEmpty() && existing == null) return false
+    val folded = if (idxs.isEmpty()) existing!!.items else idxs.map { _items[it] as ChatItem.ToolResult }
+    // 卡4：按 replyFilter 决定要折进组的助手回复（按登记 seq 顺序；最后一条视为最终回复）
+    val seqs = assistantSeqsByTurn[turnNo].orEmpty()
+    val replyItems = seqs.mapNotNull { s ->
+        _items.firstOrNull { it is ChatItem.Assistant && it.key == "a$s" } as? ChatItem.Assistant
+    }
+    val toFold = when (replyFilter) {
+        ReplyFilterMode.All -> emptyList()
+        ReplyFilterMode.FinalOnly -> replyItems.dropLast(1) // 最终回复（最后一条）留在组外
+        ReplyFilterMode.Summary -> replyItems // 仅摘要：最终回复也折进组
+    }
     val group = ChatItem.ProcessGroup(
         key = "pg$turnNo",
         turn = turnNo,
         title = processGroupTitle(folded.map { it.name }, reason, durationMs),
         durationMs = durationMs,
         items = folded,
-        autoExpand = reason == "aborted" || reason == "interrupted" || reason == "error",
+        replies = toFold,
+        // Manual 档回合末折叠保留展开（组头=手动折叠按钮）；Immediate 档步进折叠收组
+        autoExpand = (reason == "aborted" || reason == "interrupted" || reason == "error") ||
+            (reason != null && collapseMode == CollapseMode.Manual),
+        expandable = replyFilter != ReplyFilterMode.Summary,
     )
     _items = _items.mutate { list ->
         // 审查修复 D-m14（防御）：回合号理论上单调，但若重放/异常路径导致同 key 组
         // 已存在，LazyColumn duplicate-key 会直接崩——先摘旧组再插新组
         val oldIdx = list.indexOfFirst { it is ChatItem.ProcessGroup && it.key == group.key }
-        if (oldIdx >= 0) list.removeAt(oldIdx)
+        if (oldIdx >= 0) list.removeAt(oldIdx) // 先摘旧组（插入位 oldIdx 因此保持有效）
         for (i in idxs.asReversed()) list.removeAt(i)
-        list.add(idxs.first(), group)
+        // 卡4：折进组的助手回复同样从原位摘除（按 key，倒序安全）
+        for (r in toFold.asReversed()) {
+            val ri = list.indexOfFirst { it.key == r.key }
+            if (ri >= 0) list.removeAt(ri)
+        }
+        // 插入位：回合首个工具行原位；步进重折（idxs 空）沿用旧组原位 oldIdx
+        list.add(if (idxs.isNotEmpty()) idxs.first() else oldIdx.coerceAtLeast(0).coerceAtMost(list.size), group)
     }
     return true
 }

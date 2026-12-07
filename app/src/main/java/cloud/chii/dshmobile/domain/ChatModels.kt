@@ -34,6 +34,25 @@ enum class SendPhase { Idle, Sending, Failed }
 
 
 /**
+ * 工作步骤收起时机（设置 ui_step_collapse 的 domain 侧存值；ChatStore 从 store.UiPrefs 映射，
+ * domain 不反向依赖 store 层）。原生对应 chat-settings.ts COLLAPSE_TIMINGS（src/chat-settings.ts:19）
+ * 只有 completion / next-input 两档；安卓三档的口径：
+ *  - Immediate（「立即」）：每步完成即收进组，不等整回合（安卓扩展档，原生无对应）；
+ *  - AfterReply（「回答结束后」）= 原生 completion（默认）：turn/end 折叠；
+ *  - Manual（「手动」）：回合结束后不自动收起——组以展开态落位，组头即折叠按钮。
+ */
+enum class CollapseMode { Immediate, AfterReply, Manual }
+
+/**
+ * 收起后显示的回复（设置 ui_step_reply_filter 的 domain 侧存值）。原生对应
+ * chat-settings.ts FOLDED_REPLIES = ['all', 'final']（src/chat-settings.ts:28）与
+ * ChatNodeSeat.tsx:73 keepReplies 口径：all=每条助手回复都留在折叠面之外；final=只留
+ * 最终回复，其余助手回复折进组（展开可见）；Summary（「仅摘要」）为安卓扩展档——
+ * 最终回复同样折进组且组不可展开，只剩 done-title 行。
+ */
+enum class ReplyFilterMode { All, FinalOnly, Summary }
+
+/**
  * 流式中的唯一可变块（高频；只有 StreamingTail 组件 collect 它）。
  * B1/B6 扩展（对标原生 process-activity.ts 的运行中活动推导）：
  *  - [runningToolName]/[runningToolArgsSoFar]：draft 里最后一个 tool 累积器的工具名与

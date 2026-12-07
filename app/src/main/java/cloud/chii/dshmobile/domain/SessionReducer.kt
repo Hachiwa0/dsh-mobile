@@ -83,6 +83,20 @@ class SessionReducer(val sessionId: String) {
     private var turnStartAt: Long? = null
     private var lastSeenTurn: Long? = null
 
+    // ---- 卡4（p92-steps）：两个存值设置的折叠决策入参（ChatStore 从 store.UiPrefs 映射写入；
+    // domain 不 import store 层，默认值 = AfterReply/All 即 golden 回放的既有行为，快照不变）----
+    /** 工作步骤收起时机（ui_step_collapse），见 [CollapseMode] 注释的原生对照。 */
+    var collapseMode: CollapseMode = CollapseMode.AfterReply
+    /** 收起后显示的回复（ui_step_reply_filter），见 [ReplyFilterMode] 注释的原生对照。 */
+    var replyFilter: ReplyFilterMode = ReplyFilterMode.All
+
+    /**
+     * 卡4：turn → 该回合 assistant/message 的 seq 表（foldTurn 按 replyFilter 搬移助手回复
+     * 用）。原生 assistant/message 事件带 data.turn（dsh-client-ui-chat turn-process.ts:43
+     * eventTurn 即读它）；缺失时回落 lastSeenTurn。reset/快照重置时清空。
+     */
+    internal val assistantSeqsByTurn = mutableMapOf<Long, MutableList<Long>>()
+
     /**
      * 任务 1.3：本回合是否已有用户消息落面（steering 判定用）——turn 进行中再次到来的
      * source.kind=user 消息是插话（对标原生 message.ts:96-117 的 steering 推导：
@@ -224,6 +238,7 @@ class SessionReducer(val sessionId: String) {
         hasMoreOlder = false; oldestSeq = -1L
         turnStartAt = null; lastSeenTurn = null
         turnUserSeen = false
+        assistantSeqsByTurn.clear() // 卡4：助手 seq 表随整段重置清空
         clearStats()
         pendingCompactions.clear()
         markersAwaitingSummary.clear()
@@ -320,6 +335,7 @@ class SessionReducer(val sessionId: String) {
         hasMoreOlder = false
         turnStartAt = null; lastSeenTurn = null
         turnUserSeen = false
+        assistantSeqsByTurn.clear() // 卡4：助手 seq 表随快照重放清空
         pendingRetries.clear() // A2.1：重试聚合表随整段重置清空
         clearStats()
         pendingCompactions.clear()
@@ -401,6 +417,10 @@ class SessionReducer(val sessionId: String) {
                     }
                 }
                 val msg = d["message"].obj() ?: return ApplyResult.NONE
+                // 卡4：登记本回合助手消息 seq（foldTurn 按 replyFilter 搬移非最终回复用；
+                // wire 缺 turn 时回落 lastSeenTurn，两处皆缺则跳过登记）
+                val at = d.long("turn") ?: lastSeenTurn
+                at?.let { assistantSeqsByTurn.getOrPut(it) { mutableListOf() }.add(seq) }
                 val blocks = parseContentBlocks(msg)
                 // S3.6 §14.4：content 里的图片引用生成独立 AttachmentImage 项（不进 ContentBlock）
                 val images = parseImageAttachments(msg, seq)
@@ -461,6 +481,12 @@ class SessionReducer(val sessionId: String) {
                     meta = resultMeta(d),
                     errorMessage = resultError(d),
                 ))
+                // 卡4：ui_step_collapse=立即（Immediate）——每步完成即收进组，不等整回合
+                //（对标原生运行中组 closed=false 的收组形态；安卓口径见 CollapseMode 注释）。
+                // reason/durationMs 传 null：标题只出 done-title，不带「用时」（回合未结束）。
+                if (collapseMode == CollapseMode.Immediate) {
+                    tr.turn?.let { foldTurn(it, reason = null, durationMs = null) }
+                }
                 return ApplyResult.IMMEDIATE
             }
 
@@ -514,7 +540,10 @@ class SessionReducer(val sessionId: String) {
                 // 抓包事件时间差推导，而非 reducer 处理的壁钟差——回放可复现）
                 val endedAt = statTime(ev, d) ?: System.currentTimeMillis()
                 // B3：本回合已完成工具行折叠为 ProcessGroup —— 结构事件走 Immediate 级发布；
-                // 无可折叠行时维持 Frame（仅 running 标志变化）
+                // 无可折叠行时维持 Frame（仅 running 标志变化）。
+                // 卡4：ui_step_collapse 接线——Manual 档不自动收起，仍落组但 autoExpand=true
+                //（保留展开，组头即手动折叠按钮）；AfterReply/Immediate 档维持回合末折叠
+                //（Immediate 档的每步折叠在 tool/result 分支已先行收组）。
                 val turnNo = d?.long("turn") ?: lastSeenTurn
                 val folded = if (turnNo != null) {
                     foldTurn(turnNo, endReason(d), turnStartAt?.let { (endedAt - it).coerceAtLeast(0) })

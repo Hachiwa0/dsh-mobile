@@ -147,9 +147,16 @@ class GoldenReplayTest {
         throw IllegalStateException("找不到 golden 文件 spike/golden/$name（工作目录 ${System.getProperty("user.dir")}）")
     }
 
-    /** 全量回放一个 golden jsonl：逐行、按抓包顺序喂 reducer。 */
-    private fun replay(name: String): Replay {
+    /** 全量回放一个 golden jsonl：逐行、按抓包顺序喂 reducer。卡4 增加 collapse/reply 预设入参。 */
+    private fun replay(
+        name: String,
+        collapseMode: cloud.chii.dshmobile.domain.CollapseMode? = null,
+        replyFilter: cloud.chii.dshmobile.domain.ReplyFilterMode? = null,
+    ): Replay {
         val r = SessionReducer("golden-$name")
+        // 卡4：两个存值设置的折叠决策入参（ChatStore 接线后经同名字段传入，同口径直测）
+        collapseMode?.let { r.collapseMode = it }
+        replyFilter?.let { r.replyFilter = it }
         val eventTypes = linkedSetOf<String>()
         val chunkTypes = linkedSetOf<String>()
         val streamFrameTypes = linkedSetOf<String>()
@@ -220,8 +227,12 @@ class GoldenReplayTest {
                     }
                 }
             is ChatItem.ToolResult -> "${it.key}|ToolResult|${it.name}:${it.status}:${it.callId}"
+            // 卡4（p92-steps）：ProcessGroup 摘要追加「#r<折进组的回复数>#可展开」——
+            // ui_step_reply_filter 折叠决策入组（默认 All 档恒 r0#open，既有 golden 期望
+            // 相应更新一次，此后锁住新字段不漂移）
             is ChatItem.ProcessGroup -> "${it.key}|ProcessGroup|${it.title}#turn${it.turn}#" +
-                it.items.joinToString("§") { t -> "${t.key}|${t.name}|${t.status}" }
+                it.items.joinToString("§") { t -> "${t.key}|${t.name}|${t.status}" } +
+                "#r${it.replies.size}#" + if (it.expandable) "open" else "sealed"
             is ChatItem.CommandRow -> "${it.key}|CommandRow|${it.name}"
             is ChatItem.CompactionMarker -> "${it.key}|CompactionMarker|${it.compactionId}"
             is ChatItem.TriggerRow -> "${it.key}|TriggerRow|${it.label}"
@@ -311,7 +322,8 @@ class GoldenReplayTest {
                 "sys8|System|You are an AI agent powered by DeepSeek ",
                 "u9|User|请用 bash 工具执行 `ls -la` 查看当前目录，然后只回复两个字：完成",
                 "a18|Assistant|reasoning:The user wants me to§tool-call:bash:call_13abd3767eb5416eb6beb9fb",
-                "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done",
+                // 卡4 golden 变化：ProcessGroup 摘要追加「#r0#open」（默认 All 档无折进回复、可展开）
+                "pg1|ProcessGroup|执行了命令，用时 4秒#turn1#tccall_13abd3767eb5416eb6beb9fb|bash|Done#r0#open",
                 "jobbash-86e9eceed2dd44c0|JobCard|ls -la|completed|exit code: 0",
                 "a25|Assistant|text:完成",
             ),
@@ -355,6 +367,55 @@ class GoldenReplayTest {
             val rp = replay(name)
             assertFalse("$name 结束后仍在 running（draft 未被 turn/end 收束）", rp.running)
         }
+    }
+
+    // ==================== 卡4（p92-steps）：两个存值设置的折叠行为 ====================
+
+    /**
+     * ui_step_collapse=手动（Manual）：回合结束后不自动收起——组以展开态落位
+     * （autoExpand=true，组头即手动折叠按钮），items 仍全部留在组内、顺序不变。
+     */
+    @Test
+    fun `手动档回合结束后组保留展开`() {
+        val rp = replay("public-deflate-tool-follow.jsonl", collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Manual)
+        val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertTrue("手动档组应保留展开（autoExpand）", group.autoExpand)
+        assertEquals("组内工具行不变", 1, group.items.size)
+    }
+
+    /**
+     * ui_step_collapse=立即（Immediate）：每步完成即收进组——tool/result 结算后回放中途
+     * 组已存在（不整回合等待）；turn/end 后与默认档终态一致。
+     */
+    @Test
+    fun `立即档每步完成即收进组`() {
+        val rp = replay("public-deflate-tool-follow.jsonl", collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Immediate)
+        val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertEquals("组内工具行不变", 1, group.items.size)
+        assertFalse("回合已结束 → 组应收起", group.autoExpand)
+    }
+
+    /**
+     * ui_step_reply_filter=仅最终回复（FinalOnly）：非最终助手回复折进组 replies
+     * （展开可见），最终回复（最后一条助手消息）留在组外。
+     */
+    @Test
+    fun `仅最终回复档非最终助手回复折进组`() {
+        val rp = replay("public-deflate-tool-follow.jsonl", replyFilter = cloud.chii.dshmobile.domain.ReplyFilterMode.FinalOnly)
+        val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertEquals("第一段助手回复折进组", 1, group.replies.size)
+        assertTrue("组外只剩最终回复（a25）", rp.items.none { it.key == "a18" })
+        assertTrue(rp.items.any { it.key == "a25" && it is ChatItem.Assistant })
+    }
+
+    /** ui_step_reply_filter=仅摘要（Summary）：最终回复也折进组，组不可展开（只有 done-title 行）。 */
+    @Test
+    fun `仅摘要档组不可展开且回复全折进组`() {
+        val rp = replay("public-deflate-tool-follow.jsonl", replyFilter = cloud.chii.dshmobile.domain.ReplyFilterMode.Summary)
+        val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertFalse("组不可展开", group.expandable)
+        assertEquals("两条助手回复都折进组", 2, group.replies.size)
+        assertTrue("组外无助手回复", rp.items.none { it is ChatItem.Assistant })
     }
 
     // ==================== 任务 1.1：ChatNode 双写一致性（本卡核心验收） ====================

@@ -17,28 +17,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Api
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +64,7 @@ import cloud.chii.dshmobile.domain.TailState
 import cloud.chii.dshmobile.domain.liveProcessOf
 import cloud.chii.dshmobile.domain.processActivityOf
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.store.UiPrefs
 import kotlinx.coroutines.delay
 
 /**
@@ -71,9 +75,9 @@ import kotlinx.coroutines.delay
  *  - [CompactionMarkerRow]：上下文压缩标记（对标 CompactionItem.tsx）；
  *  - [TriggerLine]：回合触发来源行（对标 TurnTriggerNodeView.tsx）。
  *
- * 图标对齐（v0.6.0）：工程已依赖 material-icons-extended，活动类别图标按语义取 extended
- * 近似原生 PROCESS_ICONS（Psychology/Description/Search/Edit/Terminal/Code/TravelExplore/
- * Language/Groups/Checklist/HelpOutline/AutoAwesome）；命令行/压缩标记用 Bolt/Compress。
+ * 图标对齐（卡4 复核）：活动图标逐条对照原生 PROCESS_ICONS（ChatGroupSeat.tsx:38-54）
+ * 更正为 Psychology/FolderOpen/Search/Edit/Api/Code/Public/Language/Groups/Assignment/
+ * HelpOutline/AutoAwesome；命令行/压缩标记用 Bolt/Compress。
  */
 
 private const val PROCESS_TITLE_MINIMUM_MS = 150L
@@ -114,22 +118,33 @@ private fun rememberShimmerAlpha(): Float {
 }
 
 /**
- * 活动类别 → 14dp 图标（extended 近似原生，语义对标 ChatGroupSeat.tsx PROCESS_ICONS）：
- * 思考→Psychology、读文件/读图片→Description、搜索代码→Search、写入/编辑→Edit、
- * 运行命令→Terminal、运行代码→Code、搜索网页→TravelExplore、访问网页→Language、
- * 协调子智能体→Groups、更新计划→Checklist、等待操作→HelpOutline、调用工具→AutoAwesome。
+ * 活动类别 → 14dp 图标（卡4 逐条对照原生 PROCESS_ICONS，ChatGroupSeat.tsx:38-54；
+ * 原生图标 → Material extended 等价）：
+ *  - thinking  ← IconThinkOutlineRegular        → Psychology
+ *  - read/readImage/webFetch ← IconBrowseOutlineRegular → FolderOpen / Language（浏览类）
+ *  - search    ← IconSearchOutlineRegular       → Search
+ *  - edit/write← IconEditOutlineRegular         → Edit（原生 write 与 edit 同图标）
+ *  - commands  ← IconApiOutlineRegular          → Api（不是 Terminal——原生运行命令用 API 插头图标）
+ *  - code      ← IconCodeOutlineRegular         → Code
+ *  - webSearch ← IconGlobeOutlineRegular        → Public（地球）
+ *  - subagents ← IconAgentPresetOutlineRegular  → Groups
+ *  - plan      ← IconPlanOutlineRegular         → Assignment（规范 §3 已登记）
+ *  - questions ← IconQuestionOutlineRegular     → HelpOutline
+ *  - tools     ← IconSparkleRegular             → AutoAwesome
+ * 尺寸：原生 thinking/commands/webSearch/plan/questions 用默认 16px、其余 14px
+ * （ChatGroupSeat.tsx:38-54 size 属性）；安卓统一 14dp 展示（调用点统一传 14.dp）。
  */
 internal fun processActivityIcon(activity: ProcessActivity): ImageVector = when (activity) {
     ProcessActivity.Thinking -> Icons.Outlined.Psychology
-    ProcessActivity.Read, ProcessActivity.ReadImage -> Icons.Outlined.Description
+    ProcessActivity.Read, ProcessActivity.ReadImage -> Icons.Outlined.FolderOpen
     ProcessActivity.Search -> Icons.Outlined.Search
     ProcessActivity.Write, ProcessActivity.Edit -> Icons.Outlined.Edit
-    ProcessActivity.Commands -> Icons.Outlined.Terminal
+    ProcessActivity.Commands -> Icons.Outlined.Api
     ProcessActivity.Code -> Icons.Outlined.Code
-    ProcessActivity.WebSearch -> Icons.Outlined.TravelExplore
+    ProcessActivity.WebSearch -> Icons.Outlined.Public
     ProcessActivity.WebFetch -> Icons.Outlined.Language
     ProcessActivity.Subagents -> Icons.Outlined.Groups
-    ProcessActivity.Plan -> Icons.Outlined.Checklist
+    ProcessActivity.Plan -> Icons.Outlined.Assignment
     ProcessActivity.Questions -> Icons.Outlined.HelpOutline
     ProcessActivity.Tools -> Icons.Outlined.AutoAwesome
 }
@@ -137,15 +152,24 @@ internal fun processActivityIcon(activity: ProcessActivity): ImageVector = when 
 /**
  * 流式活动状态行（B1/B2，P0）：「图标 正在xxx · detail」+ shimmer。
  * detail：运行工具 → arguments JSON 按键优先级提取；无运行工具 → 最后一段 reasoning 尾段。
+ * 卡4：ui_step_detail=简洁（Concise）时隐藏 detail——对标原生 liveProcessDetail 策略
+ * （presentation-policy.ts:25-33：compact 档 detail 关闭，standard/detailed 档开启）；
+ * 与工具行 ExpandableToolRow 的 detail 开关互不影响（折叠组的组头 detail 只来自本行）。
  */
 @Composable
 fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
     // desired 每帧重算（纯函数，便宜）；展示端经 150ms 防抖稳定
     val desired = liveProcessOf(tail.runningToolName, tail.runningToolArgsSoFar, tail.lastReasoningTail)
     val displayed = rememberStableLiveProcess(desired)
+    // ui_step_detail 读取（原生 liveProcessDetail 策略的安卓映射：仅简洁档关闭）
+    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
     val c = DshTheme.colors
     val shimmer = rememberShimmerAlpha()
     val tint = c.labelSecondary.copy(alpha = shimmer)
+    // 运行态行精确格式（原生 ChatGroupSeat.tsx:114）：`${label} · ${detail}`，分隔符「 · 」
+    //（locale.ts:171 message.turnProcess.separator）；detail 为空时只出 label
+    val title = displayed.label +
+        (if (detailOn && displayed.detail.isNotEmpty()) " · ${displayed.detail}" else "")
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = processActivityIcon(displayed.activity),
@@ -155,7 +179,7 @@ fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = displayed.title,
+            text = title,
             style = MaterialTheme.typography.bodyMedium,
             color = tint,
             maxLines = 1,
@@ -176,9 +200,16 @@ internal fun topProcessActivity(toolNames: List<String>): ProcessActivity {
 }
 
 /**
- * 回合完成折叠组（B3）：折叠行=图标+chevron+标题（「已停止/处理失败/已读取文件并执行了
+ * 回合完成折叠组（B3 + 卡4）：折叠行=图标+chevron+标题（「已停止/处理失败/已读取文件并执行了
  * 命令，用时 X秒」式），点行展开/收起原工具行；aborted/interrupted/error 回合默认展开
  * （对标 ChatGroupSeat alwaysOpen）。展开态按 turn 号 remember，不以内容为 key。
+ * 卡4 对齐点：
+ *  - chevron：原生收起=向下 ChevronDown、展开=向上 ChevronUp（ChatGroupSeat.tsx:121-123），
+ *    不再用右向箭头旋转；chevron 位于活动图标之后（原生 leading 顺序同）；
+ *  - [ChatItem.ProcessGroup.expandable]=false（ui_step_reply_filter=仅摘要）：点行无效，
+ *    只剩 done-title 行、无 chevron；
+ *  - 展开态先补显折进组的助手回复 Text 块（foldedReplies=final 折进来的回复，展开可见
+ *    ——对标原生展开显示全部成员），再列工具行。
  */
 @Composable
 fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier) {
@@ -191,18 +222,21 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 .fillMaxWidth()
                 .height(28.dp)
                 .clip(RoundedCornerShape(DshRadiusSm))
-                .clickable { expanded = !expanded },
+                .clickable(enabled = group.expandable) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(processActivityIcon(activity), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = c.labelTertiary,
-                modifier = Modifier.size(14.dp).rotate(if (expanded) 90f else 0f),
-            )
-            Spacer(Modifier.width(4.dp))
+            if (group.expandable) {
+                Icon(
+                    // 卡4：原生 chevron 方向——收起向下 / 展开向上（ChatGroupSeat.tsx:121-123）
+                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = c.labelTertiary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
             Text(
                 text = group.title,
                 style = MaterialTheme.typography.labelMedium,
@@ -213,6 +247,17 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
             )
         }
         if (expanded) {
+            // 卡4：折进组的助手回复（FinalOnly/Summary 档 foldTurn 搬入）——只补显 Text 块
+            //（reasoning 在原生折叠面同样隐藏，AssistantNodeView.tsx reasoningHidden 口径）
+            group.replies.forEach { reply ->
+                reply.blocks.filterIsInstance<cloud.chii.dshmobile.model.ContentBlock.Text>()
+                    .forEach { block ->
+                        MarkdownText(
+                            text = block.text,
+                            modifier = Modifier.padding(start = 2.dp, top = 4.dp),
+                        )
+                    }
+            }
             group.items.forEach { tr ->
                 ToolResultRow(item = tr, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
             }

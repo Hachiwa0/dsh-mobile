@@ -18,12 +18,14 @@ import cloud.chii.dshmobile.domain.AppError
 import cloud.chii.dshmobile.domain.ApplyResult
 import cloud.chii.dshmobile.domain.addOlder
 import cloud.chii.dshmobile.domain.ChatMeta
+import cloud.chii.dshmobile.domain.CollapseMode
 import cloud.chii.dshmobile.domain.ConnState
 import cloud.chii.dshmobile.domain.ErrKind
 import cloud.chii.dshmobile.domain.ModelSel
 import cloud.chii.dshmobile.domain.OlderState
 import cloud.chii.dshmobile.domain.OutgoingState
 import cloud.chii.dshmobile.domain.Publication
+import cloud.chii.dshmobile.domain.ReplyFilterMode
 import cloud.chii.dshmobile.domain.markSending // 批 3：外迁 Outgoing.kt（extension 需显式导入）
 import cloud.chii.dshmobile.domain.restoreOutgoings // 批 3：外迁 Outgoing.kt（extension 需显式导入）
 import cloud.chii.dshmobile.domain.SendPhase
@@ -67,6 +69,45 @@ import android.graphics.BitmapFactory
  * gateway/screen 经 [StoreContext] 引用；对外仍由 AppViewModel 转发给 UI。
  */
 internal class ChatStore(private val ctx: StoreContext) {
+
+    init {
+        // 卡4（p92-steps）：两个存值设置的接线（折叠决策入参，经 reducer 公开字段传入，
+        // domain 不 import store 层——分层不变）。折叠发生在 reducer（foldTurn），偏好源
+        // 在 UiPrefs，ChatStore 是两者唯一交汇点；collect 常驻 ctx.scope，设置热切换即时生效，
+        // 新 reducer 实例（openStream 装配）在创建处以当前值初始化。
+        ctx.scope.launch {
+            UiPrefs.stepCollapse.collect { mode ->
+                reducer?.collapseMode = when (mode) {
+                    UiPrefs.StepCollapse.Immediate -> CollapseMode.Immediate
+                    UiPrefs.StepCollapse.AfterReply -> CollapseMode.AfterReply
+                    UiPrefs.StepCollapse.Manual -> CollapseMode.Manual
+                }
+            }
+        }
+        ctx.scope.launch {
+            UiPrefs.stepReplyFilter.collect { mode ->
+                reducer?.replyFilter = when (mode) {
+                    UiPrefs.StepReplyFilter.All -> ReplyFilterMode.All
+                    UiPrefs.StepReplyFilter.FinalOnly -> ReplyFilterMode.FinalOnly
+                    UiPrefs.StepReplyFilter.Summary -> ReplyFilterMode.Summary
+                }
+            }
+        }
+    }
+
+    /** ui_step_collapse 存值 → domain 折叠模式（openStream 建 reducer 时同步初始值用）。 */
+    private fun collapseModeOf(mode: UiPrefs.StepCollapse): CollapseMode = when (mode) {
+        UiPrefs.StepCollapse.Immediate -> CollapseMode.Immediate
+        UiPrefs.StepCollapse.AfterReply -> CollapseMode.AfterReply
+        UiPrefs.StepCollapse.Manual -> CollapseMode.Manual
+    }
+
+    /** ui_step_reply_filter 存值 → domain 回复过滤模式。 */
+    private fun replyFilterOf(mode: UiPrefs.StepReplyFilter): ReplyFilterMode = when (mode) {
+        UiPrefs.StepReplyFilter.All -> ReplyFilterMode.All
+        UiPrefs.StepReplyFilter.FinalOnly -> ReplyFilterMode.FinalOnly
+        UiPrefs.StepReplyFilter.Summary -> ReplyFilterMode.Summary
+    }
 
     // ---- 切分后的聊天状态（§5.2）----
     val chatItems = MutableStateFlow<PersistentList<cloud.chii.dshmobile.model.ChatItem>>(persistentListOf())
@@ -447,6 +488,9 @@ internal class ChatStore(private val ctx: StoreContext) {
             reducer?.let { prev -> r.restoreOutgoings(prev.outgoings()) }
             if (gen != streamGen || intentionalClose) return@launch // 装配期间已被关闭/换代 → 放弃
             reducer = r
+            // 卡4：新 reducer 以当前偏好初始化（init 的 collect 只更新已有实例）
+            r.collapseMode = collapseModeOf(UiPrefs.stepCollapse.value)
+            r.replyFilter = replyFilterOf(UiPrefs.stepReplyFilter.value)
             olderState.value = OlderState.Idle // 分页状态以新 follow 的 snapshot 为准
             flushNow()
             val stream = g.openStream(

@@ -145,11 +145,13 @@ fun ComposerDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DockLayout.CAPSULE_GAP_DP.dp, Alignment.CenterHorizontally),
     ) {
+        // 原生 flex 行为：胶囊是 inline-flex 自然宽、max-width:100%，`flex-shrink` 只在真放不下时压缩，
+        // **不按容器均分**。此前给它俩各加 weight(1f) 等于各限 50% 宽，明明有空间也提前出省略号。
         if (actSegments.isNotEmpty()) {
-            ActivityPill(stats, compact, Modifier.weight(1f, fill = false))
+            ActivityPill(stats, compact)
         }
         if (useSegments.isNotEmpty()) {
-            UsagePillView(usage, compact, Modifier.weight(1f, fill = false))
+            UsagePillView(usage, compact)
         }
     }
 }

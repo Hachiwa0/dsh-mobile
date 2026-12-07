@@ -214,11 +214,21 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
     LaunchedEffect(showModelSheet) { if (showModelSheet) vm.loadCatalog() }
 
-    // 跟随策略：用户在底部附近才自动跟随
-    val nearBottom by remember {
+    // 跟随策略：**按到"底"的像素距离判定**，与原生 ScrollFollow.nearBottom 同口径。
+    // 原生 use-scroll-follow.ts：`nearBottom = |floor - top| <= 24`（FOLLOW_THRESHOLD = 24px），
+    // 且每次读者移动都重算 `following = nearBottom(...)` —— 翻回底部就自动重新跟随。
+    // 此前用「最后可见项 index >= total-2」，两个问题：
+    //   1) 最后一条消息很高时，停在它的顶部也算 nearBottom → 自动跟随把你往下拽；
+    //   2) 与"离底部多远"无关，短列表/分页边界会误判。
+    val followThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val nearBottom by remember(followThresholdPx) {
         derivedStateOf {
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
-            last == null || last.index >= listState.layoutInfo.totalItemsCount - 2
+            val info = listState.layoutInfo
+            val lastIndex = info.totalItemsCount - 1
+            val last = info.visibleItemsInfo.lastOrNull()
+            // 末项可见且其底边距视口底 ≤ 24dp 才算"在底部"
+            last != null && last.index == lastIndex &&
+                (last.offset + last.size) <= info.viewportEndOffset + followThresholdPx
         }
     }
     // 0.9.4 弹顶根因修复：following 以会话为 key remember——旧实现跨会话保留旧值，

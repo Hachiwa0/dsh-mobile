@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.9.8（2026-12-07）
+
+真机反馈：简洁档仍能看见推理、自动滚动仍然不跟。两项都回到原生源码逐行对齐。
+
+### 简洁档：推理段进组（此前一直漏的根因）
+
+原生 `conversation-nodes/process-groups.ts:156-163` 是「One Node, two rows」——**同一条 assistant 消息拆两行**：推理段 `pending.push(...)` 进步骤串，回复段 `emit(...)` 站组外。本端 `ChatItem.Assistant` 把两者装在一个节点里整块渲染，所以推理永远在折叠组外。
+
+改成在**投影层**切分（原生也把分组放在投影层，reducer 从不折叠）：
+
+- `ChatNodeFolder.project(items, groupProcess)` 按原生 `rebuild()` 走一遍：推理块摘出作组成员、回复段（去掉推理与 tool-call 块）独立成行、连续成员合成 `pg<turn>`、遇组外行 flush、同回合多段用 `pg<turn>#n`
+- `foldTurn` 收集本回合推理块进组；**纯推理回合也落过程行**（原生 `hasContent` 含 `inlineReasoning`），插入位在本回合第一条助手行之前（`turn-process.ts:337` 的 `controlAnchorSeq - 0.1`）
+- 流式期间 `stepGrouping=collapsed` 不再逐字外露推理段
+
+### 折叠行文案：两层分开
+
+原生折叠行（`TurnProcessNodeView`）只有「已完成 / 已完成，用时 X秒 / 已停止 / 处理失败」；活动摘要是**展开后的组头**（`processTitle`，「已读取文件并执行了命令」）。本端此前把两者拼成一句「已读取文件并执行了命令，用时 4秒」。
+
+### 运行中：一个组、一行实时活动语
+
+运行中的工具行由投影层合成运行组（`closed=false`），组头一行实时活动语 + 扫光；`StreamingTail` 的 `LiveProcessRail` 与它互斥（此前会各出一行）。
+
+### 自动滚动：改成原生的「跟随意图」模型
+
+两处根因：
+1. `following` 由布局派生的 `nearBottom` **无条件覆盖**——内容一长高就判 false，程序化滚动动画进行中也被判 false 并把自身动画取消（`LaunchedEffect` 键变 → 重启），表现为「不跟」；
+2. 跟随触发键只有「节点数 / 末条 key / 流式块长度」，**同一节点内文本变长**（最常见）不改变这些键，根本不触发。
+
+原生口径（`use-scroll-follow.ts:90-95`、`use-chat-reading.ts:159-190`）：只有**读者移动**才重算 `following = nearBottom`，内容增长由 viewport 的 ResizeObserver 触发 `followTail()`。现在：
+
+- 跟随意图只在**滚动停止时按落地位置结算**（≤24dp 视为在底 → 继续跟随；停在中途 → 交出跟随权）
+- 内容增长由布局观察器驱动：仍在跟随且不在底 → 立即贴底（instant，同原生 `followTail` 默认）
+- 翻回底部自动恢复跟随（落地判定覆盖），贴底不会被自身动画取消
+
+### 其它
+
+- `ChatStore` 的 `foldCompletedTurns` 不再硬编码 `true`，按档位取值——「冗长」档真的不折叠
+- 组内成员行：推理成员 detail 跟 `settledReasoningPreview`、工具成员跟 `liveProcessDetail`，两开关不混用
+
+防回退：`ChatNodeFolderComposeTest` 锁住四条规则（推理进组/回复独立成行、纯推理步并组、回复切断组、已折叠回合不重复渲染推理、冗长档不分）。
+
 ## 0.9.7（2026-12-07）
 
 真机截图反馈四项。其中 dock 一条**推翻 0.9.6 的决定**——0.9.6 把等比缩放换成省略号，真机证明是错的。

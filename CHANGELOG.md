@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3（2026-12-07）
+
+原生对齐两批：
+
+- **鲸鱼与工作步骤图标全部替换为原生素材**：删除 Canvas 自绘鲸尾，改用原生 running-whale@2x.png APNG 提取的 60 帧 animation-list（每帧 20ms，14dp 染品牌色）；22 个图标从 Material 近似换成原生 SVG 转制 VectorDrawable（ic_dsh_*，逐条对号 ChatGroupSeat.tsx PROCESS_ICONS 与 TurnTriggerNodeView.tsx TRIGGER_ICONS；命令行/压缩标记按原生用 api-outline）
+- **「深度求索中」行常驻 + 蓝色扫光**：本轮运行期间常驻在内容之下（tail 为空也显示），0.5dp 分隔线 + 28dp 行 + 原生鲸鱼 + 深潜蓝 shimmer 文本（tnum 等宽数字，105° 扫光 1.5s/0.3s delay，对标 TextShimmer）；运行中的步骤标题同款扫光
+- **修复打开会话弹到最顶**：锚定前等列表挂齐，定位后校验 lastVisible 未到底则重试（根因：LazyColumn 未测量行估高偏差）
+
 ## 0.9.2（2026-12-07）
 
 真机反馈四项修复：

@@ -155,8 +155,10 @@ fun installChatNodeRenderers() {
     }
     // tool-call：反馈修复卡 3/B 对齐原生——运行中的工具行呈现为「活动标题 · 实时 detail」
     // （message.stepProcess.* 现在时 + turnProcess.separator「 · 」，简洁档 detail 关闭，
-    // 图标走 ic_dsh_* 映射），不再平铺「bash …」原始行；已完成/失败（含未归属回合的
-    // 遗留行）维持既有 ToolResultRow（状态点+名称+摘要）
+    // 图标走 ic_dsh_* 映射），不再平铺「bash …」原始行；已完成/失败行（含未归属回合的
+    // 遗留行）是过程内容：原生里它们永远是 turn-process 组成员（ChatNodeSeat.tsx
+    // processMember），折叠时整体隐藏——foldCompletedTurns 生效（简洁/标准档）时不再
+    // 渲染独立散行（状态点+bash 之类的绿点行即此泄露口），信息由组标题汇总表达。
     r.register(NodeKeys.TOOL_CALL) { node ->
         val item = payloadOf(node) as ChatItem.ToolResult
         if (item.status == cloud.chii.dshmobile.model.ToolStatus.Running) {
@@ -166,8 +168,6 @@ fun installChatNodeRenderers() {
                 title = cloud.chii.dshmobile.domain.processRunningLabel(act),
                 detail = cloud.chii.dshmobile.domain.liveToolDetail(item.arguments),
             )
-        } else {
-            ToolResultRow(item = item)
         }
     }
     // turn-process：旧分支 ProcessGroupRow(item)（原生 TurnProcessNodeView 对应面）

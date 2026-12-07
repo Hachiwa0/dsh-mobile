@@ -158,6 +158,11 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val subagentChip by vm.subagentChip.collectAsStateWithLifecycle()
     val subagentSheetUi by vm.subagentSheet.collectAsStateWithLifecycle()
     val chatMeta by vm.chatMeta.collectAsStateWithLifecycle()
+    // 反馈修复卡 A（0.9.5）：「深度求索中」固定行状态上提到会话宿主层——独立计时组件
+    // （DeepDivingStatus.kt）挂在 ComposerZone 上方的固定槽位，与消息流（LazyColumn）
+    // 完全两块：不随内容滚动。running 翻转（或切会话）时捕获一次 startTime，同一回合恒定
+    val running = chatMeta.running
+    var runStartMs by remember { mutableStateOf<Long?>(null) }
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -191,6 +196,11 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     // 审查条目9：当前会话 id 作为草稿/附件的状态 key，切会话（抽屉换会话）不串扰、自动清空
     val sessionId = (vm.screen.collectAsStateWithLifecycle().value as? Screen.Chat)?.sessionId
     val pendingImages = remember(sessionId) { mutableStateListOf<PendingImage>() }
+    // 反馈修复卡 A（0.9.5）：「深度求索中」固定行的 startTime——running 翻转（或切会话）
+    // 时捕获一次，同一回合恒定；计时器组件本身挂在 ComposerZone 上方固定槽位
+    LaunchedEffect(running, sessionId) {
+        runStartMs = if (running) System.currentTimeMillis() else null
+    }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) readPickedImage(context, uri, pendingImages, scope) { msg -> vm.chatNotice.value = msg }
     }
@@ -313,6 +323,12 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         onOpenScheduleDrawer = { showScheduleSheet = true; vm.schedule.refresh() },
                         modifier = Modifier.weight(1f),
                     )
+                    // 反馈修复卡 A（0.9.5）：「深度求索中」固定槽位——在消息流之外、
+                    // 输入框上方常驻（running 时），与对话内容滚动无关（对标原生
+                    // RunningStatus 独立计时语义；移动端按用户要求固定不随流滚动）
+                    if (running) {
+                        DeepDivingStatusRow(startTimeMs = runStartMs ?: System.currentTimeMillis())
+                    }
                     ComposerZone(
                         vm = vm,
                         sessionKey = sessionId,
@@ -1035,15 +1051,7 @@ private fun MessageList(
     // 只用 lastOrNull()?.key 会在流式增长（同一 Assistant 项追加内容）时漏跟随；
     // 加载更早是头插，不改变尾部锚点，避免把用户拽回底部
     val tail by tailFlow.collectAsStateWithLifecycle()
-    // 「深度求索中」行常驻条件 = 本轮 running（含 tail 还为空的窗口）；running 低频翻转，在本层 collect
-    val chatRunning by vm.chatMeta.collectAsStateWithLifecycle()
-    val running = chatRunning.running
-    // 反馈修复卡 A：回合开始时刻（独立计时组件的 startTime 入参）——只在 running
-    // false→true 翻转时捕获一次，tail/消息变化不触碰
-    var runStartMs by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(running) {
-        runStartMs = if (running) System.currentTimeMillis() else null
-    }
+    // 0.9.5：「深度求索中」状态已上提至会话宿主层（固定槽位），本组件不再 collect running
     val tailAnchor = nodes.lastOrNull()?.key
     val tailGrowth = tail?.let { t ->
         val last = t.blocks.lastOrNull()
@@ -1161,16 +1169,9 @@ private fun MessageList(
                 ChatNodeRenderers.registry.get(node.kind).Render(node)
             }
             item(key = "tail", contentType = "tail") {
-                Column(Modifier.fillMaxWidth()) {
-                    // 流式内容（活动行 + 各块排空渲染；tail 为空时不占位）
-                    StreamingTail(tailFlow)
-                    // 反馈修复卡 A：「深度求索中」= 独立计时组件（DeepDivingStatus.kt），
-                    // 挂载条件只看会话运行中（tail 为空也显示），与 tail 内容渲染解耦；
-                    // startTime 在 running 翻转时捕获一次（startAtMs），同一回合恒定
-                    if (running) {
-                        DeepDivingStatusRow(startTimeMs = runStartMs ?: System.currentTimeMillis())
-                    }
-                }
+                // 0.9.5：流式内容留在列表尾槽；「深度求索中」已上移至 ComposerZone
+                // 上方固定槽位（与消息流解耦、不随内容滚动），此处不再挂载
+                StreamingTail(tailFlow)
             }
         }
     }

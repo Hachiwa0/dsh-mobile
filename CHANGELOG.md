@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.6（2026-12-07）
+
+原生视觉四项修复（全部回到原生源码取值，不再转抄规格文档）：
+
+- **输入框下方 dock 不再缩放**：原生 `StatsPills.module.css` 没有等比缩小机制——字号 12px、图标 14×14 恒定，溢出交给 `text-overflow: ellipsis`。删掉本端自制的一套缩放（12→10sp / 16→12dp）与手写字符宽度估算表；常量改回原生值（图标 14、图标-文字 6、胶囊间距 12、段间距 6），胶囊补 22dp 固定高与 8dp 圆角。解决高度不齐、窄屏裁字、缩放观感不对三个同源问题
+- **token 用量图标改用原生素材**：`IconDatabaseOutlineRegular` 是数据库圆柱，Material 的 `Storage` 是硬盘方块，形状不同。从原生图标注册表取 `database-outline` / `gauge-outline` 的 path 转制 `ic_dsh_database.xml` / `ic_dsh_gauge.xml`，并删除 `IconMap` 里两条错误映射、留注释禁止回加。同步更正 `native-ui-spec` 里那行错误映射
+- **简洁档不再泄漏过程内容**：新增 `PresentationPolicy`，逐字段照抄原生 `presentation-policy.ts` 的四个开关（foldCompletedTurns / stepGrouping / liveProcessDetail / settledReasoningPreview），补上原本缺失的第四档「冗长」。堵住两处泄漏——分组标题的 detail 此前无条件拼接、推理行首行预览此前无门控。成员行 detail 可见性改由调用方显式传入（工具行跟 liveProcessDetail、推理行跟 settledReasoningPreview，是两个不同开关）
+- **小鲸鱼归位**：深潜行补 24dp 横向内边距（原生窄屏 `8px + 16px`）并把鲸鱼包进 16×16 居中盒，左边缘与上方进程行图标同一条竖线；转录区 `contentPadding` 同步 16→24dp。三值收进 `design/DshLayout.kt` 并注明原生出处
+
+防回退：`StatsDockLayoutTest` 重写为常量守卫（锁死 12sp / 14dp / 22dp / 12-6-6 gap），任何重新引入缩放的改动会先在这里变红。
+
 ## 0.9.5（2026-12-07）
 
 - **「深度求索中」真正固定**：从消息流尾槽移到输入框上方固定槽位——与对话内容是两块，不随消息滚动（独立计时器语义不变）

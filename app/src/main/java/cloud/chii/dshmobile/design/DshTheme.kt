@@ -59,6 +59,13 @@ data class DshColors(
     val textTertiary: Color = labelTertiary,
     val codeBg: Color = inlineCodeBg,
     val danger: Color = error,
+    // ---- 深潜蓝（对标原生 --dsw-alias-label-deep-diving / -shimmer，design-platform.css
+    //      :251-252 亮色 / :403-404 暗色）：「深度求索中」运行状态行文本与 shimmer 高亮 ----
+    val deepDiving: Color = Color(0xFF345EBA),
+    val deepDivingShimmer: Color = Color(0xFF243D80),
+    // ---- 中性 shimmer 高亮（对标 --dsw-alias-label-shimmer：亮 rgb(0,0,0) 30% /
+    //      暗 rgb(255,255,255) 45%）：活动步骤标题扫光用 ----
+    val labelShimmer: Color = Color(0x4D000000),
 ) {
     companion object {
         /** 浅色：§6.2 Light 列 */
@@ -78,6 +85,8 @@ data class DshColors(
             brand = Color(0xFF4D6BFE), brandPressed = Color(0xFF3964FE),
             surface = Color(0xFFF7F8FA), surfaceElevated = Color(0xFFFFFFFF),
             codeBg = Color(0xFFF6F7F9),
+            deepDiving = Color(0xFF345EBA), deepDivingShimmer = Color(0xFF243D80), // 原生亮色 rgb(52,94,186) / rgb(36,61,128)
+            labelShimmer = Color(0x4D000000),
         )
         /** 深色：§6.2 Dark 列（danger/success/warn 同色提亮） */
         val Dark = DshColors(
@@ -96,6 +105,8 @@ data class DshColors(
             brand = Color(0xFF6799FE), brandPressed = Color(0xFF7FA8FF),
             surface = Color(0xFF17191E), surfaceElevated = Color(0xFF1E2128),
             codeBg = Color(0xFF14161A),
+            deepDiving = Color(0xFF7A9ADE), deepDivingShimmer = Color(0xFF8ABCFF), // 原生暗色 rgb(125,154,222) / rgb(138,188,254)
+            labelShimmer = Color(0x73FFFFFF),
         )
     }
 }

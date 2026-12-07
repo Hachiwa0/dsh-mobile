@@ -1,8 +1,5 @@
 package cloud.chii.dshmobile.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import cloud.chii.dshmobile.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,18 +82,13 @@ private fun rememberStableLiveProcess(desired: LiveProcess): LiveProcess {
     return displayed
 }
 
-/** shimmer 透明度（0.35↔1.0，650ms 线性循环）：Animatable+LaunchedEffect，不用 infiniteTransition。 */
+/**
+ * 活动标题 shimmer（对标原生 ProcessGroupHeader 的 TextShimmer）：
+ * 高亮色用主题默认 --dsw-alias-label-shimmer（DshColors.labelShimmer，中性灰），
+ * 标题颜色继承（非蓝色）；扫光式动画统一由 ShimmerText 实现，不再用 alpha 呼吸。
+ */
 @Composable
-private fun rememberShimmerAlpha(): Float {
-    val alpha = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            alpha.animateTo(0.35f, tween(durationMillis = 650, easing = LinearEasing))
-            alpha.animateTo(1f, tween(durationMillis = 650, easing = LinearEasing))
-        }
-    }
-    return alpha.value
-}
+private fun rememberShimmerHighlight(): Color = DshTheme.colors.labelShimmer
 
 /**
  * 活动类别 → 14dp 图标（逐条对照原生 PROCESS_ICONS，ChatGroupSeat.tsx:38-54；
@@ -144,8 +137,8 @@ fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
     // ui_step_detail 读取（原生 liveProcessDetail 策略的安卓映射：仅简洁档关闭）
     val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
     val c = DshTheme.colors
-    val shimmer = rememberShimmerAlpha()
-    val tint = c.labelSecondary.copy(alpha = shimmer)
+    val shimmer = rememberShimmerHighlight()
+    val tint = c.labelSecondary
     // 运行态行精确格式（原生 ChatGroupSeat.tsx:114）：`${label} · ${detail}`，分隔符「 · 」
     //（locale.ts:171 message.turnProcess.separator）；detail 为空时只出 label
     val title = displayed.label +
@@ -158,12 +151,14 @@ fun LiveProcessRail(tail: TailState, modifier: Modifier = Modifier) {
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(
+        // 运行中步骤标题套扫光 shimmer（对标 ChatGroupSeat.tsx:125-127 的 TextShimmer；
+        // 标题继承中性色、高亮为主题默认中性灰）
+        ShimmerText(
             text = title,
+            base = tint,
+            highlight = shimmer,
+            active = true,
             style = MaterialTheme.typography.bodyMedium,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
     }
@@ -295,14 +290,13 @@ fun CommandRowView(item: ChatItem.CommandRow, modifier: Modifier = Modifier) {
                 else -> "命令失败"
             }
             if (item.running) {
-                // shimmer 运行态（对标 CompactionCommandCard 的 TextShimmer）
-                val shimmer = rememberShimmerAlpha()
-                Text(
+                // shimmer 运行态（对标 CompactionCommandCard 的 TextShimmer，扫光式）
+                ShimmerText(
                     text = statusText,
+                    base = c.labelSecondary,
+                    highlight = c.labelShimmer,
+                    active = true,
                     style = MaterialTheme.typography.bodySmall,
-                    color = c.labelSecondary.copy(alpha = shimmer),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             } else {

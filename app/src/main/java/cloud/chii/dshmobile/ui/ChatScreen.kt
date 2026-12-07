@@ -111,6 +111,7 @@ import cloud.chii.dshmobile.ui.components.ContextMeter
 import cloud.chii.dshmobile.ui.components.GlmDialogRows
 import cloud.chii.dshmobile.ui.components.GoalBar
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
+import cloud.chii.dshmobile.ui.components.ShimmerText
 import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.QueueDock
@@ -1011,6 +1012,9 @@ private fun MessageList(
     // 只用 lastOrNull()?.key 会在流式增长（同一 Assistant 项追加内容）时漏跟随；
     // 加载更早是头插，不改变尾部锚点，避免把用户拽回底部
     val tail by tailFlow.collectAsStateWithLifecycle()
+    // 「深度求索中」行常驻条件 = 本轮 running（含 tail 还为空的窗口）；running 低频翻转，在本层 collect
+    val chatRunning by vm.chatMeta.collectAsStateWithLifecycle()
+    val running = chatRunning.running
     val tailAnchor = nodes.lastOrNull()?.key
     val tailGrowth = tail?.let { t ->
         val last = t.blocks.lastOrNull()
@@ -1029,14 +1033,32 @@ private fun MessageList(
         kotlinx.coroutines.delay(120) // 每帧重启，只有值稳定后才提交并触发下方锚定
         settledIme = imeBottom
     }
-    // 列表结构 = older 行 + nodes + tail 行 → 尾部索引为 nodes.size + 1；目标恒为最后一个 item
+    // 列表结构 = older 行 + nodes + tail 行 → 尾部索引为 nodes.size + 1；目标恒为最后一个 item。
+    // 跳顶 bug 根因：LazyColumn 有大量未测量行高时，scrollToItem 按平均估高跳转，
+    // 估高偏差会落在列表顶部（表现为「点开对话框弹到最上面」）。
+    // 对策（定位后校验+重试）：锚定前先等列表 item 全部挂齐（totalItemsCount == nodes.size + 2，
+    // 含 older 行与 tail 行），再 scrollToItem 后逐次校验「最后一项已可见」，未见底则以 60ms
+    // delay 等一帧布局落地后重跳（项目帧纪律：不用 withFrameNanos，用 delay），最多 10 次。
     LaunchedEffect(tailAnchor, tailGrowth, following, settledIme) {
         if (following && nodes.isNotEmpty() && imeBottom == settledIme) {
-            val index = nodes.size + 1
             if (!anchored) {
-                listState.scrollToItem(index) // 首次定位：不动画，避免长列表滚动动画穿屏
+                val index = nodes.size + 1
+                // 等列表挂全再开始锚定，避免 item 未齐时按旧结构估高跳错
+                var wait = 0
+                while (listState.layoutInfo.totalItemsCount != nodes.size + 2 && wait++ < 50) {
+                    kotlinx.coroutines.delay(20)
+                }
                 anchored = true
+                var tries = 0
+                while (tries++ < 10) {
+                    listState.scrollToItem(index)
+                    kotlinx.coroutines.delay(60) // 等一帧布局落地（项目帧纪律：不用 withFrameNanos，用 delay）
+                    val li = listState.layoutInfo
+                    val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
+                }
             } else {
+                val index = nodes.size + 1
                 listState.animateScrollToItem(index)
             }
         }
@@ -1107,7 +1129,7 @@ private fun MessageList(
                 ChatNodeRenderers.registry.get(node.kind).Render(node)
             }
             item(key = "tail", contentType = "tail") {
-                StreamingTail(tailFlow)
+                StreamingTail(tailFlow, running = running)
             }
         }
     }
@@ -1157,9 +1179,25 @@ private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) 
  * B6：底部「深度求索中 · Xs」运行计时（对标 chat.deepDiving，每秒跳动用本地 tick，不动帧管线）。
  */
 @Composable
-private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
+private fun StreamingTail(tailFlow: StateFlow<TailState?>, running: Boolean) {
     val tail by tailFlow.collectAsStateWithLifecycle()
-    val t = tail ?: return
+    val t = tail ?: run {
+        // 「深度求索中」行本轮运行期间常驻（对标原生 ChatFlow.tsx:96：running 即挂
+        // RunningStatus，含还没吐第一个 token 的窗口，tail 为空也要显示）
+        if (running) {
+            var startMs by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) { startMs = System.currentTimeMillis() }
+            var elapsedSeconds by remember { mutableStateOf(0L) }
+            LaunchedEffect(Unit) {
+                while (isActive) {
+                    kotlinx.coroutines.delay(1000)
+                    elapsedSeconds = (System.currentTimeMillis() - startMs) / 1000
+                }
+            }
+            DeepDivingStatusRow(elapsedSeconds)
+        }
+        return
+    }
     val c = DshTheme.colors
 
     // 排空状态：每块的已显示长度 + 快照状态计数（驱动重组）；跨 effect 重启保留
@@ -1227,23 +1265,51 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
                     )
             }
         }
-        // B6：「深度求索中」+ 运行超 1s 追加「 · Xs」（elapsedSeconds 驱动每秒重组）；
-        // C2b：前缀 Psychology 16dp（native 思考状态图标），颜色跟随 tertiary 文本
-        if (t.runningSinceMs != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 6.dp),
-            ) {
-                // B6（用户指认补齐）：蓝色 running-whale 逐帧动画（原生 RunningWhaleTail.tsx 同款，14px）
-                cloud.chii.dshmobile.ui.components.RunningWhale(color = c.brand)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号
-                    text = "深度求索中" + if (elapsedSeconds >= 1) "，用时 ${formatElapsed(elapsedSeconds)} ···" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.labelTertiary,
-                )
-            }
+        // 「深度求索中」运行状态行（对标原生 RunningStatus + ChatView.module.css:218-285）：
+        // 上缘 0.5dp 分隔线（opacity 渐显），行内容 = 鲸鱼图标(14dp) + 6dp + shimmer 文本；
+        // 本轮运行期间常驻（running 即显示，turn-tail 动作行出现后随本组件让位）
+        if (running) {
+            DeepDivingStatusRow(elapsedSeconds)
+        }
+    }
+}
+
+/**
+ * 「深度求索中」行：顶部 0.5dp 分隔线 + 4dp 间距 + Row(高 28dp)：RunningWhale(染深潜蓝)
+ * + 6dp + ShimmerText。颜色对标原生 token --dsw-alias-label-deep-diving /
+ * -shimmer（DshColors.deepDiving / deepDivingShimmer）；数字用 tnum 等宽
+ * （font-variant-numeric: tabular-nums 的 Android 映射）。
+ */
+@Composable
+private fun DeepDivingStatusRow(elapsedSeconds: Long) {
+    val c = DshTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        // 0.5px 分隔线（ChatView.module.css color-mix border 75% 的近似）
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(28.dp),
+        ) {
+            // 原生鲸鱼图标 14px，染深潜蓝
+            cloud.chii.dshmobile.ui.components.RunningWhale(color = c.deepDiving)
+            Spacer(Modifier.width(6.dp))
+            ShimmerText(
+                // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号
+                text = "深度求索中" + if (elapsedSeconds >= 1) "，用时 ${formatElapsed(elapsedSeconds)} ···" else "",
+                base = c.deepDiving,
+                highlight = c.deepDivingShimmer,
+                active = true,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    // tabular-nums：用时数字每秒跳动时宽度不变
+                    fontFeatureSettings = "tnum",
+                ),
+            )
         }
     }
 }

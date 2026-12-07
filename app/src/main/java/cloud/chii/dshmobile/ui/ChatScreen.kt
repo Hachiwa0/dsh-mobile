@@ -1227,12 +1227,25 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "深度求索中" + if (elapsedSeconds >= 1) " · ${elapsedSeconds}s" else "",
+                    // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号
+                    text = "深度求索中" + if (elapsedSeconds >= 1) "，用时 ${formatElapsed(elapsedSeconds)} ···" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.labelTertiary,
                 )
             }
         }
+    }
+}
+
+/** B6 计时格式化：h/m/s 三段（3分34秒；不足 1 分只给秒；超 1 小时带「时」段）。 */
+internal fun formatElapsed(totalSeconds: Long): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val sec = totalSeconds % 60
+    return buildString {
+        if (h > 0) append("${h}时")
+        if (h > 0 || m > 0) append("${m}分")
+        append("${sec}秒")
     }
 }
 

@@ -151,7 +151,10 @@ fun installChatNodeRenderers() {
         val item = payloadOf(node) as ChatItem.Assistant
         Column(modifier = Modifier.fillMaxWidth()) {
             AssistantBlock(blocks = item.blocks, streaming = item.streaming)
-            if (!item.streaming) AssistantActionsBar(item)
+            // 原生 hasAssistantReplyContent 门控：只有"带回复正文"的 assistant 消息才有动作栏。
+            // 此前对每个非 streaming 节点都渲染，导致大量只有推理/工具调用、没有正文的步骤
+            // 各挂一排「复制 赞 踩 分支」——简洁档下尤其刺眼（截图反馈）。
+            if (!item.streaming && hasReplyContent(item.blocks)) AssistantActionsBar(item)
         }
     }
     // tool-call：反馈修复卡 3/B 对齐原生——运行中的工具行呈现为「活动标题 · 实时 detail」
@@ -220,10 +223,12 @@ fun installChatNodeRenderers() {
     r.register(NodeKeys.MODEL_RETRY) { node ->
         RetryCardView(payloadOf(node) as ChatItem.RetryCard)
     }
-    // job（A2.2 实卡：状态点 + 时长 + 终态 + 停止 + 输出面板，交互经宿主口）
-    r.register(NodeKeys.JOB) { node ->
-        JobCardView(payloadOf(node) as ChatItem.JobCard)
-    }
+    // job：**不在 transcript 渲染**。
+    // 原生客户端不消费 job/registered|job/settled 事件（dsh-client-*/src 全仓无消费者），
+    // 后台任务只出现在顶栏 job 控件 + jobs 面板里；本端已有 JobsSheet 承担该入口。
+    // 此前每个 job 事件都在消息流里落一张「cd … exit 0 · 0s / 展开输出」卡，
+    // 一步一个、零信息量（截图反馈）。数据仍由 reducer 折叠进 JobsPanel，只是不占 transcript。
+    r.register(NodeKeys.JOB) { _ -> }
     // schedule（A2.4 实卡：规则摘要 + 状态 + 下次触发，点开跳抽屉）
     r.register(NodeKeys.SCHEDULE) { node ->
         ScheduleCardView(payloadOf(node) as ChatItem.ScheduleCard)
@@ -576,3 +581,12 @@ private fun presentationPolicyOf(
     mode: cloud.chii.dshmobile.store.UiPrefs.StepDetail,
 ): cloud.chii.dshmobile.store.PresentationPolicy =
     cloud.chii.dshmobile.store.presentationPolicyOf(mode)
+
+/**
+ * 「有回复正文」判定——对标原生 `hasAssistantReplyContent`（`contract/assistant-content.ts`）。
+ *
+ * 只有含非空 Text 块的 assistant 消息才算"回复"，才配拥有动作栏；
+ * 纯推理 / 纯工具调用的步骤不算。原生据此把动作栏挂在回复上，而不是每个 step 上。
+ */
+internal fun hasReplyContent(blocks: List<cloud.chii.dshmobile.model.ContentBlock>): Boolean =
+    blocks.any { it is cloud.chii.dshmobile.model.ContentBlock.Text && it.text.isNotBlank() }

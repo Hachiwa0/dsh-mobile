@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.7（2026-12-07）
+
+真机截图反馈四项。其中 dock 一条**推翻 0.9.6 的决定**——0.9.6 把等比缩放换成省略号，真机证明是错的。
+
+- **dock 恢复缩放，但改成实测宽度**：0.9.6 判断「原生只靠 `text-overflow: ellipsis`、没有缩放机制」这一半对——原生确实不缩放，但它有 CSS 省略号，本端 `Text` 的省略号在窄屏上观感更糟（切掉半个统计项）且会把两段信息压成「to…」。改回缩放，同时修掉 0.9.5 那版缩放失效的根因：旧版用手写字符宽度系数（CJK 1.0em / ASCII 0.62em）估算，且设 10sp / 12dp 下限，估算偏低又缩不下去。新版用 `TextMeasurer` 按当前字号**实测**每段文字宽度，`scale = min(1, 可用宽 / 实测宽)`，上限 1、**无下限**；字号、图标边长、图标-文字间距、段间距、胶囊内边距、胶囊高度全部按 scale 等比派生（`DockMetrics.of(scale)`），缩完必然放得下。省略号只作兜底
+- **dock 胶囊宽度不再均分半屏**：上一版给两胶囊各加 `weight(1f)` 等于各限 50% 宽，明明有空间也提前出省略号；改为自然宽 + 单一缩放系数
+- **会话列表组内按时间倒序**：原生 `tree.ts` 的 `orderByRecency` 为 `updatedAt` 降序、同值按 `sessionId` 升序；`sectionMembers` 只是把置顶行提到本组前面，**置顶区内部仍保持时间序**（原生注释 "pinned rows lead the section in the local order"）。本端此前沿用手动顺位再做一次稳定分割，服务端手动序与时间序不一致时抽屉就不像按时间排。改为组内时间倒序 → 置顶优先（两区各自仍按时间）
+- **滚动跟随改像素判定**：原生 `use-scroll-follow.ts` 用像素距离——`nearBottom = |floor - top| <= FOLLOW_THRESHOLD(24px)`，且读者每次移动都重算 `following = nearBottom(...)`，所以翻回底部会自动重新跟随。本端原用「最后可见项 index >= total-2」：末条消息很高时停在它**顶部**也判为 nearBottom，会自动把用户往下拽。改为「末项可见且其底边距视口底 <= 24dp」
+- **简洁档去噪两项**：job 卡移出消息流（全仓 `dsh-client-*/src` 无任何包消费 `job/registered` / `job/settled`，后台任务只在顶栏 job 控件与 jobs 面板出现；数据仍由 reducer 收进 JobsPanel，入口沿用 JobsSheet）；动作栏按原生 `hasAssistantReplyContent` 门控——至少一个非空 Text 块才渲染，只有推理/工具调用的步骤不再各挂一排「复制 赞 踩 分支」
+
 ## 0.9.6（2026-12-07）
 
 原生视觉四项修复（全部回到原生源码取值，不再转抄规格文档）：

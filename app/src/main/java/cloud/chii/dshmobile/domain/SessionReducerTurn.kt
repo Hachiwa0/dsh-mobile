@@ -142,9 +142,12 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         durationMs = durationMs,
         items = folded,
         replies = toFold,
-        // Manual 档回合末折叠保留展开（组头=手动折叠按钮）；Immediate 档步进折叠收组
+        // Manual 档回合末折叠保留展开（组头=手动折叠按钮）；Immediate 档步进折叠收组；
+        // 反馈修复卡 3：foldCompletedTurns=true（简洁/标准/详细档）时已完成回合强制收起
+        // ——成员行整体隐藏，Manual 的「保留展开」让位（原生 presentation-policy 口径）。
+        // aborted/interrupted/error 回合维持默认展开（对标 ChatGroupSeat alwaysOpen）。
         autoExpand = (reason == "aborted" || reason == "interrupted" || reason == "error") ||
-            (reason != null && collapseMode == CollapseMode.Manual),
+            (reason != null && collapseMode == CollapseMode.Manual && !foldCompletedTurns),
         expandable = replyFilter != ReplyFilterMode.Summary,
     )
     _items = _items.mutate { list ->

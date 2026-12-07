@@ -152,11 +152,13 @@ class GoldenReplayTest {
         name: String,
         collapseMode: cloud.chii.dshmobile.domain.CollapseMode? = null,
         replyFilter: cloud.chii.dshmobile.domain.ReplyFilterMode? = null,
+        foldCompletedTurns: Boolean = true,
     ): Replay {
         val r = SessionReducer("golden-$name")
         // 卡4：两个存值设置的折叠决策入参（ChatStore 接线后经同名字段传入，同口径直测）
         collapseMode?.let { r.collapseMode = it }
         replyFilter?.let { r.replyFilter = it }
+        r.foldCompletedTurns = foldCompletedTurns
         val eventTypes = linkedSetOf<String>()
         val chunkTypes = linkedSetOf<String>()
         val streamFrameTypes = linkedSetOf<String>()
@@ -377,10 +379,20 @@ class GoldenReplayTest {
      */
     @Test
     fun `手动档回合结束后组保留展开`() {
+        // 反馈修复卡 3：foldCompletedTurns=true（默认，简洁/标准/详细档的原生口径）时，
+        // 已完成回合强制收起——Manual 的「保留展开」让位（成员行整体隐藏）。
         val rp = replay("public-deflate-tool-follow.jsonl", collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Manual)
         val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
-        assertTrue("手动档组应保留展开（autoExpand）", group.autoExpand)
+        assertFalse("foldCompletedTurns=true → 已完成组应收起", group.autoExpand)
         assertEquals("组内工具行不变", 1, group.items.size)
+        // foldCompletedTurns=false（原生 verbose 口径，安卓暂无对应档）→ Manual 保留展开
+        val rpKeep = replay(
+            "public-deflate-tool-follow.jsonl",
+            collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Manual,
+            foldCompletedTurns = false,
+        )
+        val groupKeep = rpKeep.items.filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertTrue("foldCompletedTurns=false → 手动档组保留展开（autoExpand）", groupKeep.autoExpand)
     }
 
     /**

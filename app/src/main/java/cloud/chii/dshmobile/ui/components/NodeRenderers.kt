@@ -153,9 +153,22 @@ fun installChatNodeRenderers() {
             if (!item.streaming) AssistantActionsBar(item)
         }
     }
-    // tool-call：旧分支 ToolResultRow(item)
+    // tool-call：反馈修复卡 3/B 对齐原生——运行中的工具行呈现为「活动标题 · 实时 detail」
+    // （message.stepProcess.* 现在时 + turnProcess.separator「 · 」，简洁档 detail 关闭，
+    // 图标走 ic_dsh_* 映射），不再平铺「bash …」原始行；已完成/失败（含未归属回合的
+    // 遗留行）维持既有 ToolResultRow（状态点+名称+摘要）
     r.register(NodeKeys.TOOL_CALL) { node ->
-        ToolResultRow(item = payloadOf(node) as ChatItem.ToolResult)
+        val item = payloadOf(node) as ChatItem.ToolResult
+        if (item.status == cloud.chii.dshmobile.model.ToolStatus.Running) {
+            val act = cloud.chii.dshmobile.domain.processActivityOf(item.name)
+            ProcessMemberRow(
+                iconRes = processActivityIcon(act),
+                title = cloud.chii.dshmobile.domain.processRunningLabel(act),
+                detail = cloud.chii.dshmobile.domain.liveToolDetail(item.arguments),
+            )
+        } else {
+            ToolResultRow(item = item)
+        }
     }
     // turn-process：旧分支 ProcessGroupRow(item)（原生 TurnProcessNodeView 对应面）
     r.register(NodeKeys.PROCESS_GROUP) { node ->

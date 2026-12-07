@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.4（2026-12-07）
+
+真机反馈四项修复 + 原生对齐两批：
+
+- **修复打开会话仍弹到最顶**：根因不在 scrollToItem 估高，而在跟随门禁——`following` 跨会话保留旧值且锚定前 nearBottom 瞬时判定会把它拉成 false，锚定 effect 永不执行。修法：following 以会话为 key 重置为 true、锚定 effect 键入 sessionKey、锚定落地（onAnchorDone）前不启用 nearBottom 跟随判定、锚定分支不受 following 门禁
+- **修复底缘小元件被手势条裁切**：Scaffold contentWindowInsets 清零，composer 区显式 `navigationBarsPadding().imePadding()`（navbar 先消费、ime 只补差值），胶囊与「深度求索中」行完整可见
+- **简洁/标准模式已完成回合过程行整体隐藏**（对标 presentation-policy.ts）：reducer 新增 foldCompletedTurns（覆盖 Manual 保留展开）；运行中工具不再平铺「bash …」原始行，统一为「活动标题 · 实时 detail」行（简洁档 detail 关闭）；组展开态成员行=图标+标题+「 · 」+次要色 detail（推理成员=「思考」+think 图标）；展开态组标题切换现在时活动语
+- **发送键改原生素材**：发送态用原生 send-outline 转制 ic_dsh_send（14dp），停止态用 Material Stop 图标（原生无专用停止素材）
+- **「深度求索中」重构为独立计时组件**（对标原生 RunningStatus "clock isolated from the transcript's render cycle"）：新文件 ui/DeepDivingStatus.kt，内部自持时钟（只依赖 startTime），挂载条件只看会话运行中，与 tail/消息重组完全解耦，tail 为空也显示且首 token 到达不再重置计时
+
 ## 0.9.3（2026-12-07）
 
 原生对齐两批：

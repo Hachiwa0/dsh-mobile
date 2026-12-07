@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +56,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import cloud.chii.dshmobile.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -429,7 +432,7 @@ private fun SendButtonQuad(
     }
 }
 
-/** 发送视觉（C5）：30dp 圆、enabled=brand 填充 + 白纸飞机 16dp；disabled=透明底 + tertiary 描边。 */
+/** 发送视觉（C5）：30dp 圆、enabled=brand 填充 + 原生 send-outline（ic_dsh_send）14dp；disabled=透明底 + tertiary 描边。 */
 @Composable
 private fun SendVisual(enabled: Boolean) {
     val c = DshTheme.colors
@@ -448,15 +451,17 @@ private fun SendVisual(enabled: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = DshIcons.Send,
+            // 原生发送键图标 = send-outline（@deepseek-ai/dsh-client-ui-primitives 转制
+            // ic_dsh_send，16dp viewport，原生使用 14dp）；不再用 Material Send 近似
+            painter = painterResource(R.drawable.ic_dsh_send),
             contentDescription = null,
             tint = if (enabled) c.onBrandPrimary else c.labelTertiary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(14.dp),
         )
     }
 }
 
-/** 停止视觉（C5）：30dp 深色圆 + 10dp 圆角方块（native 停止是方形 stop）。 */
+/** 停止视觉（C5）：30dp 深色圆 + Material Stop 图标 10dp（原生无专用停止键素材）。 */
 @Composable
 private fun StopVisual() {
     val c = DshTheme.colors
@@ -467,7 +472,13 @@ private fun StopVisual() {
             .background(c.labelPrimary), // 深色圆（深浅主题自适应反转）
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.bgLayer))
+        // 原生无专用停止键素材 → Material 现成 Stop 图标（10dp），替代自绘圆角方块
+        Icon(
+            imageVector = Icons.Filled.Stop,
+            contentDescription = null,
+            tint = c.bgLayer,
+            modifier = Modifier.size(10.dp),
+        )
     }
 }
 

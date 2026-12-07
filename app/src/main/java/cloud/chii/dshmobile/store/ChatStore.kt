@@ -93,6 +93,14 @@ internal class ChatStore(private val ctx: StoreContext) {
                 }
             }
         }
+        ctx.scope.launch {
+            // 反馈修复卡 3（对标原生 presentation-policy.ts 四档映射）：
+            // 简洁 compact / 标准 standard → foldCompletedTurns=true（已完成回合过程行
+            // 整体收进 turn-process 组隐藏）；详细 detailed → stepGrouping='history'，
+            // 历史回合仍折叠。verbose（foldCompletedTurns=false）安卓暂无对应档，
+            // 三档均折叠——此 collect 是档位→折叠策略的唯一交汇点。
+            UiPrefs.stepDetail.collect { reducer?.foldCompletedTurns = true }
+        }
     }
 
     /** ui_step_collapse 存值 → domain 折叠模式（openStream 建 reducer 时同步初始值用）。 */

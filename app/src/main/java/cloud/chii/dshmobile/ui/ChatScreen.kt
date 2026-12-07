@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
@@ -111,7 +112,6 @@ import cloud.chii.dshmobile.ui.components.ContextMeter
 import cloud.chii.dshmobile.ui.components.GlmDialogRows
 import cloud.chii.dshmobile.ui.components.GoalBar
 import cloud.chii.dshmobile.ui.components.LiveProcessRail
-import cloud.chii.dshmobile.ui.components.ShimmerText
 import cloud.chii.dshmobile.ui.components.LocalChatNodeHost
 import cloud.chii.dshmobile.ui.components.PermissionPillState
 import cloud.chii.dshmobile.ui.components.QueueDock
@@ -210,7 +210,13 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             last == null || last.index >= listState.layoutInfo.totalItemsCount - 2
         }
     }
-    val following = remember { mutableStateOf(true) }
+    // 0.9.4 弹顶根因修复：following 以会话为 key remember——旧实现跨会话保留旧值，
+    // 上一会话停在非底部时 nearBottom(旧 layoutInfo)=false → following=false，
+    // 新会话打开后 MessageList 锚定 LaunchedEffect 被 following 门禁挡住不执行 → 停在最顶。
+    val following = remember(sessionId) { mutableStateOf(true) }
+    // 锚定完成标记：锚定落地前不启用 nearBottom 跟随判定（新会话 layoutInfo 未挂齐时
+    // 的瞬时判定会把 following 拉成 false，同样造成弹顶）
+    var anchoredOnce = remember { mutableStateOf(false) }
     // C7：IME 动画期间列表被压缩，nearBottom 瞬时抖动会把 following 拉成 false（跳顶根源之一）——
     // inset 值 120ms 不变（动画已稳定）才更新 following；动画结束由 settledIme 变化触发补判
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -220,7 +226,9 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         settledImeBottom = imeBottom
     }
     LaunchedEffect(nearBottom, settledImeBottom) {
-        if (imeBottom == settledImeBottom) following.value = nearBottom
+        // 锚定未落地前跟随值恒为 true（首次定位由 MessageList 的锚定 effect 负责，
+        // 不受未挂齐 layoutInfo 的 nearBottom 瞬时判定干扰）
+        if (anchoredOnce.value && imeBottom == settledImeBottom) following.value = nearBottom
     }
 
     // BackHandler（结构重构）：抽屉开 → 关抽屉；子智能体只读视图的返回由 MainActivity 处理；
@@ -257,6 +265,11 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = c.bgBase,
+            // 0.9.4 底缘裁切修复：不再依赖 Scaffold 默认 systemBars 注入（部分机型/版本下
+            // 与子级 imePadding 叠加行为不确定，底部小元件/深潜行被手势条区域裁掉）——
+            // contentWindowInsets 清零，底部 inset 由 ComposerZone 显式
+            // navigationBarsPadding().imePadding() 消费（含手势条区域）
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 Column {
@@ -295,6 +308,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         listState = listState,
                         sessionKey = sessionId,
                         following = following.value,
+                        onAnchorDone = { anchoredOnce.value = true },
                         // A2.4：SCHEDULE 卡宿主口 → schedule 抽屉（与顶栏入口同一状态/刷新口径）
                         onOpenScheduleDrawer = { showScheduleSheet = true; vm.schedule.refresh() },
                         modifier = Modifier.weight(1f),
@@ -499,7 +513,15 @@ private fun ComposerZone(
     val currentTodos by vm.currentTodos.collectAsStateWithLifecycle()
     val currentGoal by vm.currentGoal.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxWidth()) {
+    // 0.9.4 底缘裁切修复：composer 区整列显式消费 navigationBars（含手势条区域）后 ime；
+    // navigationBars 先消费 → imePadding 只补 (ime - navbar)，键盘收起只留导航条高度，
+    // 子级既有的 imePadding 因 inset 已消费变为 no-op，不再双重叠加
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
         // 任务 3.5：composer 上方栈式容器，三 slot 齐挂，栈序定死 Todo→Goal→Queue
         ComposerStack(
             todoDock = { TodoDock(todos = currentTodos) },
@@ -997,13 +1019,14 @@ private fun MessageList(
     listState: androidx.compose.foundation.lazy.LazyListState,
     sessionKey: String?, // 审查条目10：会话标识，用于重置「已定位」标记
     following: Boolean,
+    onAnchorDone: () -> Unit = {}, // 0.9.4：锚定落地回调（宿主在此之前不启用 nearBottom 跟随判定）
     onOpenScheduleDrawer: () -> Unit = {}, // A2.4：SCHEDULE 卡「查看」→ schedule 抽屉（宿主口）
     modifier: Modifier = Modifier,
 ) {
     val items by itemsFlow.collectAsStateWithLifecycle()
     // 任务 1.2：渲染数据源切到节点流——由 ChatNodeFolder 纯投影派生 ChatNode 序列
     //（与 SessionReducer.nodes 是同一投影函数；此处直接从 items 投影是因为 store 层乐观项
-    // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store/* 本卡冻结——reducer 把乐观项
+    // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store 层本卡冻结——reducer 把乐观项
     // 收编进自身后，这里可无缝换成直读 reducer.nodes，分派逻辑零改动）
     val nodes = remember(items) { ChatNodeFolder.project(items) }
     val olderState by vm.olderState.collectAsStateWithLifecycle()
@@ -1015,6 +1038,12 @@ private fun MessageList(
     // 「深度求索中」行常驻条件 = 本轮 running（含 tail 还为空的窗口）；running 低频翻转，在本层 collect
     val chatRunning by vm.chatMeta.collectAsStateWithLifecycle()
     val running = chatRunning.running
+    // 反馈修复卡 A：回合开始时刻（独立计时组件的 startTime 入参）——只在 running
+    // false→true 翻转时捕获一次，tail/消息变化不触碰
+    var runStartMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(running) {
+        runStartMs = if (running) System.currentTimeMillis() else null
+    }
     val tailAnchor = nodes.lastOrNull()?.key
     val tailGrowth = tail?.let { t ->
         val last = t.blocks.lastOrNull()
@@ -1025,8 +1054,7 @@ private fun MessageList(
         }
     }
     // 审查条目10：首次进入会话 scrollToItem 直接定位（无动画），后续跟随保持 animateScrollToItem
-    var anchored by remember(sessionKey) { mutableStateOf(false) }
-    // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
+    var anchored by remember(sessionKey) { mutableStateOf(false) }    // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var settledIme by remember { mutableStateOf(-1) }
     LaunchedEffect(imeBottom) {
@@ -1034,13 +1062,16 @@ private fun MessageList(
         settledIme = imeBottom
     }
     // 列表结构 = older 行 + nodes + tail 行 → 尾部索引为 nodes.size + 1；目标恒为最后一个 item。
+    // 0.9.4 弹顶根因链（宿主侧 following 门禁已修，见 ChatScreen following 注释；本 effect
+    // 侧再补两点：sessionKey 入 key 保证换会话必重启；锚定分支不再受 following 门禁——
+    // 会话打开时宿主 following 已重置 true，这里双保险）：
     // 跳顶 bug 根因：LazyColumn 有大量未测量行高时，scrollToItem 按平均估高跳转，
     // 估高偏差会落在列表顶部（表现为「点开对话框弹到最上面」）。
     // 对策（定位后校验+重试）：锚定前先等列表 item 全部挂齐（totalItemsCount == nodes.size + 2，
     // 含 older 行与 tail 行），再 scrollToItem 后逐次校验「最后一项已可见」，未见底则以 60ms
     // delay 等一帧布局落地后重跳（项目帧纪律：不用 withFrameNanos，用 delay），最多 10 次。
-    LaunchedEffect(tailAnchor, tailGrowth, following, settledIme) {
-        if (following && nodes.isNotEmpty() && imeBottom == settledIme) {
+    LaunchedEffect(sessionKey, tailAnchor, tailGrowth, following, settledIme) {
+        if (nodes.isNotEmpty() && imeBottom == settledIme) {
             if (!anchored) {
                 val index = nodes.size + 1
                 // 等列表挂全再开始锚定，避免 item 未齐时按旧结构估高跳错
@@ -1049,6 +1080,7 @@ private fun MessageList(
                     kotlinx.coroutines.delay(20)
                 }
                 anchored = true
+                onAnchorDone()
                 var tries = 0
                 while (tries++ < 10) {
                     listState.scrollToItem(index)
@@ -1057,7 +1089,7 @@ private fun MessageList(
                     val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
                     if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
                 }
-            } else {
+            } else if (following) {
                 val index = nodes.size + 1
                 listState.animateScrollToItem(index)
             }
@@ -1129,7 +1161,16 @@ private fun MessageList(
                 ChatNodeRenderers.registry.get(node.kind).Render(node)
             }
             item(key = "tail", contentType = "tail") {
-                StreamingTail(tailFlow, running = running)
+                Column(Modifier.fillMaxWidth()) {
+                    // 流式内容（活动行 + 各块排空渲染；tail 为空时不占位）
+                    StreamingTail(tailFlow)
+                    // 反馈修复卡 A：「深度求索中」= 独立计时组件（DeepDivingStatus.kt），
+                    // 挂载条件只看会话运行中（tail 为空也显示），与 tail 内容渲染解耦；
+                    // startTime 在 running 翻转时捕获一次（startAtMs），同一回合恒定
+                    if (running) {
+                        DeepDivingStatusRow(startTimeMs = runStartMs ?: System.currentTimeMillis())
+                    }
+                }
             }
         }
     }
@@ -1175,29 +1216,15 @@ private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) 
  * 直到无积压退出；提交（tail → 正式消息项）时已排满整段，不再出现长度跳变。
  * 自适应节奏（§5.5）：显示层每帧最多前进 64 字符（步长 max(4, backlog/8)），
  * 积压 >2000 直接跳到最新；末尾呼吸光标。
- * B1/B2：顶部 LiveProcessRail 活动状态行（对标原生 process group header，150ms 防闪烁+shimmer）；
- * B6：底部「深度求索中 · Xs」运行计时（对标 chat.deepDiving，每秒跳动用本地 tick，不动帧管线）。
+ * B1：顶部 LiveProcessRail 活动状态行（对标原生 process group header，150ms 防闪烁+shimmer）。
+ * 反馈修复卡 3/B：运行中的工具不再平铺 ToolRow——运行组统一由 LiveProcessRail 表达
+ * （「活动标题 · 实时 detail」，简洁档 detail 关闭，原生 liveProcessDetail 口径），
+ * tail 的 tool 块只作为活动行数据源，不落可见行。
  */
 @Composable
-private fun StreamingTail(tailFlow: StateFlow<TailState?>, running: Boolean) {
+private fun StreamingTail(tailFlow: StateFlow<TailState?>) {
     val tail by tailFlow.collectAsStateWithLifecycle()
-    val t = tail ?: run {
-        // 「深度求索中」行本轮运行期间常驻（对标原生 ChatFlow.tsx:96：running 即挂
-        // RunningStatus，含还没吐第一个 token 的窗口，tail 为空也要显示）
-        if (running) {
-            var startMs by remember { mutableStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { startMs = System.currentTimeMillis() }
-            var elapsedSeconds by remember { mutableStateOf(0L) }
-            LaunchedEffect(Unit) {
-                while (isActive) {
-                    kotlinx.coroutines.delay(1000)
-                    elapsedSeconds = (System.currentTimeMillis() - startMs) / 1000
-                }
-            }
-            DeepDivingStatusRow(elapsedSeconds)
-        }
-        return
-    }
+    val t = tail ?: return
     val c = DshTheme.colors
 
     // 排空状态：每块的已显示长度 + 快照状态计数（驱动重组）；跨 effect 重启保留
@@ -1223,20 +1250,10 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>, running: Boolean) {
         }
     }
 
-    // B6 运行计时：turn/start 起算，运行超 1s 追加「 · Xs」（本地 tick 每秒跳动，不动帧管线）
-    var elapsedSeconds by remember { mutableStateOf(0L) }
-    LaunchedEffect(t.runningSinceMs) {
-        val since = t.runningSinceMs
-        if (since == null) return@LaunchedEffect
-        while (isActive) {
-            kotlinx.coroutines.delay(1000)
-            elapsedSeconds = (System.currentTimeMillis() - since) / 1000
-        }
-    }
-
     Column(Modifier.fillMaxWidth()) {
         drainTick // 建立状态依赖
-        // B1：活动状态行（流式尾部之前，对标原生 process group header）
+        // B1：活动状态行（流式尾部之前，对标原生 process group header；运行中工具
+        // 的「活动标题 · detail」即本行，简洁档 detail 关闭）
         LiveProcessRail(tail = t)
         t.blocks.forEachIndexed { i, b ->
             val isLast = i == t.blocks.lastIndex
@@ -1256,75 +1273,17 @@ private fun StreamingTail(tailFlow: StateFlow<TailState?>, running: Boolean) {
                     }
                     if (isLast) BreathingCursor(color = c.labelPrimary)
                 }
-                is cloud.chii.dshmobile.model.ContentBlock.ToolCall ->
-                    cloud.chii.dshmobile.ui.components.ToolRow(
-                        name = b.name,
-                        summary = b.arguments,
-                        status = cloud.chii.dshmobile.model.ToolStatus.Running,
-                        modifier = Modifier.padding(top = if (i == 0) 8.dp else 6.dp),
-                    )
+                // 反馈修复卡 3/B：tool 块不再渲染平铺 ToolRow（运行组统一由上方
+                // LiveProcessRail 表达；工具行成员关系按回合归属，回合结束折进
+                // ProcessGroup，展开才可见）
+                is cloud.chii.dshmobile.model.ContentBlock.ToolCall -> Unit
             }
         }
-        // 「深度求索中」运行状态行（对标原生 RunningStatus + ChatView.module.css:218-285）：
-        // 上缘 0.5dp 分隔线（opacity 渐显），行内容 = 鲸鱼图标(14dp) + 6dp + shimmer 文本；
-        // 本轮运行期间常驻（running 即显示，turn-tail 动作行出现后随本组件让位）
-        if (running) {
-            DeepDivingStatusRow(elapsedSeconds)
-        }
     }
 }
 
-/**
- * 「深度求索中」行：顶部 0.5dp 分隔线 + 4dp 间距 + Row(高 28dp)：RunningWhale(染深潜蓝)
- * + 6dp + ShimmerText。颜色对标原生 token --dsw-alias-label-deep-diving /
- * -shimmer（DshColors.deepDiving / deepDivingShimmer）；数字用 tnum 等宽
- * （font-variant-numeric: tabular-nums 的 Android 映射）。
- */
-@Composable
-private fun DeepDivingStatusRow(elapsedSeconds: Long) {
-    val c = DshTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        // 0.5px 分隔线（ChatView.module.css color-mix border 75% 的近似）
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.height(28.dp),
-        ) {
-            // 原生鲸鱼图标 14px，染深潜蓝
-            cloud.chii.dshmobile.ui.components.RunningWhale(color = c.deepDiving)
-            Spacer(Modifier.width(6.dp))
-            ShimmerText(
-                // 原生文案口径：≥1s 追加「，用时 X」，分+秒制（3分34秒），结尾省略号
-                text = "深度求索中" + if (elapsedSeconds >= 1) "，用时 ${formatElapsed(elapsedSeconds)} ···" else "",
-                base = c.deepDiving,
-                highlight = c.deepDivingShimmer,
-                active = true,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    // tabular-nums：用时数字每秒跳动时宽度不变
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-        }
-    }
-}
-
-/** B6 计时格式化：h/m/s 三段（3分34秒；不足 1 分只给秒；超 1 小时带「时」段）。 */
-internal fun formatElapsed(totalSeconds: Long): String {
-    val h = totalSeconds / 3600
-    val m = (totalSeconds % 3600) / 60
-    val sec = totalSeconds % 60
-    return buildString {
-        if (h > 0) append("${h}时")
-        if (h > 0 || m > 0) append("${m}分")
-        append("${sec}秒")
-    }
-}
+// 「深度求索中」运行计时行与 formatElapsed 已外迁 ui/DeepDivingStatus.kt（反馈修复卡 A：
+// 独立计时组件，与消息渲染解耦；同包引用零改动）。
 
 /** 流式块的目标显示长度：文本/思考按字符数；工具行不参与排空（Int.MAX_VALUE 直接放满）。 */
 private fun blockShownTarget(b: cloud.chii.dshmobile.model.ContentBlock): Int = when (b) {

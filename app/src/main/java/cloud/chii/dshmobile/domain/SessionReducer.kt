@@ -91,6 +91,16 @@ class SessionReducer(val sessionId: String) {
     var replyFilter: ReplyFilterMode = ReplyFilterMode.All
 
     /**
+     * 反馈修复卡 3（对标原生 presentation-policy.ts foldCompletedTurns）：
+     * 简洁/标准档 foldCompletedTurns=true——已完成的回合其全部过程行（bash/skill/read/
+     * search 等工具行）都是 turn-process 组成员，回合末收组且组收起（成员行整体隐藏，
+     * 只显示组标题 + 最终回复）；展开组才可见工具行。Detailed（原生 stepGrouping='history'）
+     * 同样折叠历史回合。此开关开启时覆盖 ui_step_collapse=Manual 的「保留展开」行为
+     * （Manual 语义让位于原生的「已完成回合必须收起」）。
+     */
+    var foldCompletedTurns: Boolean = true
+
+    /**
      * 卡4：turn → 该回合 assistant/message 的 seq 表（foldTurn 按 replyFilter 搬移助手回复
      * 用）。原生 assistant/message 事件带 data.turn（dsh-client-ui-chat turn-process.ts:43
      * eventTurn 即读它）；缺失时回落 lastSeenTurn。reset/快照重置时清空。

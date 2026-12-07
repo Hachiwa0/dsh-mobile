@@ -37,7 +37,11 @@ import cloud.chii.dshmobile.domain.LiveProcess
 import cloud.chii.dshmobile.domain.ProcessActivity
 import cloud.chii.dshmobile.domain.TailState
 import cloud.chii.dshmobile.domain.liveProcessOf
+import cloud.chii.dshmobile.domain.liveToolDetail
 import cloud.chii.dshmobile.domain.processActivityOf
+import cloud.chii.dshmobile.domain.processDoneLabel
+import cloud.chii.dshmobile.domain.processRunningLabel
+import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.store.UiPrefs
 import kotlinx.coroutines.delay
@@ -175,22 +179,72 @@ internal fun topProcessActivity(toolNames: List<String>): ProcessActivity {
 }
 
 /**
+ * 组内成员行（反馈修复卡 B，对标原生 turn-process 展开态成员行）：
+ * 图标 14dp + 标题 + 「 · 」（locale message.turnProcess.separator，空格·空格）+
+ * 次要色 detail（labelTertiary）。简洁档（liveProcessDetail=false 口径）不显示 detail。
+ */
+@Composable
+internal fun ProcessMemberRow(
+    @androidx.annotation.DrawableRes iconRes: Int,
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = DshTheme.colors
+    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
+    Row(modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(iconRes), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = c.labelPrimary,
+            maxLines = 1,
+        )
+        if (detailOn && detail.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = " · ",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.labelTertiary,
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.labelTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
  * 回合完成折叠组（B3 + 卡4）：折叠行=图标+chevron+标题（「已停止/处理失败/已读取文件并执行了
  * 命令，用时 X秒」式），点行展开/收起原工具行；aborted/interrupted/error 回合默认展开
- * （对标 ChatGroupSeat alwaysOpen）。展开态按 turn 号 remember，不以内容为 key。
+ * （对标 ChatGroupSeat alwaysOpen）。展开态按 turn 号 remember，不以内容为键。
+ * 反馈修复卡 3：foldCompletedTurns 档（简洁/标准/详细）已完成回合组收起——成员行
+ * （bash/skill/read/search 等工具行）整体隐藏，只显示组标题；展开组才逐条可见。
  * 卡4 对齐点：
- *  - chevron：原生收起=向下 ChevronDown、展开=向上 ChevronUp（ChatGroupSeat.tsx:121-123），
- *    不再用右向箭头旋转；chevron 位于活动图标之后（原生 leading 顺序同）；
- *  - [ChatItem.ProcessGroup.expandable]=false（ui_step_reply_filter=仅摘要）：点行无效，
- *    只剩 done-title 行、无 chevron；
- *  - 展开态先补显折进组的助手回复 Text 块（foldedReplies=final 折进来的回复，展开可见
- *    ——对标原生展开显示全部成员），再列工具行。
+ *  - chevron：原生收起=向下 ChevronDown、展开=向上 ChevronUp（ChatGroupSeat.tsx:121-123）；
+ *  - [ChatItem.ProcessGroup.expandable]=false（ui_step_reply_filter=仅摘要）：点行无效；
+ *  - 展开态：组标题切换为实时活动语（message.stepProcess.* 现在时 +「 · 」+ detail）；
+ *    成员行=推理行（think 图标+「思考」+ 尾段 detail，locale message.think）与
+ *    工具行（活动图标+完成语+「 · 」+ arguments detail），折进组的回复 Text 块保持 Markdown。
  */
 @Composable
 fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier) {
     var expanded by remember(group.turn) { mutableStateOf(group.autoExpand) }
     val c = DshTheme.colors
+    val detailOn = UiPrefs.stepDetail.collectAsStateWithLifecycle().value != UiPrefs.StepDetail.Concise
     val activity = remember(group.turn) { topProcessActivity(group.items.map { it.name }) }
+    // 展开态标题：现在时活动语 + 同款「 · 」+ detail（取最后一条工具的 arguments detail，
+    // 无工具 detail 为空 → 只出活动语）；detail 文案在简洁档由下方 if 关闭
+    val expandedTitle = remember(group.turn, expanded) {
+        val d = liveToolDetail(group.items.lastOrNull()?.arguments)
+        processRunningLabel(activity) + if (d.isEmpty()) "" else " · $d"
+    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -213,7 +267,7 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 Spacer(Modifier.width(4.dp))
             }
             Text(
-                text = group.title,
+                text = if (expanded) expandedTitle else group.title,
                 style = MaterialTheme.typography.labelMedium,
                 color = c.labelSecondary,
                 maxLines = 1,
@@ -222,19 +276,37 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
             )
         }
         if (expanded) {
-            // 卡4：折进组的助手回复（FinalOnly/Summary 档 foldTurn 搬入）——只补显 Text 块
-            //（reasoning 在原生折叠面同样隐藏，AssistantNodeView.tsx reasoningHidden 口径）
+            // 卡4：折进组的助手回复——推理块呈成员行（think 图标+「思考」，locale
+            // message.think；detail=尾段摘要），Text 块保持 Markdown 补显；
             group.replies.forEach { reply ->
-                reply.blocks.filterIsInstance<cloud.chii.dshmobile.model.ContentBlock.Text>()
-                    .forEach { block ->
-                        MarkdownText(
-                            text = block.text,
-                            modifier = Modifier.padding(start = 2.dp, top = 4.dp),
-                        )
+                reply.blocks.forEach { block ->
+                    when (block) {
+                        is cloud.chii.dshmobile.model.ContentBlock.Reasoning ->
+                            ProcessMemberRow(
+                                iconRes = R.drawable.ic_dsh_think,
+                                title = "思考",
+                                detail = reasoningTailDetail(block.text),
+                                modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                            )
+                        is cloud.chii.dshmobile.model.ContentBlock.Text ->
+                            MarkdownText(
+                                text = block.text,
+                                modifier = Modifier.padding(start = 2.dp, top = 4.dp),
+                            )
+                        else -> Unit
                     }
+                }
             }
+            // 工具行成员：活动图标 + 完成语 + 「 · 」+ arguments detail（次要色；
+            // 简洁档 detail 关闭——liveProcessDetail 口径）
             group.items.forEach { tr ->
-                ToolResultRow(item = tr, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
+                val act = processActivityOf(tr.name)
+                ProcessMemberRow(
+                    iconRes = processActivityIcon(act),
+                    title = processDoneLabel(act),
+                    detail = liveToolDetail(tr.arguments),
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                )
             }
         }
     }

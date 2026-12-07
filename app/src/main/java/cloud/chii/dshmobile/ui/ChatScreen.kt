@@ -317,6 +317,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         tailFlow = vm.chatTail,
                         listState = listState,
                         sessionKey = sessionId,
+                        running = running,
                         following = following.value,
                         onFollowingChange = { following.value = it },
                         // A2.4：SCHEDULE 卡宿主口 → schedule 抽屉（与顶栏入口同一状态/刷新口径）
@@ -1034,6 +1035,7 @@ private fun MessageList(
     tailFlow: StateFlow<TailState?>,
     listState: androidx.compose.foundation.lazy.LazyListState,
     sessionKey: String?, // 审查条目10：会话标识，用于重置「已定位」标记
+    running: Boolean,
     following: Boolean,
     onFollowingChange: (Boolean) -> Unit = {}, // 滚动落地时回报跟随意图（读者移动才改）
     onOpenScheduleDrawer: () -> Unit = {}, // A2.4：SCHEDULE 卡「查看」→ schedule 抽屉（宿主口）
@@ -1048,8 +1050,13 @@ private fun MessageList(
     //（与 SessionReducer.nodes 是同一投影函数；此处直接从 items 投影是因为 store 层乐观项
     // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store 层本卡冻结——reducer 把乐观项
     // 收编进自身后，这里可无缝换成直读 reducer.nodes，分派逻辑零改动）
-    val nodes = remember(items, stepGrouping) {
-        ChatNodeFolder.project(items, groupProcess = stepGrouping != StepGrouping.None)
+    val nodes = remember(items, stepGrouping, running) {
+        // running 决定轨迹末尾那一段过程组是否"已结算"（组头实时活动语 vs 活动摘要）
+        ChatNodeFolder.project(
+            items,
+            groupProcess = stepGrouping != StepGrouping.None,
+            running = running,
+        )
     }
     val olderState by vm.olderState.collectAsStateWithLifecycle()
     val olderAvailable by vm.olderAvailable.collectAsStateWithLifecycle()

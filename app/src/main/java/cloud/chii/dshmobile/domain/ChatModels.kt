@@ -261,6 +261,37 @@ fun liveProcessOf(runningToolName: String?, argsSoFar: String?, reasoningTail: S
  * 类别按次数降序（并列保持首现顺序）取 top-3。单句直取；两句「并」连接（双方都带
  * 「已」前缀时第二句去前缀）；三句以上「，」连接，类别超过三类追加「等」。
  */
+/**
+ * 工具行标题（逐条对照原生 `tool.title.*`，dsh-client-ui-conversation/src/client/locales.ts:332-352）。
+ *
+ * 这是组内成员行、以及组外工具行显示的**主标题**；活动摘要（[processDoneTitle]，
+ * 「已读取文件并执行了命令」）只用于组头。两者不是同一套词表——此前成员行误用了
+ * done 词（「执行了命令」），与原生「运行命令」不符。
+ */
+fun toolTitle(name: String): String = when (name) {
+    "bash", "pwsh" -> "运行命令"
+    "read" -> "读取"
+    "readImage" -> "读取图片"
+    "write" -> "写入"
+    "edit", "applyPatch" -> "编辑"
+    "search" -> "搜索"
+    "grep" -> "搜索文件内容"
+    "glob" -> "查找文件"
+    "webSearch" -> "网页搜索"
+    "webFetch" -> "网页获取"
+    "code" -> "代码"
+    "createGoal" -> "创建目标"
+    "getGoal" -> "查看目标"
+    "updateGoal" -> "更新目标"
+    "createSchedule" -> "创建自动化任务"
+    "listSchedules" -> "查看自动化任务"
+    "viewSchedule" -> "查看自动化任务详情"
+    "editSchedule" -> "编辑自动化任务"
+    "deleteSchedule" -> "删除自动化任务"
+    "updateSchedule" -> "修改自动化任务"
+    else -> "工具调用" // tool.title.generic
+}
+
 fun processDoneTitle(toolNames: List<String>): String {
     val counts = LinkedHashMap<ProcessActivity, Int>()
     for (n in toolNames) {

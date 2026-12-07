@@ -158,6 +158,9 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         expandable = replyFilter != ReplyFilterMode.Summary,
         reasoning = reasoning,
         closed = true,
+        // 回合级控制行（原生 turn-process）：标题是「已完成，用时 X秒」，
+        // 与运行段组头（活动摘要）不是同一个东西
+        control = true,
     )
     _items = _items.mutate { list ->
         // 审查修复 D-m14（防御）：回合号理论上单调，但若重放/异常路径导致同 key 组

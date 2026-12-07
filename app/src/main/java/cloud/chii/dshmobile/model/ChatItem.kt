@@ -150,10 +150,17 @@ sealed interface ChatItem {
          */
         val reasoning: List<ReasoningMember> = emptyList(),
         /**
-         * 回合是否已结束。false = 运行中的暂态组（投影层按连续成员合成，原生此时
-         * turn-process 节点自身不渲染，只有组头一行实时活动语）。
+         * 组是否已结算。false = 仍在积累的最后一个运行段（原生 `flush(followed)` 的
+         * followed=false），此刻组头显示实时活动语；true 时组头显示活动摘要
+         * （`processTitle`，如「修改了文件并执行了命令」）。
          */
         val closed: Boolean = true,
+        /**
+         * 是否「回合级控制行」（原生 turn-process 节点）：只有回合结束后才出现，标题为
+         * 「已完成 / 已完成，用时 X秒」。与运行段组头是两个不同层级——原生同一回合可能
+         * 有多条运行段组头（穿插在回复之间）外加一条回合控制行。
+         */
+        val control: Boolean = false,
     ) : ChatItem
 
     /**

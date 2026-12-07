@@ -66,10 +66,10 @@ object ChatNodeFolder {
      * @param groupProcess true = 按原生 `stepGrouping: collapsed` 口径分组（简洁/标准/详细档），
      *   false = 不分组的平铺形态（冗长档 `stepGrouping: none`，也是 reducer 快照投影的默认口径）。
      */
-    fun project(items: List<ChatItem>, groupProcess: Boolean = false): List<ChatNode> {
+    fun project(items: List<ChatItem>, groupProcess: Boolean = false, running: Boolean = false): List<ChatNode> {
         val rows = mergeAdjacent(items)
         if (!groupProcess) return rows.map { ChatNode(it.key, kindOf(it), it) }
-        return compose(rows)
+        return compose(rows, running)
     }
 
     /**
@@ -130,13 +130,13 @@ object ChatNodeFolder {
      *  - 其余（工具行）进组；
      *  - 回合切换（turn 号变化）同样 flush，避免跨回合并组。
      */
-    private fun compose(rows: List<ChatItem>): List<ChatNode> {
+    private fun compose(rows: List<ChatItem>, running: Boolean): List<ChatNode> {
         val out = ArrayList<ChatNode>(rows.size)
         val foldedTurns = rows.filterIsInstance<ChatItem.ProcessGroup>().map { it.turn }.toSet()
         val perTurnRuns = HashMap<Long, Int>()
         var run = Run()
 
-        fun flush() {
+        fun flush(closed: Boolean = true) {
             if (run.isEmpty()) return
             val turn = run.turn
             val key = if (turn == null) {
@@ -163,7 +163,10 @@ object ChatNodeFolder {
                     // 组体按 stepGrouping 收起（compact/standard），点击才展开。
                     autoExpand = false,
                     expandable = true,
-                    closed = false,
+                    // 原生 rebuild()：被后续行挤出去的段是 closed 段（组头出活动摘要），
+                    // 只有轨迹末尾、仍在积累的那一段才 closed=false（组头出实时活动语）
+                    closed = closed,
+                    control = false,
                 ),
             )
             run = Run()
@@ -238,7 +241,8 @@ object ChatNodeFolder {
                 }
             }
         }
-        flush()
+        // 轨迹末尾这一段：会话仍在跑 → 未结算（组头实时活动语）；否则已结算
+        flush(closed = !running)
         return out
     }
 }

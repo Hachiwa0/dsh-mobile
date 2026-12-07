@@ -41,6 +41,7 @@ import cloud.chii.dshmobile.domain.liveToolDetail
 import cloud.chii.dshmobile.domain.processActivityOf
 import cloud.chii.dshmobile.domain.processDoneLabel
 import cloud.chii.dshmobile.domain.processDoneTitle
+import cloud.chii.dshmobile.domain.toolTitle
 import cloud.chii.dshmobile.domain.processRunningLabel
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
@@ -250,10 +251,14 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
     //  - 已结束展开态：原生组头 processTitle(summary)——「已读取文件并执行了命令」这类活动摘要
     //    （step-process.ts:12-30；共用前缀合并成「…并…」）。
     val liveDetail = if (policy.liveProcessDetail) liveToolDetail(group.items.lastOrNull()?.arguments) else ""
+    val summary = remember(group.items) { processDoneTitle(group.items.map { it.name }) }
+    // 组头文案严格分两类（原生 ChatGroupSeat.tsx:110-114 + TurnProcessNodeView.tsx:27-30）：
+    //  - 回合级控制行（control）：只有回合结束后出现，标题「已完成 / 已完成，用时 X秒」；
+    //  - 运行段组头：已结算 → 活动摘要（「修改了文件并执行了命令」）；未结算 → 实时活动语。
     val headerTitle = when {
-        !group.closed -> processRunningLabel(activity) + if (liveDetail.isEmpty()) "" else " · $liveDetail"
-        expanded -> processDoneTitle(group.items.map { it.name })
-        else -> group.title
+        group.control -> if (expanded) summary else group.title
+        group.closed -> summary
+        else -> processRunningLabel(activity) + if (liveDetail.isEmpty()) "" else " · $liveDetail"
     }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -338,9 +343,12 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 val act = processActivityOf(tr.name)
                 ProcessMemberRow(
                     iconRes = processActivityIcon(act),
-                    title = processDoneLabel(act),
-                    detail = if (policy.liveProcessDetail) liveToolDetail(tr.arguments) else "",
-                    detailVisible = policy.liveProcessDetail,
+                    // 原生成员行是工具行本体：标题 tool.title.<name>（「运行命令」），
+                    // 副标题是本次调用的关键参数摘要——不受 liveProcessDetail 门控
+                    //（那个开关只管组头 detail，ChatGroupSeat.tsx:103）。
+                    title = toolTitle(tr.name),
+                    detail = liveToolDetail(tr.arguments),
+                    detailVisible = true,
                     modifier = Modifier.padding(start = 2.dp, top = 2.dp),
                 )
             }

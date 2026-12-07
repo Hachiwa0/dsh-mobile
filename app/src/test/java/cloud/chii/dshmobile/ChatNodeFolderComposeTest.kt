@@ -57,7 +57,9 @@ class ChatNodeFolderComposeTest {
         val group = nodes[0]
         assertEquals(NodeKeys.PROCESS_GROUP, group.kind)
         val payload = group.payload as ChatItem.ProcessGroup
-        assertFalse("运行中/未结算的组标记为 closed=false", payload.closed)
+        // 被后续回复挤出去的段是「已结算」段——组头出活动摘要而不是实时活动语
+        assertTrue("已结算段", payload.closed)
+        assertFalse("不是回合级控制行", payload.control)
         assertEquals(listOf("想一想"), payload.reasoning.map { it.text })
         assertEquals(listOf("tc1"), payload.items.map { it.key })
 
@@ -116,6 +118,21 @@ class ChatNodeFolderComposeTest {
         assertEquals("已完成，用时 3秒", group.title)
         // 只出现一次推理成员
         assertEquals(1, group.reasoning.size)
+    }
+
+    /** 轨迹末尾那一段：会话仍在跑 → 未结算（组头实时活动语）。 */
+    @Test
+    fun `运行中轨迹末尾的组未结算`() {
+        val nodes = ChatNodeFolder.project(
+            listOf(tool("tc1"), assistant("a1", text = "中间回复"), tool("tc2")),
+            groupProcess = true,
+            running = true,
+        )
+        val last = nodes.last().payload as ChatItem.ProcessGroup
+        assertEquals(listOf("tc2"), last.items.map { it.key })
+        assertFalse("末尾段未结算", last.closed)
+        val first = nodes.first().payload as ChatItem.ProcessGroup
+        assertTrue("被回复挤出的段已结算", first.closed)
     }
 
     /** 规则 3：冗长档（stepGrouping=none）不分组，助手行保持「推理+正文」原样。 */

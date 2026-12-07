@@ -405,15 +405,19 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     )
 
     // 任务 4.4：后台任务抽屉（job/list + job/follow；展开才拉流收起即断，见 ChatScreen 顶部接线）
-    JobsSheet(
-        panel = jobsPanel,
-        onDismiss = { showJobsSheet = false },
-    )
+    if (showJobsSheet) {
+        JobsSheet(
+            panel = jobsPanel,
+            onDismiss = { showJobsSheet = false },
+        )
+    }
     // 任务 4.5：定时任务抽屉（列表 + 简化四档编辑器；数据面 vm.schedule = ChatStore.schedule）
-    ScheduleSheet(
-        store = vm.schedule,
-        onDismiss = { showScheduleSheet = false },
-    )
+    if (showScheduleSheet) {
+        ScheduleSheet(
+            store = vm.schedule,
+            onDismiss = { showScheduleSheet = false },
+        )
+    }
 }
 
 /** §14.4 发送端允许直接透传的图片 mediaType 白名单（审查条目8）；heic/heif 等一律转码。 */
@@ -785,7 +789,7 @@ private fun ConnStrip(conn: ConnState) {
 
 /**
  * 顶栏（§8 重样式）：menu（开半屏抽屉）+ 标题 14sp/weight500 + 右上 headerUtilities
- * （子智能体 chip 在左 → ConnectionChip 在右；BoxWithConstraints：<360dp 两 chip 上下排）。
+ * （修复 0.9.0 反馈：子智能体 chip 与 ConnectionChip 移入标题区右对齐，actions 只留图标。）
  * ConnStrip 仅 Disconnected（Offline）时保留细条（Reconnecting 交给 ConnectionChip 表达）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -811,15 +815,26 @@ private fun ChatTopBar(
             }
         },
         title = {
-            Text(
-                text = title?.ifBlank { null } ?: "会话",
-                fontSize = 14.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, // §8 标题 14px/500
-                lineHeight = 20.sp,
-                color = c.labelPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 修复（用户反馈 0.9.0）：子智能体 chip 与 ConnectionChip 移入标题区（右对齐），
+            // actions 只留图标按钮——原布局 4 元素挤 actions，窄屏裁掉连接胶囊文字。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title?.ifBlank { null } ?: "会话",
+                    fontSize = 14.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, // §8 标题 14px/500
+                    lineHeight = 20.sp,
+                    color = c.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                if (subagentChip != null) {
+                    SubagentChip(subagentChip, onOpenSubagents)
+                    Spacer(Modifier.width(4.dp))
+                }
+                ConnectionChip(conn, dshAddress, onRefreshSessions, onForgetPairing)
+            }
         },
         actions = {
             // 任务 4.4：后台任务入口（原生 JobListAction，IconLayersOutlineRegular → DshIcons.Jobs；
@@ -840,26 +855,6 @@ private fun ChatTopBar(
                     tint = c.labelPrimary,
                     modifier = Modifier.size(20.dp),
                 )
-            }
-            // §8：headerUtilities——子智能体 chip 在左、ConnectionChip 在右；
-            // 容器 <360dp 时上下排（Column 靠右），否则同行。
-            BoxWithConstraints {
-                val stacked = maxWidth < 360.dp
-                val chips = @Composable {
-                    if (subagentChip != null) {
-                        SubagentChip(subagentChip, onOpenSubagents)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    ConnectionChip(conn, dshAddress, onRefreshSessions, onForgetPairing)
-                }
-                if (stacked) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) { chips() }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) { chips() }
-                }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bgBase),

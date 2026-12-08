@@ -159,6 +159,12 @@ fun ComposerDock(
     breakdown: ContextBreakdownView?, // 上下文三段构成（由 ContextMeter 消费；本参数保留于集成契约）
     modifier: Modifier = Modifier,
     capsule: cloud.chii.dshmobile.store.UiPrefs.StatsCapsule = cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Full, // §1 设置：统计胶囊显示
+    /**
+     * 行尾槽位（上下文圆环）。必须放在本组件内部的 Row 里——本组件根节点是
+     * `fillMaxWidth()` 的 BoxWithConstraints，放在外侧 Row 里会把相邻子项挤成 0 宽
+     * （真机现象：圆环直接不见了）。
+     */
+    trailing: @Composable () -> Unit = {},
 ) {
     if (capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) return // 设置页「隐藏」→ dock 整体不渲染
     val compact = capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Compact // 紧凑：只留 icon + 数字
@@ -204,6 +210,7 @@ fun ComposerDock(
         ) {
             if (actSegments.isNotEmpty()) ActivityPill(stats, compact, m)
             if (useSegments.isNotEmpty()) UsagePillView(usage, compact, m)
+            trailing()
         }
     }
 }

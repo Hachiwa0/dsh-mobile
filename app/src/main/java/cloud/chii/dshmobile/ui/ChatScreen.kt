@@ -351,7 +351,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     enter = scaleIn(initialScale = 0.8f) + fadeIn(),
                     exit = fadeOut(),
                     // 真机反馈：胶囊应在输入框右上方，不是屏幕底部居中
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 88.dp),
+                    // 真机反馈：要贴在输入框**外侧**右上角（卡片上沿之上），不是卡片内部
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 104.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -677,13 +678,23 @@ private fun ComposerZone(
                     // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
                     breakdown = null,
                     capsule = capsule,
+                    // 圆环放 Dock 内部的 trailing 槽：Dock 根节点是 fillMaxWidth，
+                    // 放在外面会被挤成 0 宽（0.9.11 圆环消失的原因）。
+                    trailing = {
+                        ContextMeter(
+                            contextUsed = usage.used,
+                            contextWindow = usage.window,
+                            breakdown = null,
+                        )
+                    },
+                )
+            } else {
+                ContextMeter(
+                    contextUsed = usage.used,
+                    contextWindow = usage.window,
+                    breakdown = null,
                 )
             }
-            ContextMeter(
-                contextUsed = usage.used,
-                contextWindow = usage.window,
-                breakdown = null,
-            )
         }
     }
 }
@@ -1133,20 +1144,19 @@ private fun MessageList(
     // 自动加载更早（原生 useChatNavigation：滚到历史边缘就 loadOlder，没有"点按钮"这一步）。
     // 头插会改变索引，加载前记下当前首个可见项（key+偏移），落地后按 key 还原阅读位置。
     var olderAnchor by remember(sessionKey) { mutableStateOf<Pair<String, Int>?>(null) }
-    LaunchedEffect(listState, sessionKey, olderAvailable) {
-        if (!olderAvailable) return@LaunchedEffect
-        // 判据用 canScrollBackward（是否已经到顶），不再用「index<=2 且 offset==0」——
-        // 后者要求像素级完全对齐，实际滚动停不到 offset==0，所以永远不触发（真机：
-        // 还是得点按钮）。到顶就加载，加载期间由 olderState 去重。
-        snapshotFlow { listState.canScrollBackward }
-            .collect { canScrollUp ->
-                val idle = vm.olderState.value == OlderState.Idle
-                if (!canScrollUp && idle) {
-                    olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-                        ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
-                    vm.loadOlder()
-                }
-            }
+    // 到顶自动加载：**每次 items 变化都重新判一次**，不用 snapshotFlow 的单值观察——
+    // 一次加载后如果仍在顶部（一页没填满屏，或还原锚点后又回顶），canScrollBackward
+    // 的真假值没有变化，snapshotFlow 不会再发一次，于是第二页永远不加载
+    // （真机：某些会话翻到顶只出来一页，再往上就不动了）。
+    var lastAutoLoadSize by remember(sessionKey) { mutableStateOf(-1) }
+    LaunchedEffect(listState, sessionKey, items.size, olderState, olderAvailable) {
+        if (!olderAvailable || olderState != OlderState.Idle) return@LaunchedEffect
+        if (items.size == lastAutoLoadSize) return@LaunchedEffect // 上一页没带回新内容，别反复打
+        if (listState.canScrollBackward) return@LaunchedEffect
+        lastAutoLoadSize = items.size
+        olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+            ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
+        vm.loadOlder()
     }
     // 重连会把 items 重建：锚定标记复位，否则新内容到齐后不再定位，表现为"滚动不稳"。
     LaunchedEffect(items.isEmpty(), sessionKey) {

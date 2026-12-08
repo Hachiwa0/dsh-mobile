@@ -352,7 +352,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     exit = fadeOut(),
                     // 真机反馈：胶囊应在输入框右上方，不是屏幕底部居中
                     // 真机反馈：要贴在输入框**外侧**右上角（卡片上沿之上），不是卡片内部
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 104.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 132.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -1150,7 +1150,11 @@ private fun MessageList(
     // （真机：某些会话翻到顶只出来一页，再往上就不动了）。
     var lastAutoLoadSize by remember(sessionKey) { mutableStateOf(-1) }
     LaunchedEffect(listState, sessionKey, items.size, olderState, olderAvailable) {
-        if (!olderAvailable || olderState != OlderState.Idle) return@LaunchedEffect
+        // Done = 上一页成功且还有更多；只放行 Idle 会让第二页之后永久卡死
+        //（ChatStore 加载完置 Done，不是 Idle）——真机「翻页翻不出」的根因。
+        if (!olderAvailable || (olderState != OlderState.Idle && olderState != OlderState.Done)) {
+            return@LaunchedEffect
+        }
         if (items.size == lastAutoLoadSize) return@LaunchedEffect // 上一页没带回新内容，别反复打
         if (listState.canScrollBackward) return@LaunchedEffect
         lastAutoLoadSize = items.size

@@ -93,6 +93,12 @@ internal object DockLayout {
     const val DOCK_TOP_PADDING_DP: Float = 4f
     /** 缩放安全余量：实测宽度上浮 2%，吃掉字距/取整误差，保证缩完一定放得下。 */
     const val SAFETY: Float = 1.02f
+
+    /**
+     * 行尾槽（上下文圆环：12dp 环 + 6dp 间距 + 「29%」文字）预留宽度（**基准尺寸下**的 dp）。
+     * 参与等比缩放的需求宽计算，否则窄屏上胶囊吃满宽度会把圆环挤到裁切区外。
+     */
+    const val TRAILING_SLOT_DP: Float = 52f
 }
 
 /** 一次 dock 渲染的等比尺寸（全部由 scale 派生，保证文字恒完整显示）。 */
@@ -197,7 +203,11 @@ fun ComposerDock(
         val gapPx = if (actSegments.isNotEmpty() && useSegments.isNotEmpty()) {
             with(density) { base.capsuleGapDp.dp.toPx() }
         } else 0f
-        val required = (reqAct + reqUse + gapPx) * DockLayout.SAFETY
+        // 行尾槽（上下文圆环）也要占位：只按两胶囊算需求宽会把圆环挤到裁切区外，
+        // 表现就是"圆环看不见"（真机反馈）。
+        val trailingPx = with(density) { DockLayout.TRAILING_SLOT_DP.dp.toPx() }
+        val trailingGapPx = if (actSegments.isNotEmpty() || useSegments.isNotEmpty()) gapPx else 0f
+        val required = (reqAct + reqUse + gapPx + trailingPx + trailingGapPx) * DockLayout.SAFETY
         val scale = if (required <= 0f || availPx <= 0f) 1f else minOf(1f, availPx / required)
         val m = DockMetrics.of(scale)
         Row(

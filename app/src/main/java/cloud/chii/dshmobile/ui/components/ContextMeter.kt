@@ -47,6 +47,23 @@ import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.domain.ContextBreakdownView
 
+internal fun contextPercent(used: Long?, window: Long?): Int? =
+    if (used != null && window != null && window > 0) {
+        Math.round(used * 100.0 / window).coerceIn(0L, 100L).toInt()
+    } else null
+
+private const val ContextRingDp = 10f
+private const val ContextGapDp = 4f
+private const val ContextPaddingDp = 4f
+
+internal fun contextChromeWidth(scale: Float) =
+    ((ContextRingDp + ContextGapDp + 2 * ContextPaddingDp) * scale).dp
+
+internal fun contextLabelStyle(scale: Float) = TextStyle(
+    fontSize = (10f * scale).sp,
+    fontFeatureSettings = "tnum",
+)
+
 /**
  * Composer 上下文占用圆环 + 面板 —— 对标 dsh-client-ui-conversation
  * src/client/skeleton/ContextMeter.tsx（contextOccupancy 门控 + contextBreakdown 面板）：
@@ -71,13 +88,9 @@ fun ContextMeter(
     contextWindow: Long?,
     breakdown: ContextBreakdownView?,
     modifier: Modifier = Modifier,
+    scale: Float = 1f,
 ) {
-    val percent = contextUsed?.let { used ->
-        contextWindow?.takeIf { it > 0 }?.let { w ->
-            // contextOccupancy（context-occupancy.ts:21）：min(100, round(used/window*100))
-            Math.round(used * 100.0 / w).toInt().coerceIn(0, 100)
-        }
-    } ?: return
+    val percent = contextPercent(contextUsed, contextWindow) ?: return
     var open by remember { mutableStateOf(false) }
     val c = DshTheme.colors
     val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
@@ -101,19 +114,20 @@ fun ContextMeter(
             modifier = Modifier
                 .clip(RoundedCornerShape(DshRadius.sm))
                 .clickable { open = !open }
-                .padding(horizontal = 8.dp, vertical = 1.dp),
+                .padding(horizontal = (ContextPaddingDp * scale).dp, vertical = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy((ContextGapDp * scale).dp),
         ) {
             // 与 dock 胶囊的图标同尺（原生 dock 的圆环 = 12px，随胶囊一起缩小）
-            Canvas(Modifier.size(12.dp)) {
+            Canvas(Modifier.size((ContextRingDp * scale).dp)) {
                 // 审查修复 D-m3：原生 .fill stroke = label-tertiary（灰），不是品牌蓝
                 drawOccupancyRing(percent, track = c.border, fill = c.labelTertiary)
             }
             Text(
                 "$percent%",
-                style = MaterialTheme.typography.labelSmall.num().copy(fontSize = 12.sp),
+                style = contextLabelStyle(scale),
                 color = c.labelTertiary,
+                softWrap = false,
                 maxLines = 1,
             )
         }
@@ -124,7 +138,7 @@ fun ContextMeter(
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
-                ContextPanel(percent, contextUsed, contextWindow, breakdown, maxPanelPx = panelMaxPx)
+                ContextPanel(percent, checkNotNull(contextUsed), contextWindow, breakdown, maxPanelPx = panelMaxPx)
             }
         }
     }
@@ -132,7 +146,7 @@ fun ContextMeter(
 
 /** 圆环绘制（ContextMeter.module.css .track/.fill：2px 描边、圆头，顶部起顺时针）。 */
 private fun DrawScope.drawOccupancyRing(percent: Int, track: Color, fill: Color) {
-    val strokeW = 2.dp.toPx()
+    val strokeW = size.minDimension * 0.15f
     val arcSize = Size(size.width - strokeW, size.height - strokeW)
     val topLeft = Offset(strokeW / 2, strokeW / 2)
     val style = Stroke(width = strokeW, cap = StrokeCap.Round)

@@ -66,10 +66,14 @@ object ChatNodeFolder {
      * @param groupProcess true = 按原生 `stepGrouping: collapsed` 口径分组（简洁/标准/详细档），
      *   false = 不分组的平铺形态（冗长档 `stepGrouping: none`，也是 reducer 快照投影的默认口径）。
      */
-    fun project(items: List<ChatItem>, groupProcess: Boolean = false, running: Boolean = false): List<ChatNode> {
+    fun project(
+        items: List<ChatItem>, groupProcess: Boolean = false, running: Boolean = false,
+        deferLatestCompleted: Boolean = false,
+        historyGrouping: Boolean = false,
+    ): List<ChatNode> {
         val rows = mergeAdjacent(items)
         if (!groupProcess) return rows.map { ChatNode(it.key, kindOf(it), it) }
-        return compose(rows, running)
+        return compose(rows, running, deferLatestCompleted, historyGrouping)
     }
 
     /**
@@ -135,9 +139,18 @@ object ChatNodeFolder {
      *  - 其余（工具行）进组；
      *  - 回合切换（turn 号变化）同样 flush，避免跨回合并组。
      */
-    private fun compose(rows: List<ChatItem>, running: Boolean): List<ChatNode> {
+    private fun compose(rows: List<ChatItem>, running: Boolean, deferLatestCompleted: Boolean,
+                        historyGrouping: Boolean): List<ChatNode> {
         val out = ArrayList<ChatNode>(rows.size)
+        val latestControl = rows.indexOfLast { it is ChatItem.ProcessGroup && it.control }
+        val flatTurn = if ((deferLatestCompleted || historyGrouping) && latestControl >= 0 &&
+            !running &&
+            rows.drop(latestControl + 1).none { it is ChatItem.User || it is ChatItem.SteeringRow }) {
+            (rows[latestControl] as ChatItem.ProcessGroup).turn
+        } else null
         val foldedTurns = rows.filterIsInstance<ChatItem.ProcessGroup>().map { it.turn }.toSet()
+        val rowIndex = rows.withIndex().associate { it.value.key to it.index }
+        val delayedRuns = HashMap<String, MutableList<ChatNode>>()
         val perTurnRuns = HashMap<Long, Int>()
         var run = Run()
 
@@ -227,16 +240,56 @@ object ChatNodeFolder {
             }
         }
 
+        fun emitFoldedRuns(group: ChatItem.ProcessGroup) {
+            val sourceIndex = rowIndex[group.key] ?: return
+            group.runs.forEachIndexed { index, segment ->
+                val key = "${group.key}#run$index"
+                val node = ChatNode(
+                    key, NodeKeys.PROCESS_GROUP,
+                    group.copy(
+                        key = key, title = "", durationMs = null,
+                        members = segment.members, runs = emptyList(), replies = emptyList(),
+                        control = false, expandable = true, flat = group.turn == flatTurn,
+                    ),
+                )
+                val anchor = segment.afterReplyKey
+                if (anchor != null && (rowIndex[anchor] ?: -1) > sourceIndex) {
+                    delayedRuns.getOrPut(anchor) { ArrayList() }.add(node)
+                } else {
+                    out += node
+                }
+            }
+        }
+
         for (row in rows) {
             // job 事件在 transcript 里没有对应渲染（原生同样不渲染，见 NodeRenderers 注释），
             // 若留在节点流里会变成一条空行，只贡献 12dp 间距 → 屏上一块空白。
             if (row is ChatItem.JobCard) continue
             when (row) {
                 is ChatItem.ToolResult -> admitTool(row)
-                is ChatItem.Assistant -> admitAssistant(row)
+                is ChatItem.Assistant -> {
+                    admitAssistant(row)
+                    delayedRuns.remove(row.key)?.let { out.addAll(it) }
+                }
                 is ChatItem.ProcessGroup -> {
                     flush()
-                    out += ChatNode(row.key, NodeKeys.PROCESS_GROUP, row)
+                    if (row.runs.isNotEmpty()) {
+                        emitFoldedRuns(row)
+                        // The turn-level control remains a distinct row. Process members belong to
+                        // the runs above, never to a second all-in-one body.
+                        if (row.turn == flatTurn) {
+                            row.replies.forEach { reply ->
+                                val response = reply.blocks.filter { it !is ContentBlock.Reasoning && it !is ContentBlock.ToolCall }
+                                if (response.isNotEmpty()) out += ChatNode(reply.key, NodeKeys.ASSISTANT_STEP,
+                                    reply.copy(blocks = response, part = AssistantPart.Response))
+                            }
+                        } else {
+                            out += ChatNode(row.key, NodeKeys.PROCESS_GROUP,
+                                row.copy(members = emptyList(), runs = emptyList(), expandable = row.replies.isNotEmpty()))
+                        }
+                    } else {
+                        out += ChatNode(row.key, NodeKeys.PROCESS_GROUP, row)
+                    }
                 }
                 else -> {
                     flush()

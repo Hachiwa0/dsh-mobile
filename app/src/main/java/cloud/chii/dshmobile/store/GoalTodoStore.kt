@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -56,21 +58,28 @@ internal class GoalTodoProjection {
     /** 单条事件推进：type = 事件名，data = 事件 data 对象。 */
     fun observeEvent(type: String?, d: JsonObject?) {
         when (type) {
-            "todo/write" -> onTodoWrite(d)
+            "todo/write" -> currentTodos.value = parseTodos((d?.get("todos") as? JsonArray).orEmpty())
+            "turn/start" -> currentTodos.value = null
             "goal/change" -> onGoalChange(d)
         }
     }
 
-    /** todo/write：整表快照 last-write-wins；空表 → 空清单（dock 隐藏）。 */
-    private fun onTodoWrite(d: JsonObject?) {
-        val arr = (d?.get("todos") as? kotlinx.serialization.json.JsonArray).orEmpty()
-        val todos = arr.mapNotNull { e ->
-            (e as? JsonObject)?.let {
-                val content = it.str("content") ?: return@mapNotNull null
-                ChatItem.TodoEntry(content = content, status = it.str("status") ?: "pending")
-            }
+    /** Explicit null clears the card; an absent key preserves legacy event replay. */
+    fun observeSnapshotValues(values: JsonObject) {
+        when (val todos = values["todos"]) {
+            JsonNull -> currentTodos.value = null
+            is JsonArray -> currentTodos.value = parseTodos(todos)
+            else -> Unit
         }
-        currentTodos.value = todos
+        val goal = values["goal"]
+        if (goal == JsonNull) currentGoal.value = null
+        else goal.obj()?.get("goal").obj()?.let(::applyGoal)
+    }
+
+    private fun parseTodos(arr: List<kotlinx.serialization.json.JsonElement>) = arr.mapNotNull { entry ->
+        val todo = entry.obj() ?: return@mapNotNull null
+        val content = todo.str("content") ?: return@mapNotNull null
+        ChatItem.TodoEntry(content, todo.str("status") ?: "pending")
     }
 
     /** goal/change：快照型 mutation 取 goal 字段；clear 归 null。 */
@@ -80,7 +89,10 @@ internal class GoalTodoProjection {
             currentGoal.value = null
             return
         }
-        val g = d["goal"].obj() ?: return
+        d["goal"].obj()?.let(::applyGoal)
+    }
+
+    private fun applyGoal(g: JsonObject) {
         val id = g.str("id") ?: return
         val revision = (g["revision"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return
         val objective = g.str("objective") ?: return
@@ -116,10 +128,13 @@ internal class GoalTodoStore(
             "event" -> (json["event"] as? JsonObject)?.let { ev ->
                 projection.observeEvent(ev.str("type"), ev["data"].obj())
             }
-            "snapshot" -> (json["records"] as? kotlinx.serialization.json.JsonArray).orEmpty().forEach { r ->
-                (r as? JsonObject)?.get("event").obj()?.let { ev ->
-                    projection.observeEvent(ev.str("type"), ev["data"].obj())
+            "snapshot" -> {
+                (json["records"] as? JsonArray).orEmpty().forEach { record ->
+                    record.obj()?.get("event").obj()?.let { ev ->
+                        projection.observeEvent(ev.str("type"), ev["data"].obj())
+                    }
                 }
+                json["projections"].obj()?.get("values").obj()?.let(projection::observeSnapshotValues)
             }
         }
     }

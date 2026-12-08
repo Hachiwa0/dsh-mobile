@@ -181,6 +181,46 @@ class ChatNodeFolderComposeTest {
         assertEquals(listOf("tc0", "tc1", "tc2"), payload.toolItems().map { it.callId })
     }
 
+    @Test
+    fun `已完成回合保留回复之间的两段运行`() {
+        val first = tool("tc1")
+        val second = tool("tc2")
+        val group = ChatItem.ProcessGroup(
+            key = "pg1", turn = 1, title = "已完成", durationMs = 2000,
+            control = true,
+            members = listOf(ChatItem.ProcessMember.Tool(first), ChatItem.ProcessMember.Tool(second)),
+            runs = listOf(
+                ChatItem.ProcessRun(listOf(ChatItem.ProcessMember.Tool(first))),
+                ChatItem.ProcessRun(listOf(ChatItem.ProcessMember.Tool(second)), afterReplyKey = "a1"),
+            ),
+        )
+        val nodes = ChatNodeFolder.project(
+            listOf(group, assistant("a1", text = "中间回复"), assistant("a2", text = "最终回复")),
+            groupProcess = true,
+        )
+        assertEquals(listOf("pg1#run0", "pg1", "a1", "pg1#run1", "a2"), nodes.map { it.key })
+        assertEquals(listOf("tc1"), (nodes[0].payload as ChatItem.ProcessGroup).toolItems().map { it.key })
+        assertEquals(listOf("tc2"), (nodes[3].payload as ChatItem.ProcessGroup).toolItems().map { it.key })
+        assertTrue((nodes[1].payload as ChatItem.ProcessGroup).members.isEmpty())
+    }
+
+    @Test
+    fun `下次输入前仅最新完成回合平铺`() {
+        val member = ChatItem.ProcessMember.Tool(tool("tc1"))
+        val group = ChatItem.ProcessGroup(
+            key = "pg1", turn = 1, title = "已完成", durationMs = null,
+            control = true, members = listOf(member), runs = listOf(ChatItem.ProcessRun(listOf(member))),
+        )
+        val latest = ChatNodeFolder.project(listOf(group, assistant("a1", text = "答案")),
+            groupProcess = true, deferLatestCompleted = true)
+        assertEquals(listOf("pg1#run0", "a1"), latest.map { it.key })
+        assertTrue((latest[0].payload as ChatItem.ProcessGroup).flat)
+        val historical = ChatNodeFolder.project(listOf(group, assistant("a1", text = "答案"), ChatItem.User("u2", "新输入")),
+            groupProcess = true, deferLatestCompleted = true)
+        assertEquals(listOf("pg1#run0", "pg1", "a1", "u2"), historical.map { it.key })
+        assertFalse((historical[0].payload as ChatItem.ProcessGroup).flat)
+    }
+
     /** job 记录不渲染，也就不该留在节点流里占间距（真机空白来源之一）。 */
     @Test
     fun `job 记录不产生节点`() {

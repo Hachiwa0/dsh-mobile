@@ -94,6 +94,7 @@ class AppViewModel(
     val schedule get() = chatStore.schedule // 任务 4.5「定时任务」数据面（ScheduleSheet；AppViewModel 只转发）
     val subagentView get() = sessionStore.subagent.subagentView
     val chatItems get() = chatStore.chatItems; val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta; val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
+    val chatBreakdown get() = chatStore.chatBreakdown
     val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
     val chatError get() = chatStore.chatError; val chatNotice get() = chatStore.chatNotice
     val connState get() = chatStore.connState
@@ -104,7 +105,7 @@ class AppViewModel(
     fun queueEdit(id: String, newText: String) = chatStore.queue.edit(id, newText); fun queueRemove(id: String) = chatStore.queue.remove(id); fun queueSteer(id: String) = chatStore.queue.steer(id); fun queueDismissError() = chatStore.queue.clearError()
     // 任务 3.8 消息动作栏：VM 只转发一行（复制=剪贴板；赞踩/分支=ChatStore；fork 成功回 openChat 通道）
     val feedbackRatings get() = chatStore.feedbackRatings; fun assistantMessageId(seq: Long) = chatStore.assistantMessageId(seq); fun submitFeedback(m: String, positive: Boolean, note: String?, category: String? = null) = chatStore.submitFeedback(m, positive, note, category); fun forkSession(atSeq: Long?) = chatStore.forkSession(atSeq) { openChat(it) }; fun copyMessageText(text: String) = chatStore.copyMessageText(text) // A7：提交口加分类（默认参数保持旧调用点兼容，行数不变）
-    val olderState get() = chatStore.olderState; val olderAvailable get() = chatStore.olderAvailable
+    val olderState get() = chatStore.olderState; val olderAvailable get() = chatStore.olderAvailable; val olderCursor get() = chatStore.olderCursor
     val interactionBusy get() = interactionStore.interactionBusy
     // 目录/GLM/权限转发（等量替换合并行：给任务 3.2/3.3 的 todo/goal 转发腾行数，≤300 红线）
     val catalog get() = catalogStore.catalog; val catalogState get() = catalogStore.catalogState; val selectingModel get() = catalogStore.selectingModel

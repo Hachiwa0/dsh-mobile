@@ -1,0 +1,11 @@
+<!-- DSH 0.2.2-rc.5, web-frontend index-Ciz7DZxv.js, close-fill (regular). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+    <path android:pathData="M3.5 3.5L12.5 12.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1" />
+    <path android:pathData="M12.5 3.5L3.5 12.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1" />
+</vector>

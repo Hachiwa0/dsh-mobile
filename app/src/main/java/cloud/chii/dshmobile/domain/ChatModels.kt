@@ -24,6 +24,7 @@ data class ChatMeta(
     val model: String? = null,
     val selection: ModelSel? = null,
     val running: Boolean = false,
+    val runningSinceMs: Long? = null,
 )
 
 /**
@@ -389,6 +390,9 @@ data class SessionStatsView(
     val llmMs: Long,
     val toolMs: Long,
     val decodeTokens: Long,
+    val ttftMs: Long = 0,
+    val ttftSteps: Int = 0,
+    val decodeMs: Long = 0,
 )
 
 /**

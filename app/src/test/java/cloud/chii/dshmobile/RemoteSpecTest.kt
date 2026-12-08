@@ -60,19 +60,14 @@ class RemoteSpecTest {
 
     @Test
     fun sessionPage_wrapsInRequest_withNestedAddress() {
-        // 旧调用点（ChatStore.loadOlder）：request 内嵌 address/turnWindow
-        val args = buildJsonObject {
-            putJsonObject("address") { put("kind", "session"); put("sessionId", "s1") }
-            put("maxMessages", 100)
-            putJsonObject("turnWindow") { put("minMessages", 1); put("minTurns", 1) }
-            put("beforeSeq", 7)
-        }
+        // Native ordinary paging uses maxMessages=500 and a 50-message/2-turn window.
+        val args = cloud.chii.dshmobile.store.historyPageRequest("s1", 7)
         val wrapped = Json.parseToJsonElement(wrap(RemoteSpec.SESSION_PAGE, args)).jsonObject
         assertTrue(wrapped.containsKey("request"))
         val req = wrapped["request"]!!.jsonObject
         assertEquals("""{"kind":"session","sessionId":"s1"}""", req["address"].toString())
-        assertEquals(100, req["maxMessages"].toString().toInt())
-        assertEquals("""{"minMessages":1,"minTurns":1}""", req["turnWindow"].toString())
+        assertEquals(500, req["maxMessages"].toString().toInt())
+        assertEquals("""{"minMessages":50,"minTurns":2}""", req["turnWindow"].toString())
         assertEquals(7, req["beforeSeq"].toString().toInt())
         // SubagentPanel 版（maxMessages=200，无 turnWindow/beforeSeq）同样只包一层 request
         val sub = wrap(RemoteSpec.SESSION_PAGE, buildJsonObject {

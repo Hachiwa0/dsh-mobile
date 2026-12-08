@@ -40,7 +40,7 @@ object UiPrefs {
     enum class StepDetail { Concise, Standard, Detailed, Verbose }
 
     /** 工作步骤收起时机（§1 step-collapse）：回答结束后 / 立即 / 手动；存值待渲染。 */
-    enum class StepCollapse { AfterReply, Immediate, Manual }
+    enum class StepCollapse { AfterReply, NextInput, Immediate, Manual }
 
     /** 收起后显示的回复（§1 step-reply-filter）：全部回复 / 仅最终回复 / 仅摘要；存值待渲染。 */
     enum class StepReplyFilter { All, FinalOnly, Summary }
@@ -74,6 +74,13 @@ object UiPrefs {
     val statsCapsule: StateFlow<StatsCapsule> get() = _statsCapsule
 
     /** 新会话默认权限模式：preset id（空串 = 不预设）。 */
+    private val _showContextMeter = MutableStateFlow(true)
+    val showContextMeter: StateFlow<Boolean> get() = _showContextMeter
+    private val _showPermission = MutableStateFlow(true)
+    val showPermission: StateFlow<Boolean> get() = _showPermission
+    private val _showModel = MutableStateFlow(true)
+    val showModel: StateFlow<Boolean> get() = _showModel
+
     private val _defaultPermission = MutableStateFlow("")
     val defaultPermission: StateFlow<String> get() = _defaultPermission
 
@@ -105,6 +112,9 @@ object UiPrefs {
         prefs = p
         _appearance.value = enumOrDefault(p, K_APPEARANCE, Appearance.System)
         _statsCapsule.value = enumOrDefault(p, K_STATS, StatsCapsule.Full)
+        _showContextMeter.value = runCatching { p.getBoolean("show_context_meter", true) }.getOrDefault(true)
+        _showPermission.value = runCatching { p.getBoolean("show_permission", true) }.getOrDefault(true)
+        _showModel.value = runCatching { p.getBoolean("show_model", true) }.getOrDefault(true)
         _defaultPermission.value = runCatching { p.getString(K_DEFAULT_PERMISSION, "")!! }.getOrDefault("")
         _language.value = enumOrDefault(p, K_LANGUAGE, Language.Chinese)
         _fontSize.value = runCatching {
@@ -133,6 +143,21 @@ object UiPrefs {
     fun setStatsCapsule(mode: StatsCapsule) {
         _statsCapsule.value = mode
         put(K_STATS, mode.name)
+    }
+
+    fun setShowContextMeter(show: Boolean) {
+        _showContextMeter.value = show
+        prefs?.edit()?.putBoolean("show_context_meter", show)?.apply()
+    }
+
+    fun setShowPermission(show: Boolean) {
+        _showPermission.value = show
+        prefs?.edit()?.putBoolean("show_permission", show)?.apply()
+    }
+
+    fun setShowModel(show: Boolean) {
+        _showModel.value = show
+        prefs?.edit()?.putBoolean("show_model", show)?.apply()
     }
 
     fun setDefaultPermission(presetId: String) {

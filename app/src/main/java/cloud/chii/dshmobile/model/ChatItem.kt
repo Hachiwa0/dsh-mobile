@@ -147,6 +147,8 @@ sealed interface ChatItem {
          * 排到工具前面——真机上就是"一屏「思考」堆在上面"。
          */
         val members: List<ProcessMember> = emptyList(),
+        /** Original consecutive process runs, split at assistant replies (native process-groups.ts:156-163). */
+        val runs: List<ProcessRun> = emptyList(),
         val autoExpand: Boolean = false,
         /**
          * 卡4（p92-steps）：折叠进组的助手回复（ui_step_reply_filter 接线）。原生
@@ -173,7 +175,16 @@ sealed interface ChatItem {
          * 有多条运行段组头（穿插在回复之间）外加一条回合控制行。
          */
         val control: Boolean = false,
+        /** Latest completed Turn stays flat until the next user input in next-input mode. */
+        val flat: Boolean = false,
     ) : ChatItem
+
+    @Immutable
+    data class ProcessRun(
+        val members: List<ProcessMember>,
+        /** Reply immediately before this run; null for the first run. */
+        val afterReplyKey: String? = null,
+    )
 
     /**
      * 命令行（B4，对标 CommandNodeView / CompactionCommandCard）：command/run 起一行
@@ -216,6 +227,8 @@ sealed interface ChatItem {
         val kind: String? = null,
         /** subagent 结束原因（reason/stopReason），供图标细分（可选）。 */
         val reason: String? = null,
+        val timeMs: Long? = null,
+        val body: String = "",
     ) : ChatItem
 
     /**

@@ -1,0 +1,6 @@
+<!-- DSH 0.2.2-rc.5 InputBar.tsx:576 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+    <path android:pathData="M6 3H10A3 3 0 0 1 13 6V10A3 3 0 0 1 10 13H6A3 3 0 0 1 3 10V6A3 3 0 0 1 6 3Z" android:fillColor="#FFFFFFFF" />
+</vector>

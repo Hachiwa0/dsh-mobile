@@ -14,14 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import cloud.chii.dshmobile.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,24 +68,17 @@ data class PermissionPillState(
     val error: String?,
 )
 
-/** preset 机器值 → 图标（原生 PermissionIconReadOnly/WorkspaceWrite/FullAccess/AutoReview 的 Material 映射）。 */
-private fun permissionIcon(value: String?): ImageVector = when (value) {
-    // 逐条对照原生 PermissionSelect.tsx:28-33 的 permissionGlyphs：
-    //   read-only → PermissionIconReadOnlyRegular（眼睛）
-    //   workspace-write → PermissionIconWorkspaceWriteRegular（文件夹）
-    //   full-access → PermissionIconFullAccessRegular（圆圈加斜杠）
-    //   auto-review → PermissionIconAutoReviewRegular（勾选清单）
-    // 原生四枚是自绘 SVG，Material 里最接近的等价字形如下；
-    // 原先 full-access 用 LockOpen（锁）与原生「⊘」完全不同，真机一眼看出不对。
-    "read-only" -> Icons.Outlined.Visibility
-    "workspace-write" -> Icons.Outlined.FolderOpen
-    FULL_ACCESS_PRESET -> Icons.Outlined.Block
-    AUTO_REVIEW_PRESET -> Icons.Outlined.FactCheck
-    else -> Icons.Outlined.Block
+/** PermissionSelect.tsx maps built-in presets to the four regular permission glyphs. */
+internal fun permissionIcon(value: String?): Int? = when (value) {
+    "read-only" -> R.drawable.ic_dsh_composer_read_only
+    "workspace-write" -> R.drawable.ic_dsh_composer_workspace_write
+    FULL_ACCESS_PRESET -> R.drawable.ic_dsh_composer_full_access
+    AUTO_REVIEW_PRESET -> R.drawable.ic_dsh_composer_auto_review
+    else -> null
 }
 
 /** 当前权限显示名：目录命中中文名 > 机器值；目录未加载显示「—」。 */
-private fun currentPermissionLabel(state: PermissionPillState): String =
+internal fun currentPermissionLabel(state: PermissionPillState): String =
     state.options.firstOrNull { it.value == state.current }?.let(::permissionPresetLabel)
         ?: state.current?.takeIf { state.options.isNotEmpty() }
         ?: "—"
@@ -104,6 +90,7 @@ fun PermissionPill(
     onSelect: (String) -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    scale: Float = 1f,
 ) {
     val c = DshTheme.colors
     var open by remember { mutableStateOf(false) }
@@ -122,21 +109,18 @@ fun PermissionPill(
                     onOpen()
                     open = true
                 }
-                .padding(start = 8.dp, end = 4.dp)
+                .padding(start = (8 * scale).dp, end = (4 * scale).dp)
                 .semantics { contentDescription = "权限模式" },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy((4 * scale).dp),
         ) {
-            Icon(
-                permissionIcon(state.current),
-                contentDescription = null,
-                tint = c.labelSecondary,
-                modifier = Modifier.size(14.dp),
-            )
+            permissionIcon(state.current)?.let { res ->
+                Icon(painterResource(res), null, Modifier.size((14 * scale).dp), c.labelSecondary)
+            }
             Text(
                 currentPermissionLabel(state),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = (13 * scale).sp,
+                lineHeight = (18 * scale).sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 color = c.labelSecondary,
                 maxLines = 1,
@@ -146,10 +130,10 @@ fun PermissionPill(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
-                Icons.Filled.ArrowDropDown,
+                painterResource(R.drawable.ic_dsh_composer_chevron),
                 contentDescription = null,
                 tint = c.labelTertiary,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size((12 * scale).dp),
             )
         }
         DropdownMenu(
@@ -167,13 +151,10 @@ fun PermissionPill(
                     DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    permissionIcon(option.value),
-                                    contentDescription = null,
-                                    tint = c.labelSecondary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
+                                permissionIcon(option.value)?.let { res ->
+                                    Icon(painterResource(res), null, Modifier.size(14.dp), c.labelSecondary)
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(
                                     permissionPresetLabel(option),
                                     style = MaterialTheme.typography.bodyMedium,
@@ -196,7 +177,7 @@ fun PermissionPill(
                             }
                         },
                         trailingIcon = if (option.value == state.current) {
-                            { Icon(Icons.Filled.Check, contentDescription = "当前权限", tint = c.brand, modifier = Modifier.size(14.dp)) }
+                            { Icon(painterResource(R.drawable.ic_dsh_composer_check), contentDescription = "当前权限", tint = c.brand, modifier = Modifier.size(14.dp)) }
                         } else null,
                         onClick = {
                             open = false

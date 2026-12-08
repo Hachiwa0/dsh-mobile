@@ -1,36 +1,32 @@
 package cloud.chii.dshmobile.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.R
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.store.GoalState
 
@@ -39,12 +35,13 @@ import cloud.chii.dshmobile.store.GoalState
  * composer 上方目标条。
  *
  *  - 显示：目标文本（最多 2 行省略）+ 相位徽标（进行中/已暂停/已阻塞）；
- *  - 操作：编辑（对话框改文本 → goals/edit CAS）、暂停/恢复（goals/pause|resume）、
- *    清除（二次确认 → goals/clear）；
+ *  - 操作：编辑（卡内改文本 → goals/edit CAS）、暂停/恢复（goals/pause|resume）、
+ *    清除（goals/clear）；
  *  - wire 通道（原生核实）：全部走专用 RPC goals 命名空间（CAS ref={id,revision}），非 /goal 命令；
  *    /goal 指令气泡由 1.3 GoalRow transcript 行承担，与本条互不影响；
  *  - 无 goal（null）与 complete 相位不渲染（原生 GoalBar.tsx：loading/null/complete → null）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GoalBar(
     goal: GoalState?,
@@ -56,103 +53,59 @@ fun GoalBar(
 ) {
     val c = DshTheme.colors
     if (goal == null || !goal.visible) return // 无目标 / 已完成：不占位
-    var editing by remember { mutableStateOf(false) }
-    var editDraft by remember { mutableStateOf("") }
-    var confirmingClear by remember { mutableStateOf(false) }
+    var editing by remember(goal.id) { mutableStateOf(false) }
+    var editDraft by remember(goal.id) { mutableStateOf("") }
 
     Surface(
-        color = c.accent.copy(alpha = 0.08f),
-        shape = RoundedCornerShape(6.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
+        color = c.bgLayer,
+        border = BorderStroke(1.dp, c.border),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // 相位徽标（active/paused/blocked；complete 已在上层过滤）
-            val (phaseLabel, phaseColor) = when (goal.phase) {
-                "paused" -> "已暂停" to c.labelSecondary
-                "blocked" -> "已阻塞" to MaterialTheme.colorScheme.error
-                else -> "进行中" to c.accent
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            val (label, color) = when (goal.phase) {
+                "paused" -> "已暂停的目标" to c.labelSecondary
+                "blocked" -> "受阻的目标" to MaterialTheme.colorScheme.error
+                else -> "进行中的目标" to c.accent
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = phaseLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = phaseColor,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_dsh_card_goal), null, Modifier.size(16.dp), tint = color)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = color)
+            }
+            if (editing) {
+                OutlinedTextField(
+                    value = editDraft, onValueChange = { editDraft = it },
+                    label = { Text("目标内容") }, modifier = Modifier.fillMaxWidth(),
+                    minLines = 2, maxLines = 4,
                 )
-                Text(
-                    text = goal.objective,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.labelPrimary,
-                    maxLines = 2, // 最多 2 行省略
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 编辑：对话框改文本（提交 = goals/edit CAS）
-            IconButton(onClick = { editDraft = goal.objective; editing = true }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Outlined.Edit, "编辑目标", Modifier.size(16.dp), tint = c.labelSecondary)
-            }
-            // 暂停 / 恢复（active → 暂停；其余 → 恢复，原生 resume 判定口径）
-            val resume = goal.phase != "active"
-            IconButton(
-                onClick = { if (resume) onResume() else onPause() },
-                modifier = Modifier.size(28.dp),
-            ) {
-                if (resume) {
-                    Icon(Icons.Outlined.PlayArrow, "恢复目标", Modifier.size(16.dp), tint = c.labelSecondary)
-                } else {
-                    Icon(Icons.Outlined.Pause, "暂停目标", Modifier.size(16.dp), tint = c.labelSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GoalCardAction(R.drawable.ic_dsh_card_check, "保存目标", enabled = editDraft.isNotBlank()) {
+                        onEdit(editDraft.trim()); editing = false
+                    }
+                    GoalCardAction(R.drawable.ic_dsh_card_close, "取消编辑") { editing = false }
                 }
-            }
-            // 清除：二次确认
-            IconButton(onClick = { confirmingClear = true }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Outlined.Delete, "清除目标", Modifier.size(16.dp), tint = c.labelSecondary)
+            } else {
+                Text(goal.objective, style = MaterialTheme.typography.bodySmall, color = c.labelPrimary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GoalCardAction(R.drawable.ic_dsh_card_edit, "编辑目标") {
+                        editDraft = goal.objective; editing = true
+                    }
+                    GoalCardAction(R.drawable.ic_dsh_card_trash, "清除目标", action = onClear)
+                    if (goal.phase == "active") {
+                        GoalCardAction(R.drawable.ic_dsh_card_pause, "暂停目标", action = onPause)
+                    } else {
+                        GoalCardAction(R.drawable.ic_dsh_card_play, "恢复目标", action = onResume)
+                    }
+                }
             }
         }
     }
+}
 
-    // 编辑对话框：改目标文本（CAS 提交后新投影由 goal/change 事件回推）
-    if (editing) {
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text("编辑目标") },
-            text = {
-                OutlinedTextField(
-                    value = editDraft,
-                    onValueChange = { editDraft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 6,
-                )
-            },
-            confirmButton = {
-                Button(
-                    enabled = editDraft.isNotBlank(),
-                    onClick = { onEdit(editDraft.trim()); editing = false },
-                    colors = ButtonDefaults.buttonColors(),
-                ) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } },
-        )
-    }
-
-    // 清除二次确认
-    if (confirmingClear) {
-        AlertDialog(
-            onDismissRequest = { confirmingClear = false },
-            title = { Text("清除目标") },
-            text = { Text("确定清除当前目标？清除后需重新 /goal 设定。") },
-            confirmButton = {
-                Button(
-                    onClick = { onClear(); confirmingClear = false },
-                    colors = ButtonDefaults.buttonColors(),
-                ) { Text("清除") }
-            },
-            dismissButton = { TextButton(onClick = { confirmingClear = false }) { Text("取消") } },
-        )
+@Composable
+private fun GoalCardAction(icon: Int, label: String, enabled: Boolean = true, action: () -> Unit) {
+    IconButton(onClick = action, enabled = enabled) {
+        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(16.dp))
     }
 }

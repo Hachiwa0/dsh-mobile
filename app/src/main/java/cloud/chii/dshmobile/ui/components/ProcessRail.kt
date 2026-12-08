@@ -220,7 +220,7 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
         else -> processRunningLabel(activity) + if (liveDetail.isEmpty()) "" else " · $liveDetail"
     }
     Column(modifier.fillMaxWidth()) {
-        Row(
+        if (!group.flat) Row(
             Modifier
                 .fillMaxWidth()
                 .height(28.dp)
@@ -263,7 +263,7 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 )
             }
         }
-        if (expanded) {
+        if (expanded || group.flat) {
             // 组成员按**发生顺序**渲染（原生 members 就是步骤串本身）：推理行与工具行交错，
             // 不是先排推理再排工具。此前按类型分两段渲染，真机上就是一屏「思考」堆在最上面。
             group.members.forEach { m ->
@@ -284,6 +284,11 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                         )
                     }
                 }
+            }
+            group.replies.forEach { reply ->
+                reply.blocks.filterIsInstance<cloud.chii.dshmobile.model.ContentBlock.Text>()
+                    .filter { it.text.isNotBlank() }
+                    .forEach { MarkdownText(it.text) }
             }
         }
     }
@@ -500,15 +505,25 @@ fun TriggerLine(item: ChatItem.TriggerRow, modifier: Modifier = Modifier) {
     val masked = remember(item.label, c.codeBlockBg) {
         cloud.chii.dshmobile.ui.components.maskedAnnotated(item.label, maskBg = c.codeBlockBg, maskFg = c.labelPrimary)
     }
-    Row(modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(triggerIcon(item.kind)), null, tint = c.labelTertiary, modifier = Modifier.size(12.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = masked,
-            style = MaterialTheme.typography.labelSmall,
-            color = c.labelTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    var open by remember(item.key) { androidx.compose.runtime.mutableStateOf(false) }
+    val clock = item.timeMs?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) }
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(triggerIcon(item.kind)), null, tint = c.labelTertiary, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(masked, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (clock != null) Text(clock, style = MaterialTheme.typography.labelSmall, color = c.labelTertiary)
+            Icon(painterResource(R.drawable.ic_dsh_composer_chevron), if (open) "收起通知" else "展开通知",
+                tint = c.labelTertiary, modifier = Modifier.size(14.dp))
+        }
+        if (open) Column(Modifier.padding(start = 20.dp, bottom = 6.dp)) {
+            Text("这条通知触发了本轮回复。", style = MaterialTheme.typography.labelSmall, color = c.labelSecondary)
+            if (item.body.isNotBlank()) MarkdownText(text = item.body, dense = true)
+        }
     }
 }

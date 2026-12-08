@@ -16,6 +16,15 @@ import org.junit.Test
 class StatsDockLayoutTest {
 
     @Test
+    fun contextPercentRoundsAndClampsProviderOccupancy() {
+        assertEquals(29, contextPercent(286_000, 1_000_000))
+        assertEquals(100, contextPercent(Long.MAX_VALUE, 1))
+        assertEquals(0, contextPercent(0, 1))
+        assertEquals(null, contextPercent(10, 0))
+        assertEquals(null, contextPercent(null, 100))
+    }
+
+    @Test
     fun fontIsTwelveSp_neverScaled() {
         // 原生 .anchor font-size: calc(13px - 1px)
         assertEquals(12f, DockLayout.FONT_SP, 0f)

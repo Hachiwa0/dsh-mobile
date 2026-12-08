@@ -24,6 +24,7 @@ data class SessionSummary(
     val parentSessionId: String? = null,
     /** 会话工作目录（A3 分组兜底 / A4 标题兜底的 basename 来源） */
     val cwd: String? = null,
+    val agentPreset: String? = null,
 )
 
 /** session/list 条目 → SessionSummary */
@@ -49,5 +50,6 @@ fun parseSessionSummary(o: JsonObject): SessionSummary {
         origin = o.str("origin"),
         parentSessionId = o.str("parentSessionId"),
         cwd = o.str("cwd"),
+        agentPreset = p?.str("agentPreset"),
     )
 }

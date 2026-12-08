@@ -261,68 +261,68 @@ exit_plan_mode tool/call 落卡，与被删的 PLAN_MODE 自造行不同源）�
 
 | 事件 | 状态 | 依据 |
 | --- | --- | --- |
-| `agent-preset/selected` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:80 |
-| `agent/inbox/spliced` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:57 |
-| `approval/asked` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:619 |
-| `approval/decided` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:620 |
-| `approval/policy` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:70 |
-| `assistant/attempt` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:621 |
+| `agent-preset/selected` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:81 |
+| `agent/inbox/spliced` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:58 |
+| `approval/asked` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:620 |
+| `approval/decided` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:621 |
+| `approval/policy` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:71 |
+| `assistant/attempt` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:622 |
 | `assistant/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:93 |
-| `command/done` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:581 |
-| `command/run` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:569 |
-| `compaction/end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
-| `compaction/prune` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
-| `compaction/start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:74 |
+| `command/done` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:582 |
+| `command/run` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:570 |
+| `compaction/end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:75 |
+| `compaction/prune` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:75 |
+| `compaction/start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:75 |
 | `compaction/summary` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:75 |
-| `deliverables/presented` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:84 |
-| `developer/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:616 |
+| `deliverables/presented` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:85 |
+| `developer/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:617 |
 | `feedback/message-delete` | 排期 | 消息删除回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
 | `feedback/message-put` | 排期 | 消息编辑回显（对应指导书 A7 反馈对齐）→ 到期 批3 |
-| `feedback/record` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:78 |
-| `goal/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:614 |
-| `hook/invoked` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:86 |
-| `hook/result` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:86 |
-| `image/offload` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:623 |
-| `job/registered` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:624 |
-| `job/settled` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:625 |
-| `llm/retry` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:622 |
-| `llm/retry-started` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:72 |
-| `model/selection` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:617 |
-| `permission/preset` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:618 |
+| `feedback/record` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:79 |
+| `goal/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:615 |
+| `hook/invoked` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:87 |
+| `hook/result` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:87 |
+| `image/offload` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:624 |
+| `job/registered` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:625 |
+| `job/settled` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:626 |
+| `llm/retry` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:623 |
+| `llm/retry-started` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:73 |
+| `model/selection` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:618 |
+| `permission/preset` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:619 |
 | `plan/mode` | 不做 | A8 丙迁移：原生 transcript 无此节点（composer Plan chip 承载，PlanModeStore 独立解析），reducer 分支已删，节点决策表见上 |
-| `request/context` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:61 |
-| `request/header` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:59 |
-| `sandbox/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:76 |
-| `schedule/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:626 |
+| `request/context` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:62 |
+| `request/header` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:60 |
+| `sandbox/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:77 |
+| `schedule/change` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:627 |
 | `session-log-deepseek/delivery-accepted` | 不做 | 宿主投递日志遥测，无用户可感知 UI 节点 |
 | `session/end-seed` | 不做 | 种子事件，不产生 UI 节点（回放中落未知白名单即可） |
-| `session/title` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:606 |
-| `session/title-llm-request` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:63 |
-| `step/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:510 |
-| `step/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:504 |
-| `subagent/catalog` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:627 |
-| `subagent/descriptor` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:68 |
+| `session/title` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:607 |
+| `session/title-llm-request` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:64 |
+| `step/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:511 |
+| `step/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:505 |
+| `subagent/catalog` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:628 |
+| `subagent/descriptor` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:69 |
 | `subagent/model-selection-policy` | 不做 | 模型选择策略元数据，无 UI 呈现 |
-| `system/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:615 |
-| `team/member` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
+| `system/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:616 |
+| `team/member` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:67 |
 | `team/message/delivered` | 不做 | 判掉清单「团队任务板只读留展示」：投递队列不渲染 |
 | `team/message/queued` | 不做 | 同上 |
-| `team/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
-| `team/task` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:66 |
+| `team/mode` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:67 |
+| `team/task` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:67 |
 | `todo/write` | 不做 | A8 丙迁移（方案甲）：原生 todo 只在 input.dock；TodoDock（GoalTodoProjection）+ todo_write 工具行承载，reducer 分支已删 |
-| `tool-workflow/agent-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
-| `tool-workflow/agent-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
-| `tool-workflow/run-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
-| `tool-workflow/run-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:88 |
+| `tool-workflow/agent-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:89 |
+| `tool-workflow/agent-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:89 |
+| `tool-workflow/run-end` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:89 |
+| `tool-workflow/run-start` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:89 |
 | `tool/call` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:104 |
 | `tool/ptc-dispatch` | 排期 | PTC 调度工具卡进度（待评估）→ 到期 2027-02-28 |
 | `tool/ptc-dispatch-start` | 排期 | PTC 调度工具卡进度（待评估，同上）→ 到期 2027-02-28 |
 | `tool/result` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:122 |
-| `turn/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:535 |
-| `turn/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:520 |
+| `turn/end` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:536 |
+| `turn/start` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:521 |
 | `user/message` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducerHistory.kt:35 |
 | `web/deepseek-search-llm-request` | 不做 | 内部搜索 LLM 请求日志，无 UI 节点 |
-| `working-directory/change` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:82 |
-| `workspace/changes` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:629 |
+| `working-directory/change` | 已覆盖 | app/src/test/java/cloud/chii/dshmobile/GoldenReplayTest.kt:83 |
+| `workspace/changes` | 已覆盖 | app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt:630 |
 
 <!-- coverage-matrix:end -->

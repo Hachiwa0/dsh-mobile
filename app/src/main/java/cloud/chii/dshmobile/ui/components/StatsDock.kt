@@ -94,11 +94,7 @@ internal object DockLayout {
     /** 缩放安全余量：实测宽度上浮 2%，吃掉字距/取整误差，保证缩完一定放得下。 */
     const val SAFETY: Float = 1.02f
 
-    /**
-     * 行尾槽（上下文圆环：12dp 环 + 6dp 间距 + 「29%」文字）预留宽度（**基准尺寸下**的 dp）。
-     * 参与等比缩放的需求宽计算，否则窄屏上胶囊吃满宽度会把圆环挤到裁切区外。
-     */
-    const val TRAILING_SLOT_DP: Float = 52f
+
 }
 
 /** 一次 dock 渲染的等比尺寸（全部由 scale 派生，保证文字恒完整显示）。 */
@@ -165,23 +161,21 @@ fun ComposerDock(
     breakdown: ContextBreakdownView?, // 上下文三段构成（由 ContextMeter 消费；本参数保留于集成契约）
     modifier: Modifier = Modifier,
     capsule: cloud.chii.dshmobile.store.UiPrefs.StatsCapsule = cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Full, // §1 设置：统计胶囊显示
-    /**
-     * 行尾槽位（上下文圆环）。必须放在本组件内部的 Row 里——本组件根节点是
-     * `fillMaxWidth()` 的 BoxWithConstraints，放在外侧 Row 里会把相邻子项挤成 0 宽
-     * （真机现象：圆环直接不见了）。
-     */
-    trailing: @Composable () -> Unit = {},
+    showContext: Boolean = true,
 ) {
-    if (capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) return // 设置页「隐藏」→ dock 整体不渲染
+    val hidePills = capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden
     val compact = capsule == cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Compact // 紧凑：只留 icon + 数字
     // 预先算出两胶囊的文字段与需求宽（纯函数），供等比缩放与 weight 分配共用
-    val actSegments = stats?.let {
-        activityPillSegments(it.turns, it.steps, activitySpeedText(it.llmMs, it.decodeTokens), compact)
+    val actSegments = stats?.takeUnless { hidePills }?.let {
+        activityPillSegments(it.turns, it.steps, activitySpeedText(it.decodeMs, it.decodeTokens), compact)
     } ?: emptyList()
-    val usageVisible = usage != null && !(billedInput(usage) == 0L && usage.output == 0L)
+    val usageVisible = !hidePills && usage != null && !(billedInput(usage) == 0L && usage.output == 0L)
     val useSegments = if (usageVisible && usage != null) {
         usagePillSegments(billedInput(usage) + usage.output, formatCacheHitPercent(usage.cacheRead, billedInput(usage)), compact)
     } else emptyList()
+    val percent = if (showContext) contextPercent(contextUsed, contextWindow) else null
+    val count = listOf(actSegments.isNotEmpty(), useSegments.isNotEmpty(), percent != null).count { it }
+    if (count == 0) return
     // 原生 dock：居中、min-height 22、padding-top 4、胶囊 gap 12。
     // **缩放策略**：按真实文字度量求"原生基准尺寸下的需求宽"，再算 scale = 可用宽/需求宽
     // （上限 1，不设下限——小一点没关系，但必须完整显示，绝不出省略号）。
@@ -200,14 +194,12 @@ fun ComposerDock(
         val base = DockMetrics.of(1f)
         val reqAct = pillRequiredWidthPx(measurer, density, actSegments, baseStyle, base)
         val reqUse = pillRequiredWidthPx(measurer, density, useSegments, baseStyle, base)
-        val gapPx = if (actSegments.isNotEmpty() && useSegments.isNotEmpty()) {
-            with(density) { base.capsuleGapDp.dp.toPx() }
-        } else 0f
-        // 行尾槽（上下文圆环）也要占位：只按两胶囊算需求宽会把圆环挤到裁切区外，
-        // 表现就是"圆环看不见"（真机反馈）。
-        val trailingPx = with(density) { DockLayout.TRAILING_SLOT_DP.dp.toPx() }
-        val trailingGapPx = if (actSegments.isNotEmpty() || useSegments.isNotEmpty()) gapPx else 0f
-        val required = (reqAct + reqUse + gapPx + trailingPx + trailingGapPx) * DockLayout.SAFETY
+        val gapPx = with(density) { ((count - 1) * base.capsuleGapDp).dp.toPx() }
+        val contextPx = percent?.let {
+            measurer.measure("$it%", contextLabelStyle(1f), softWrap = false, maxLines = 1).size.width +
+                with(density) { contextChromeWidth(1f).toPx() }
+        } ?: 0f
+        val required = (reqAct + reqUse + gapPx + contextPx) * DockLayout.SAFETY + count * 2f
         val scale = if (required <= 0f || availPx <= 0f) 1f else minOf(1f, availPx / required)
         val m = DockMetrics.of(scale)
         Row(
@@ -220,7 +212,9 @@ fun ComposerDock(
         ) {
             if (actSegments.isNotEmpty()) ActivityPill(stats, compact, m)
             if (useSegments.isNotEmpty()) UsagePillView(usage, compact, m)
-            trailing()
+            if (percent != null) {
+                ContextMeter(contextUsed, contextWindow, breakdown, scale = scale)
+            }
         }
     }
 }
@@ -258,26 +252,16 @@ private fun ActivityPill(
     if (stats == null || stats.steps <= 0) return
     val counts = "${stats.turns}轮${stats.steps}步" // 紧排：不留空格（原「N 轮 N 步」空格在等宽字体下产生大间隔）
     val icon = painterResource(R.drawable.ic_dsh_gauge) // 原生 IconGaugeOutlineRegular（gauge-outline）
-    // 紧凑模式（§1）：只留 icon + 数字（轮/步合并计数）
-    if (compact) {
-        DockPill(icon = icon, segments = listOf("${stats.turns}/${stats.steps}"), m = m)
-        return
-    }
-    // 近似速度：decodeTokens / (llmMs/1000)（decodeMs≈llmMs；decodeMs<=0 时不显示速度，StatsPills 同款）
-    val speed = activitySpeedText(stats.llmMs, stats.decodeTokens)
+    val speed = activitySpeedText(stats.decodeMs, stats.decodeTokens)
     val rows = buildList {
         if (stats.llmMs > 0) add("模型用时" to formatDuration(stats.llmMs))
         if (stats.toolMs > 0) add("工具调用用时" to formatDuration(stats.toolMs))
+        if (stats.ttftSteps > 0) add("平均首字延迟（TTFT）" to formatDuration(stats.ttftMs / stats.ttftSteps))
         if (speed != null) add("输出速度（TPS）" to speed)
-    }
-    // 无一行可显示时维持纯读数（StatsPills.tsx:262：不打开放空弹窗）
-    if (rows.isEmpty()) {
-        DockPill(icon = icon, segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()), m = m)
-        return
     }
     DockPill(
         icon = icon,
-        segments = listOf(counts) + (speed?.let { listOf(it) } ?: emptyList()),
+        segments = activityPillSegments(stats.turns, stats.steps, speed, compact),
         m = m,
         title = "会话统计", titleValue = counts,
     ) {
@@ -299,18 +283,14 @@ private fun UsagePillView(
     if (billed == 0L && usage.output == 0L) return
     val total = billed + usage.output
     val icon = painterResource(R.drawable.ic_dsh_database) // 原生 IconDatabaseOutlineRegular（database-outline）
-    if (compact) { // 紧凑模式（§1）：只留 icon + 总量数字
-        DockPill(icon = icon, segments = usagePillSegments(total, null, compact = true), m = m)
-        return
-    }
     val hit = formatCacheHitPercent(usage.cacheRead, billed)
     // 文案段（C3 压缩）：「X tok」+「命中87%」，段间距统一 2dp，短屏整体缩放
-    val segments = usagePillSegments(total, hit, compact = false)
+    val segments = usagePillSegments(total, hit, compact)
     val rows = buildList {
         if (hit != null) add("缓存命中" to "$hit%")
         add("未缓存输入" to formatExactTokens(usage.uncachedInput))
         add("缓存读取" to formatExactTokens(usage.cacheRead))
-        if (usage.cacheWrite != 0L) add("缓存写入" to formatExactTokens(usage.cacheWrite))
+        add("缓存写入" to formatExactTokens(usage.cacheWrite))
         add("输出" to formatExactTokens(usage.output))
     }
     DockPill(icon = icon, segments = segments, m = m, title = "Token 用量", titleValue = formatExactTokens(total)) {

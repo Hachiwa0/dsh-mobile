@@ -427,6 +427,47 @@ class SessionReducerTest {
         assertFalse(r.olderAvailable())
     }
 
+    /** The next page must use the new oldest sequence and stop only at hasMore=false. */
+    @Test
+    fun `history pagination loads successive pages from advancing exclusive cursor`() {
+        val r = SessionReducer("s1")
+        val initial = snapshot(userEvent(30, "new"))
+        r.applyFrame(buildJsonObject {
+            initial.forEach { (key, value) -> put(key, value) }
+            put("hasMore", true)
+        })
+        assertEquals(30L, r.oldestSeq())
+        assertTrue(r.olderAvailable())
+
+        r.addOlder(records(userEvent(20, "middle"), userEvent(21, "middle two")), hasMore = true)
+        assertEquals(20L, r.oldestSeq())
+        assertTrue(r.olderAvailable())
+        r.addOlder(records(userEvent(10, "old"), userEvent(11, "old two")), hasMore = false)
+        assertEquals(10L, r.oldestSeq())
+        assertFalse(r.olderAvailable())
+        assertEquals(listOf("old", "old two", "middle", "middle two", "new"),
+            r.items().filterIsInstance<ChatItem.User>().map { it.text })
+        assertEquals(listOf("u10", "u11", "u20", "u21", "u30"), r.nodes.value.map { it.key })
+    }
+
+    @Test
+    fun `non-renderable page advances paging cursor without adding rows`() {
+        val r = SessionReducer("s1")
+        val initial = snapshot(userEvent(30, "new"))
+        r.applyFrame(buildJsonObject {
+            initial.forEach { (key, value) -> put(key, value) }
+            put("hasMore", true)
+        })
+        assertEquals(ApplyResult.NONE, r.addOlder(records(
+            """{"type":"unknown/event","seq":20,"data":{}}""",
+        ), hasMore = true))
+        assertEquals(20L, r.oldestSeq())
+        assertTrue(r.olderAvailable())
+        assertEquals(1, r.items().size)
+        r.addOlder(records(userEvent(10, "old")), hasMore = false)
+        assertEquals(listOf("old", "new"), r.items().filterIsInstance<ChatItem.User>().map { it.text })
+    }
+
     /** fix-⑧ ③：user/message 带图片 → User + AttachmentImage；纯图无文本不再整条丢弃。 */
     @Test
     fun `user 消息带图片生成 User 与 AttachmentImage 且纯图不丢`() {
@@ -716,9 +757,41 @@ class SessionReducerTest {
         assertEquals(1, again.toolItems().size) // 首次折叠结果原样保留，未被二次重建
     }
 
+    @Test
+    fun `completed turn preserves process runs around intermediate reply`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        r.applyFrame(frame("""{"type":"event","event":{"type":"turn/start","seq":80,"data":{"turn":10,"time":0}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"tool/call","seq":81,"data":{"turn":10,"callId":"c1","name":"bash","arguments":"{}"}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"tool/result","seq":82,"data":{"message":{"toolCallId":"c1","isError":false}}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"assistant/message","seq":83,"data":{"turn":10,"message":{"content":[{"type":"text","text":"intermediate"}]}}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"tool/call","seq":84,"data":{"turn":10,"callId":"c2","name":"bash","arguments":"{}"}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"tool/result","seq":85,"data":{"message":{"toolCallId":"c2","isError":false}}}}"""))
+        r.applyFrame(frame("""{"type":"event","event":{"type":"turn/end","seq":86,"data":{"turn":10,"reason":"completed","time":4000}}}"""))
+        val group = r.items().filterIsInstance<ChatItem.ProcessGroup>().single()
+        assertEquals(2, group.runs.size)
+        assertEquals(listOf("c1", "c2"), group.runs.flatMap { it.members }
+            .filterIsInstance<ChatItem.ProcessMember.Tool>().map { it.item.callId })
+        assertEquals("a83", group.runs[1].afterReplyKey)
+    }
+
     // ==================== B5：trigger 行 ====================
 
     /** B5：goal/schedule/subagent(+reason) 映射文案；retry 空 content 不显示；注入类与未知 kind 维持丢弃。 */
+    @Test
+    fun `task notifications retain host clock and expandable text`() {
+        val r = SessionReducer("s1")
+        r.applyFrame(snapshot())
+        r.applyFrame(eventFrame("""{"type":"user/message","seq":51,"time":1796745600000,"data":{"source":{"kind":"agent-message"},"content":[{"type":"text","text":"任务正文"}]}}"""))
+        r.applyFrame(eventFrame("""{"type":"user/message","seq":52,"data":{"source":{"kind":"subagent-settled","reason":"error","stopReason":"completed"},"content":[{"type":"text","text":"完成报告"}]}}"""))
+        val rows = r.items().filterIsInstance<ChatItem.TriggerRow>()
+        assertEquals("收到任务消息", rows[0].label)
+        assertEquals(1796745600000L, rows[0].timeMs)
+        assertEquals("任务正文", rows[0].body)
+        assertEquals("子智能体已完成任务", rows[1].label)
+        assertEquals("完成报告", rows[1].body)
+    }
+
     @Test
     fun `trigger 行按 kind 映射且注入维持丢弃`() {
         val r = SessionReducer("s1")

@@ -192,22 +192,20 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                             onSelect = { UiPrefs.setStepDetail(it) },
                         )
                     }
-                    // ---- 工作步骤收起时机（§1 step-collapse：存值待渲染——当前步骤卡片为逐条平铺，
-                    //      无自动收起分组；偏好已保存，待步骤分组/收起渲染接入后生效）----
+                    // Native collapseTiming has completion and next-input; legacy modes remain available.
                     val stepCollapse by UiPrefs.stepCollapse.collectAsStateWithLifecycle()
-                    SettingsRow(
-                        title = "工作步骤收起时机",
-                        desc = "回答结束后 / 立即 / 手动；当前无收起分组渲染，偏好已保存待接入",
-                    ) {
+                    SettingsRow(title = "工作步骤收起时机") {
                         MenuSelector(
                             currentLabel = when (stepCollapse) {
                                 UiPrefs.StepCollapse.AfterReply -> "回答结束后"
+                                UiPrefs.StepCollapse.NextInput -> "下次有新消息时"
                                 UiPrefs.StepCollapse.Immediate -> "立即"
                                 UiPrefs.StepCollapse.Manual -> "手动"
                             },
                             contentDescription = "选择工作步骤收起时机",
                             options = listOf(
                                 UiPrefs.StepCollapse.AfterReply to "回答结束后",
+                                UiPrefs.StepCollapse.NextInput to "下次有新消息时",
                                 UiPrefs.StepCollapse.Immediate to "立即",
                                 UiPrefs.StepCollapse.Manual to "手动",
                             ),
@@ -284,6 +282,21 @@ fun SettingsScreen(vm: AppViewModel, onDismiss: () -> Unit) {
                         desc = "输入框下方的活动 / 用量读数（隐藏仍保留上下文环）",
                     ) {
                         CapsuleSelector(capsule) { UiPrefs.setStatsCapsule(it) }
+                    }
+                    val showPermission by UiPrefs.showPermission.collectAsStateWithLifecycle()
+                    val showModel by UiPrefs.showModel.collectAsStateWithLifecycle()
+                    SettingsRow(title = "显示权限选择") {
+                        androidx.compose.material3.Switch(showPermission, UiPrefs::setShowPermission)
+                    }
+                    SettingsRow(title = "显示模型选择") {
+                        androidx.compose.material3.Switch(showModel, UiPrefs::setShowModel)
+                    }
+                    val showContext by UiPrefs.showContextMeter.collectAsStateWithLifecycle()
+                    SettingsRow(title = "显示上下文占用") {
+                        androidx.compose.material3.Switch(
+                            checked = showContext,
+                            onCheckedChange = UiPrefs::setShowContextMeter,
+                        )
                     }
                     // ---- GLM 实验功能（自抽屉迁入；对话框复用 feature/glm）----
                     SettingsRow(

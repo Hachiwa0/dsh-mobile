@@ -22,9 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,6 +50,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -60,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.chii.dshmobile.R
 import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.SearchView
 import cloud.chii.dshmobile.data.SessionSummary
@@ -71,8 +70,6 @@ import cloud.chii.dshmobile.domain.SessionGroup
 import cloud.chii.dshmobile.domain.displayTitle
 import cloud.chii.dshmobile.domain.pendingLabel
 import cloud.chii.dshmobile.domain.relativeTime
-import cloud.chii.dshmobile.ui.icons.DshIcon
-import cloud.chii.dshmobile.ui.icons.DshIcons
 
 /**
  * 半屏会话抽屉（对标原生侧栏，规范 §7 重样式）：
@@ -134,19 +131,20 @@ fun SessionDrawer(
                 modifier = Modifier.weight(1f),
             )
         }
-        // 原生侧栏是「整宽的新会话按钮」（带 ＋ 图标），不是一个孤立的小图标钮。
+        // 原生侧栏是「整宽的新会话按钮」（SidebarRoot.tsx 的 NewChatOutline），不是一个孤立的小图标钮。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .height(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .height(38.dp)
+                .clip(RoundedCornerShape(DshRadius.sm))
                 .background(c.bgLayer)
-                .clickable { onNewSession() },
+                .clickable { onNewSession() }
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            DshIcon(DshIcons.NewChat, contentDescription = null, tint = c.labelPrimary, size = 16.dp)
+            Icon(painterResource(R.drawable.ic_drawer_new_chat_outline), contentDescription = null, tint = c.labelPrimary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("新会话", style = MaterialTheme.typography.labelLarge, color = c.labelPrimary)
         }
@@ -229,7 +227,7 @@ private fun DrawerSearchField(query: String, onQuery: (String) -> Unit, onClear:
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DshIcon(DshIcons.Search, contentDescription = null, tint = c.labelTertiary)
+        Icon(painterResource(R.drawable.ic_drawer_search_outline), null, Modifier.size(14.dp), tint = c.labelTertiary)
         Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) {
@@ -245,14 +243,15 @@ private fun DrawerSearchField(query: String, onQuery: (String) -> Unit, onClear:
             )
         }
         if (query.isNotEmpty()) {
-            DshIcon(
-                DshIcons.Close,
+            Icon(
+                painterResource(R.drawable.ic_drawer_close_fill),
                 contentDescription = "清除搜索",
                 tint = c.labelTertiary,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable(onClick = onClear)
-                    .padding(2.dp),
+                    .padding(2.dp)
+                    .size(14.dp),
             )
         }
     }
@@ -330,26 +329,23 @@ private fun DrawerGroupHeaderRow(group: SessionGroup, expanded: Boolean, contain
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // 用户反馈 12-06：组头 32→36dp，与加大的会话行密度匹配
-            .height(36.dp)
+            .height(32.dp)
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Default.KeyboardArrowDown,
-            contentDescription = if (expanded) "折叠" else "展开",
-            tint = if (containsCurrent) c.brand else c.labelTertiary,
-            modifier = Modifier
-                .size(16.dp)
-                .rotate(if (expanded) 0f else -90f), // 折叠 → 指右
+            painter = painterResource(if (expanded) R.drawable.ic_drawer_folder_open else R.drawable.ic_drawer_folder_close),
+            contentDescription = if (expanded) "折叠工作区" else "展开工作区",
+            tint = if (containsCurrent) c.brand else c.labelSecondary,
+            modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = group.title,
-            fontSize = 12.sp, // 用户反馈 12-06：组头 11→12sp
-            lineHeight = 16.sp,
-            color = c.labelTertiary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = c.labelSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -411,8 +407,7 @@ private fun DrawerSessionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 用户反馈 12-06：行高 32→52dp，加大间距缓解信息密度
-                .height(52.dp)
+                .height(32.dp)
                 .clip(RoundedCornerShape(DshRadius.md))
                 .background(if (isCurrent) c.hover else Color.Transparent) // 选中/按压统一 c.hover（§附）
                 .pressScale(interaction) // §7.1 pressScale 0.97
@@ -422,7 +417,7 @@ private fun DrawerSessionRow(
                     onClick = onOpen,
                     onLongClick = { menuOpen = true }, // A6 长按菜单
                 )
-                .padding(horizontal = 16.dp), // C4：行内边距统一 16dp
+                .padding(start = 38.dp, end = 16.dp), // workspace child indentation
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // 用户反馈 12-06：灰色 idle 态不渲染状态点，也不留占位（Spacer 一并去掉）
@@ -432,8 +427,8 @@ private fun DrawerSessionRow(
             }
             Text(
                 text = if (s.blank) "新会话" else displayTitle(s), // blank 行本地化（同 Web row.newSession）
-                fontSize = 15.sp, // 用户反馈 12-06：标题 14→15sp
-                lineHeight = 21.sp,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
                 color = c.labelPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -466,7 +461,7 @@ private fun DrawerSessionRow(
             )
             if (pinned) {
                 Spacer(Modifier.width(4.dp))
-                DshIcon(DshIcons.Pin, contentDescription = "已置顶", tint = c.labelSecondary, size = 12.dp)
+                Icon(painterResource(R.drawable.ic_drawer_pin_fill), "已置顶", Modifier.size(14.dp), tint = c.labelSecondary)
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -601,7 +596,7 @@ private fun DrawerArchivedSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                painter = painterResource(R.drawable.ic_drawer_triangle_right_fill),
                 contentDescription = null,
                 tint = c.labelTertiary,
                 modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
@@ -660,7 +655,7 @@ private fun DrawerActionRow(
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DshIcon(DshIcons.Settings, contentDescription = null, tint = c.labelSecondary, size = 16.dp)
+        Icon(painterResource(R.drawable.ic_drawer_settings_outline), null, Modifier.size(16.dp), tint = c.labelSecondary)
         Spacer(Modifier.width(10.dp))
         Text(
             text = label,
@@ -671,10 +666,10 @@ private fun DrawerActionRow(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            Icons.Default.KeyboardArrowDown,
+            painterResource(R.drawable.ic_drawer_chevron_right_outline),
             contentDescription = null,
             tint = c.labelTertiary,
-            modifier = Modifier.size(16.dp).rotate(-90f), // 指右的进入箭头
+            modifier = Modifier.size(16.dp),
         )
     }
 }

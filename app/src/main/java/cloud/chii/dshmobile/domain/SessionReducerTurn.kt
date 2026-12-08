@@ -80,10 +80,10 @@ internal fun SessionReducer.backfillMarker(compactionId: String, pc: PendingComp
 // B5 trigger 行（对标 chat/turn-trigger.ts）：非用户、非检查点的 user/message ——
 // 注入类 kind（runtime-context/skill-catalog/time-context）与映射表外的 kind 维持丢弃；
 // retry 且 content 空 → 不显示；其余按 kind 映射小行灰字。
-internal fun SessionReducer.onTriggerMessage(seq: Long, d: JsonObject, sourceKind: String?): ApplyResult {
+internal fun SessionReducer.onTriggerMessage(seq: Long, d: JsonObject, sourceKind: String?, timeMs: Long?): ApplyResult {
     if (sourceKind == null || sourceKind in droppedSourceKinds) return ApplyResult.NONE
     val source = d["source"].obj()
-    val reason = source?.str("reason") ?: source?.str("stopReason")
+    val reason = source?.str("stopReason") ?: source?.str("reason")
     val label = triggerLabel(sourceKind, reason) ?: return ApplyResult.NONE
     if (sourceKind == "retry") {
         // retry 且 content 空 → 不显示（对标 turn-trigger.ts:46 continuation compact 行）
@@ -93,7 +93,8 @@ internal fun SessionReducer.onTriggerMessage(seq: Long, d: JsonObject, sourceKin
             .joinToString("") { it.str("text").orEmpty() }
         if (text.isEmpty() && parseImageAttachments(d, seq).isEmpty()) return ApplyResult.NONE
     }
-    _items = _items.add(ChatItem.TriggerRow(key = "tr$seq", label = label, kind = sourceKind, reason = reason))
+    val body = parseContentBlocks(d).filterIsInstance<ContentBlock.Text>().joinToString("\n\n") { it.text }
+    _items = _items.add(ChatItem.TriggerRow("tr$seq", label, sourceKind, reason, timeMs, body))
     return ApplyResult.IMMEDIATE
 }
 
@@ -140,7 +141,7 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         item.blocks.count { it is ContentBlock.Reasoning && it.text.isNotBlank() }
     }
     if (idxs.isEmpty() && existing == null && reasoningCount == 0) return false
-    val folded = if (idxs.isEmpty()) existing?.toolItems().orEmpty() else idxs.map { _items[it] as ChatItem.ToolResult }
+    val folded = existing?.toolItems().orEmpty() + idxs.map { _items[it] as ChatItem.ToolResult }
     // 成员顺序：把工具行下标与助手行下标并起来排序，逐个转成成员
     val assistantIdxByKey = replyItems.associateBy { it.key }.let { byKey ->
         _items.withIndex().filter { (_, it) -> byKey.containsKey(it.key) }.associate { (i, it) -> it.key to i }
@@ -150,17 +151,35 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         .map { it.first }
     // 步进折叠（Immediate 档）后回合末会再折一次：此时工具行已不在 _items 里，
     // 成员要从既有组原样沿用，否则重折一次就把成员清空（golden「立即档每步完成即收进组」抓到的就是这个）。
-    val members: List<ChatItem.ProcessMember> = if (idxs.isEmpty() && existing != null) existing.members else buildList<ChatItem.ProcessMember> {
+    // Re-folding an immediate group must not count the reasoning still visible in assistant rows twice.
+    val alreadyFoldedReasoning = existing?.members.orEmpty()
+        .filterIsInstance<ChatItem.ProcessMember.Reasoning>().map { it.text }.toMutableList()
+    val runs = buildList {
+        addAll(existing?.runs.orEmpty())
+        var current = mutableListOf<ChatItem.ProcessMember>()
+        var afterReplyKey: String? = replyItems.lastOrNull { row ->
+            val index = _items.indexOfFirst { it.key == row.key }
+            index >= 0 && index < (memberSlots.firstOrNull() ?: -1)
+        }?.key
         for (slot in memberSlots) {
-            when (val it = _items[slot]) {
-                is ChatItem.ToolResult -> add(ChatItem.ProcessMember.Tool(it))
-                is ChatItem.Assistant -> it.blocks.filterIsInstance<ContentBlock.Reasoning>()
-                    .filter { r -> r.text.isNotBlank() }
-                    .forEach { r -> add(ChatItem.ProcessMember.Reasoning(r.text)) }
+            when (val row = _items[slot]) {
+                is ChatItem.ToolResult -> current.add(ChatItem.ProcessMember.Tool(row))
+                is ChatItem.Assistant -> {
+                    row.blocks.filterIsInstance<ContentBlock.Reasoning>()
+                        .filter { it.text.isNotBlank() }
+                        .forEach { if (!alreadyFoldedReasoning.remove(it.text)) current.add(ChatItem.ProcessMember.Reasoning(it.text)) }
+                    if (row.blocks.any { it is ContentBlock.Text && it.text.isNotBlank() }) {
+                        if (current.isNotEmpty()) add(ChatItem.ProcessRun(current.toList(), afterReplyKey))
+                        current = mutableListOf()
+                        afterReplyKey = row.key
+                    }
+                }
                 else -> Unit
             }
         }
+        if (current.isNotEmpty()) add(ChatItem.ProcessRun(current.toList(), afterReplyKey))
     }
+    val members = existing?.members.orEmpty() + runs.drop(existing?.runs?.size ?: 0).flatMap { it.members }
     val toFold = when (replyFilter) {
         ReplyFilterMode.All -> emptyList()
         ReplyFilterMode.FinalOnly -> replyItems.dropLast(1) // 最终回复（最后一条）留在组外
@@ -180,6 +199,7 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
             (reason != null && collapseMode == CollapseMode.Manual && !foldCompletedTurns),
         expandable = replyFilter != ReplyFilterMode.Summary,
         members = members,
+        runs = runs,
         closed = true,
         // 回合级控制行（原生 turn-process）：标题是「已完成，用时 X秒」，
         // 与运行段组头（活动摘要）不是同一个东西
@@ -189,8 +209,13 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         // 审查修复 D-m14（防御）：回合号理论上单调，但若重放/异常路径导致同 key 组
         // 已存在，LazyColumn duplicate-key 会直接崩——先摘旧组再插新组
         val oldIdx = list.indexOfFirst { it is ChatItem.ProcessGroup && it.key == group.key }
-        if (oldIdx >= 0) list.removeAt(oldIdx) // 先摘旧组（插入位 oldIdx 因此保持有效）
-        for (i in idxs.asReversed()) list.removeAt(i)
+        if (oldIdx >= 0) list.removeAt(oldIdx)
+        // Indices collected above refer to the pre-removal list; removing an existing group
+        // shifts later tool indices during immediate-mode re-folding. Resolve by stable keys.
+        for (tool in idxs.map { _items[it] as ChatItem.ToolResult }) {
+            val index = list.indexOfFirst { it.key == tool.key }
+            if (index >= 0) list.removeAt(index)
+        }
         // 卡4：折进组的助手回复同样从原位摘除（按 key，倒序安全）
         for (r in toFold.asReversed()) {
             val ri = list.indexOfFirst { it.key == r.key }

@@ -79,7 +79,7 @@ internal class ChatStore(private val ctx: StoreContext) {
             UiPrefs.stepCollapse.collect { mode ->
                 reducer?.collapseMode = when (mode) {
                     UiPrefs.StepCollapse.Immediate -> CollapseMode.Immediate
-                    UiPrefs.StepCollapse.AfterReply -> CollapseMode.AfterReply
+                    UiPrefs.StepCollapse.AfterReply, UiPrefs.StepCollapse.NextInput -> CollapseMode.AfterReply
                     UiPrefs.StepCollapse.Manual -> CollapseMode.Manual
                 }
             }
@@ -108,7 +108,7 @@ internal class ChatStore(private val ctx: StoreContext) {
     /** ui_step_collapse 存值 → domain 折叠模式（openStream 建 reducer 时同步初始值用）。 */
     private fun collapseModeOf(mode: UiPrefs.StepCollapse): CollapseMode = when (mode) {
         UiPrefs.StepCollapse.Immediate -> CollapseMode.Immediate
-        UiPrefs.StepCollapse.AfterReply -> CollapseMode.AfterReply
+        UiPrefs.StepCollapse.AfterReply, UiPrefs.StepCollapse.NextInput -> CollapseMode.AfterReply
         UiPrefs.StepCollapse.Manual -> CollapseMode.Manual
     }
 
@@ -126,6 +126,8 @@ internal class ChatStore(private val ctx: StoreContext) {
     val chatUsage = MutableStateFlow(UsageView())
     /** 会话统计（StatsDock 契约）：publish 时从 reducer.stats() 同步（reducer 由 fix-dock 扩展）。 */
     val chatStats = MutableStateFlow<SessionStatsView?>(null)
+    val chatBreakdown = MutableStateFlow<cloud.chii.dshmobile.domain.ContextBreakdownView?>(null)
+    private val hostMetrics = HostMetricsProjection()
     /**
      * composer 发送相位（规范 §4 四态）：末条带 sendState 的乐观项 → Sending/Failed/Idle。
      * map 自 chatItems（低频：只有乐观项状态跳变时变化），stateIn 共享避免 UI 重复推导。
@@ -154,6 +156,8 @@ internal class ChatStore(private val ctx: StoreContext) {
     val olderState = MutableStateFlow(OlderState.Idle)
     /** 是否还有更早历史（快照/分页响应的 hasMore）。 */
     val olderAvailable = MutableStateFlow(false)
+    /** Next exclusive beforeSeq cursor; may advance even when a page has no renderable rows. */
+    val olderCursor = MutableStateFlow(-1L)
 
     // ---- 真队列（任务 3.1）：镜像 + updateQueue 操作，见 QueueStore ----
     // 原 busyQueue 本地 List<String> 假队列已删：running 时 Queue 语义发送改为
@@ -432,9 +436,11 @@ internal class ChatStore(private val ctx: StoreContext) {
         chatTail.value = r.tailState()
         chatMeta.value = r.meta()
         chatUsage.value = r.usageView()
-        chatStats.value = r.stats() // StatsDock 契约：publish 处从 reducer 同步（fix-dock 访问器）
+        chatStats.value = hostMetrics.stats ?: r.stats()
+        chatBreakdown.value = hostMetrics.breakdown
         queuedCount.value = r.queuedCount()
         olderAvailable.value = r.olderAvailable()
+        olderCursor.value = r.oldestSeq()
     }
 
     /**
@@ -538,6 +544,12 @@ internal class ChatStore(private val ctx: StoreContext) {
                     val cur = (el as? JsonObject) ?: return@openStream
                     if (gen == streamGen && !intentionalClose) {
                         queue.applyControlFrame(cur, sessionId)
+                        ctx.scope.launch(Dispatchers.Main) {
+                            if (gen != streamGen || intentionalClose || reducer?.sessionId != sessionId) return@launch
+                            hostMetrics.controlFrame(cur, sessionId)
+                            chatStats.value = hostMetrics.stats ?: reducer?.stats()
+                            chatBreakdown.value = hostMetrics.breakdown
+                        }
                     }
                 },
                 onEnd = { _ -> /* 静默：控制流独立于聊天流 */ },
@@ -568,6 +580,7 @@ internal class ChatStore(private val ctx: StoreContext) {
                     // T3.4 收敛保证：应用"清草稿"的结构帧（snapshot / 提交 / turn 收束）前，
                     // 排干残留 delta——中间增量丢了也能由最终文本覆盖收敛，防迟到增量顶起草稿
                     if (frameClearsDraft(f.json)) drainDeltas()
+                    hostMetrics.followSnapshot(f.json)
                     publish(runCatching { cur.applyFrame(f.json) }
                         .onFailure { e -> chatError.value = AppError(ErrKind.Protocol, "帧解析失败：${e.message}") }
                         .getOrDefault(ApplyResult.NONE))
@@ -693,6 +706,8 @@ internal class ChatStore(private val ctx: StoreContext) {
         ctx.holder.gateway?.closeStream(controlWs) // 任务 3.1：投影流同关
         controlWs = null
         queue.items.value = emptyList() // 镜像随会话流关闭清空（重连由新 baseline 重建）
+        hostMetrics.reset()
+        chatBreakdown.value = null
         queue.opError.value = null
         goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
         planMode.reset() // 任务 3.4：计划模式投影随会话流关闭清空（重连由快照重建）
@@ -719,6 +734,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         queuedCount.value = 0
         olderState.value = OlderState.Idle
         olderAvailable.value = false
+        olderCursor.value = -1L
         // 任务 3.8：消息动作栏的会话级状态随会话关闭清空（重进会话由 follow 快照重建）
         assistantMessageIds.value = emptyMap()
         feedbackRatings.value = emptyMap()
@@ -895,12 +911,7 @@ internal class ChatStore(private val ctx: StoreContext) {
             runCatching {
                 g.rpc(
                     RemoteSpec.SESSION_PAGE,
-                    buildJsonObject {
-                        putJsonObject("address") { put("kind", "session"); put("sessionId", sid) }
-                        put("maxMessages", 100)
-                        putJsonObject("turnWindow") { put("minMessages", 1); put("minTurns", 1) }
-                        put("beforeSeq", before)
-                    },
+                    historyPageRequest(sid, before),
                 )
             }.onSuccess { res ->
                 withContext(Dispatchers.Main) {

@@ -47,6 +47,30 @@ class GoalTodoProjectionTest {
         assertEquals("weird", p.currentTodos.value?.first()?.status)
     }
 
+    @Test
+    fun authoritativeSnapshotRestoresCardsWithoutHistoryAndExplicitNullClearsThem() {
+        p.observeSnapshotValues(Json.parseToJsonElement("""{
+            "todos":[{"content":"保留任务","status":"completed"}],
+            "goal":{"goal":{"id":"g1","revision":2,"objective":"保留目标","phase":"active"}}
+        }""").jsonObject)
+        assertEquals("保留任务", p.currentTodos.value?.single()?.content)
+        assertEquals("保留目标", p.currentGoal.value?.objective)
+        p.observeSnapshotValues(Json.parseToJsonElement("{}").jsonObject)
+        assertEquals(2L, p.currentGoal.value?.revision)
+        p.observeSnapshotValues(Json.parseToJsonElement("""{"todos":null,"goal":null}""").jsonObject)
+        assertNull(p.currentTodos.value)
+        assertNull(p.currentGoal.value)
+    }
+
+    @Test
+    fun todoPersistsUntilNextTurnStarts() {
+        event("todo/write", """{"todos":[{"content":"任务","status":"completed"}]}""")
+        event("turn/end", "{}")
+        assertEquals(1, p.currentTodos.value?.size)
+        event("turn/start", "{}")
+        assertNull(p.currentTodos.value)
+    }
+
     // ---- goal/change：快照 mutation 与 clear ----
 
     @Test

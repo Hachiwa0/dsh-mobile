@@ -218,6 +218,7 @@ class SessionReducer(val sessionId: String) {
         model = modelLabel,
         selection = selection,
         running = running || draft.isNotEmpty(),
+        runningSinceMs = turnStartAt,
     )
 
     fun usageView(): UsageView = UsageView(
@@ -405,7 +406,7 @@ class SessionReducer(val sessionId: String) {
                 return when (sourceKind) {
                     "user" -> onUserMessage(seq, d)
                     "compact-checkpoint" -> onCompactionCheckpoint(seq, d) // B4：压缩检查点（≠普通用户消息）
-                    else -> onTriggerMessage(seq, d, sourceKind) // B5：trigger 行 / 注入类维持丢弃
+                    else -> onTriggerMessage(seq, d, sourceKind, statTime(ev, d)) // B5：trigger 行 / 注入类维持丢弃
                 }
             }
 

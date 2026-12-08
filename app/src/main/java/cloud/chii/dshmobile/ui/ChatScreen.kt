@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -165,7 +167,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     // （DeepDivingStatus.kt）挂在 ComposerZone 上方的固定槽位，与消息流（LazyColumn）
     // 完全两块：不随内容滚动。running 翻转（或切会话）时捕获一次 startTime，同一回合恒定
     val running = chatMeta.running
-    var runStartMs by remember { mutableStateOf<Long?>(null) }
+    var fallbackRunStartMs by remember { mutableStateOf<Long?>(null) }
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -198,11 +200,13 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     // 审查条目9：当前会话 id 作为草稿/附件的状态 key，切会话（抽屉换会话）不串扰、自动清空
     val sessionId = (vm.screen.collectAsStateWithLifecycle().value as? Screen.Chat)?.sessionId
+    val directory by vm.sessions.collectAsStateWithLifecycle()
+    val hostPreset = directory.firstOrNull { it.sessionId == sessionId }?.agentPreset
     val pendingImages = remember(sessionId) { mutableStateListOf<PendingImage>() }
     // 反馈修复卡 A（0.9.5）：「深度求索中」固定行的 startTime——running 翻转（或切会话）
     // 时捕获一次，同一回合恒定；计时器组件本身挂在 ComposerZone 上方固定槽位
     LaunchedEffect(running, sessionId) {
-        runStartMs = if (running) System.currentTimeMillis() else null
+        fallbackRunStartMs = if (running) System.currentTimeMillis() else null
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) readPickedImage(context, uri, pendingImages, scope) { msg -> vm.chatNotice.value = msg }
@@ -232,8 +236,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     //   - 内容增长由 viewport 的 ResizeObserver 触发 `reading.onResize()`，
     //     followingTail 时 `followTail()` 贴底（instant），与"谁让它长高"无关。
     //
-    // 所以这里 following 只由「滚动停止时的位置」决定（读者松手 / 我们的滚动落地），
-    // 不再由布局变化直接改写；贴底由 MessageList 的布局观察器执行。
+    // 读者实际拖动和惯性滚动落地时采样跟随意图；布局变化只触发跟随。
     val following = remember(sessionId) { mutableStateOf(true) }
     // C7：IME 动画期间列表被压缩，此时不做锚定判定，settled 后再补
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -292,6 +295,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     // 顶栏左侧 menu 开半屏抽屉（列表入口唯一）
                 ChatTopBar(
                     title = chatMeta.title,
+                    hostPreset = hostPreset,
                     conn = conn,
                     dshAddress = vm.gateway?.baseUrl,
                     onRefreshSessions = { vm.refreshSessions() },
@@ -330,7 +334,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     // 输入框上方常驻（running 时），与对话内容滚动无关（对标原生
                     // RunningStatus 独立计时语义；移动端按用户要求固定不随流滚动）
                     if (running) {
-                        DeepDivingStatusRow(startTimeMs = runStartMs ?: System.currentTimeMillis())
+                        DeepDivingStatusRow(startTimeMs = chatMeta.runningSinceMs ?: fallbackRunStartMs ?: System.currentTimeMillis())
                     }
                     ComposerZone(
                         vm = vm,
@@ -527,6 +531,7 @@ private fun ComposerZone(
     val busyIds by vm.interactionBusy.collectAsStateWithLifecycle()
     val usage by vm.chatUsage.collectAsStateWithLifecycle()
     val stats by vm.chatStats.collectAsStateWithLifecycle()
+    val breakdown by vm.chatBreakdown.collectAsStateWithLifecycle()
     // 任务 3.1 真队列：QueueDock 镜像与失败文案（原 QueuedBar 只读条已删）
     val queueItems by vm.queuedItems.collectAsStateWithLifecycle()
     val queueError by vm.queueError.collectAsStateWithLifecycle()
@@ -668,33 +673,16 @@ private fun ComposerZone(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 真机反馈：上下文圆环应在**最右边**，且与另两个胶囊同尺（原实现排在最左且偏大）。
-            if (capsule != cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) {
-                ComposerDock(
-                    usage = usage.usage,
-                    contextUsed = usage.used,
-                    contextWindow = usage.window,
-                    stats = stats,
-                    // ContextBreakdownView：会话内投影拿不到，按契约传 null（面板隐藏三段行列表）
-                    breakdown = null,
-                    capsule = capsule,
-                    // 圆环放 Dock 内部的 trailing 槽：Dock 根节点是 fillMaxWidth，
-                    // 放在外面会被挤成 0 宽（0.9.11 圆环消失的原因）。
-                    trailing = {
-                        ContextMeter(
-                            contextUsed = usage.used,
-                            contextWindow = usage.window,
-                            breakdown = null,
-                        )
-                    },
-                )
-            } else {
-                ContextMeter(
-                    contextUsed = usage.used,
-                    contextWindow = usage.window,
-                    breakdown = null,
-                )
-            }
+            val showContext by cloud.chii.dshmobile.store.UiPrefs.showContextMeter.collectAsStateWithLifecycle()
+            ComposerDock(
+                usage = usage.usage,
+                contextUsed = usage.used,
+                contextWindow = usage.window,
+                stats = stats,
+                breakdown = breakdown,
+                capsule = capsule,
+                showContext = showContext,
+            )
         }
     }
 }
@@ -737,17 +725,27 @@ private fun ComposerBar(
     // 任务 3.4「计划模式」：placeholder 状态源（宿主 plan/mode 回执为准；chip/开关 wire 已移至
     // ComposerZone 的 PlanActiveBar——用户反馈修复卡 1）
     val planActive by vm.planModeActive.collectAsStateWithLifecycle()
-    // §5：模型 pill 文案 "{模型} · {effort名|默认}"（selection.effort 为 id，经目录映射显示名）
-    val modelLabel = remember(meta.selection, meta.model, catalog) {
-        val sel = meta.selection
-        val model = meta.model ?: "…"
-        val effortName = sel?.effort?.let { id ->
-            catalog?.groups.orEmpty()
-                .firstOrNull { g -> g.models.any { it.id == sel.model } }
-                ?.models.orEmpty().firstOrNull { it.id == sel.model }
-                ?.efforts.orEmpty().firstOrNull { it.id == id }?.name ?: id
+    // ModelSelect.tsx:125-137,395-400: catalog display name, and effort only when available.
+    val catalogState by vm.catalogState.collectAsStateWithLifecycle()
+    val modelLabel = remember(meta.selection, catalog, catalogState) {
+        val sel = meta.selection ?: catalog?.default
+        val selectedModel = catalog?.groups.orEmpty()
+            .firstOrNull { it.id == sel?.provider }
+            ?.models?.firstOrNull { it.id == sel?.model }
+        val model = selectedModel?.name ?: if (catalogState == cloud.chii.dshmobile.domain.CatalogState.Loading) {
+            "正在加载模型…"
+        } else {
+            "请选择模型"
         }
-        "$model · ${effortName ?: "默认"}"
+        val effortName = selectedModel?.let { choice ->
+            val effective = sel?.effort ?: choice.defaultEffort
+            when {
+                effective != null -> choice.efforts.firstOrNull { it.id == effective }?.name ?: effective
+                choice.efforts.isNotEmpty() -> "Default"
+                else -> null
+            }
+        }
+        if (effortName == null) model else "$model · $effortName"
     }
     // 审查条目9：输入草稿以会话为 key remember——换会话重置为新草稿，返回时互不串扰
     val input = remember(draftKey) { mutableStateOf("") }
@@ -759,7 +757,11 @@ private fun ComposerBar(
         val tok = mentionToken ?: return@LaunchedEffect
         vm.queryFileReferences(tok.query)
     }
+    val showPermission by cloud.chii.dshmobile.store.UiPrefs.showPermission.collectAsStateWithLifecycle()
+    val showModel by cloud.chii.dshmobile.store.UiPrefs.showModel.collectAsStateWithLifecycle()
     ComposerCard(
+        showPermission = showPermission,
+        showModel = showModel,
         value = input.value,
         onValueChange = { input.value = it },
         running = meta.running,
@@ -865,6 +867,7 @@ private fun ConnStrip(conn: ConnState) {
 @Composable
 private fun ChatTopBar(
     title: String?,
+    hostPreset: String?,
     conn: ConnState,
     dshAddress: String?,
     onRefreshSessions: () -> Unit,
@@ -880,28 +883,26 @@ private fun ChatTopBar(
     TopAppBar(
         navigationIcon = {
             IconButton(onClick = onOpenDrawer) {
-                Icon(Icons.Default.Menu, contentDescription = "打开会话列表", tint = c.labelPrimary)
+                Icon(
+                    painter = androidx.compose.ui.res.painterResource(cloud.chii.dshmobile.R.drawable.ic_dsh_panel_left),
+                    contentDescription = "打开会话列表",
+                    tint = c.labelPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         },
         title = {
             // 修复（用户反馈 0.9.0）：子智能体 chip 与 ConnectionChip 移入标题区（右对齐），
             // actions 只留图标按钮——原布局 4 元素挤 actions，窄屏裁掉连接胶囊文字。
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title?.ifBlank { null } ?: "会话",
-                    fontSize = 14.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, // §8 标题 14px/500
-                    lineHeight = 20.sp,
-                    color = c.labelPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                ChatHeaderTitle(
+                    title = title,
+                    hostPreset = hostPreset,
+                    subagents = subagentChip,
+                    onOpenSubagents = onOpenSubagents,
+                    modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
-                if (subagentChip != null) {
-                    SubagentChip(subagentChip, onOpenSubagents)
-                    Spacer(Modifier.width(4.dp))
-                }
                 ConnectionChip(conn, dshAddress, onRefreshSessions, onForgetPairing)
             }
         },
@@ -928,35 +929,6 @@ private fun ChatTopBar(
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = c.bgBase),
     )
-}
-
-/** C1 子智能体 chip（「N 个子智能体」，运行中>0 加运行点；无子会话不渲染）。 */
-@Composable
-private fun SubagentChip(
-    subagentChip: cloud.chii.dshmobile.domain.SubagentChipState,
-    onOpenSubagents: () -> Unit,
-) {
-    val c = DshTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(DshRadius.pill))
-            .background(c.bgLayer)
-            .clickable(interactionSource = interaction, indication = null, onClick = onOpenSubagents)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (subagentChip.running > 0) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(c.done))
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(
-            text = "${subagentChip.total} 个子智能体",
-            fontSize = 12.sp,
-            color = if (subagentChip.running > 0) c.brand else c.labelSecondary,
-            maxLines = 1,
-        )
-    }
 }
 
 /**
@@ -1061,20 +1033,24 @@ private fun MessageList(
     // `none`（冗长档）不分组，推理块与工具行保持平铺；其余档分组，推理段进组。
     val stepDetailMode by cloud.chii.dshmobile.store.UiPrefs.stepDetail.collectAsStateWithLifecycle()
     val stepGrouping = cloud.chii.dshmobile.store.presentationPolicyOf(stepDetailMode).stepGrouping
+    val collapseTiming by cloud.chii.dshmobile.store.UiPrefs.stepCollapse.collectAsStateWithLifecycle()
     // 任务 1.2：渲染数据源切到节点流——由 ChatNodeFolder 纯投影派生 ChatNode 序列
     //（与 SessionReducer.nodes 是同一投影函数；此处直接从 items 投影是因为 store 层乐观项
     // （opt- 发送中/排队/未送达）只存在于 chatItems，且 store 层本卡冻结——reducer 把乐观项
     // 收编进自身后，这里可无缝换成直读 reducer.nodes，分派逻辑零改动）
-    val nodes = remember(items, stepGrouping, running) {
+    val nodes = remember(items, stepGrouping, running, collapseTiming) {
         // running 决定轨迹末尾那一段过程组是否"已结算"（组头实时活动语 vs 活动摘要）
         ChatNodeFolder.project(
             items,
             groupProcess = stepGrouping != StepGrouping.None,
             running = running,
+            deferLatestCompleted = collapseTiming == cloud.chii.dshmobile.store.UiPrefs.StepCollapse.NextInput,
+            historyGrouping = stepGrouping == StepGrouping.History,
         )
     }
     val olderState by vm.olderState.collectAsStateWithLifecycle()
     val olderAvailable by vm.olderAvailable.collectAsStateWithLifecycle()
+    val olderCursor by vm.olderCursor.collectAsStateWithLifecycle()
     val tail by tailFlow.collectAsStateWithLifecycle()
     // 0.9.5：「深度求索中」状态已上提至会话宿主层（固定槽位），本组件不再 collect running
     var anchored by remember(sessionKey) { mutableStateOf(false) }
@@ -1087,22 +1063,40 @@ private fun MessageList(
     }
     val followThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     fun nearBottomNow(): Boolean {
+        if (!listState.canScrollForward) return true
         val info = listState.layoutInfo
         val last = info.visibleItemsInfo.lastOrNull() ?: return false
-        // 原生 nearBottom：|floor - top| <= 24px —— 末项已挂进视口且其底边距视口底 ≤ 24dp
         return last.index == info.totalItemsCount - 1 &&
-            (last.offset + last.size) <= info.viewportEndOffset + followThresholdPx
+            last.offset + last.size + info.afterContentPadding - info.viewportEndOffset <= followThresholdPx
     }
-    suspend fun scrollToBottomInstant() {
-        val n = listState.layoutInfo.totalItemsCount
-        if (n > 0) listState.scrollToItem(n - 1)
-    }
-    // ---- 1) 跟随意图：只有读者移动才改写（原生 ScrollFollow.sample 的 movedByReader 语义）----
-    // 滚动停止时结算：停到底（≤24dp）→ 重新跟随；停在中途 → 交出跟随权。
-    // 程序化滚动也以"落地位置"结算，落地在底部则维持跟随，因此不会自我取消。
-    LaunchedEffect(listState, sessionKey) {
-        snapshotFlow { listState.isScrollInProgress }
-            .collect { scrolling -> if (!scrolling) onFollowingChange(nearBottomNow()) }
+    val followChanged by androidx.compose.runtime.rememberUpdatedState(onFollowingChange)
+    // ScrollFollow.sample updates intent only for reader motion. Drag and its inertial scroll
+    // arrive through nested scroll, while LazyListState positioning and layout changes do not.
+    val readerScroll = remember(listState, sessionKey, followThresholdPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            private var readerMoved = false
+
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f && source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    readerMoved = true
+                    followChanged(nearBottomNow())
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+
+            override suspend fun onPostFling(
+                consumed: androidx.compose.ui.unit.Velocity,
+                available: androidx.compose.ui.unit.Velocity,
+            ): androidx.compose.ui.unit.Velocity {
+                if (readerMoved) followChanged(nearBottomNow())
+                readerMoved = false
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
     }
     // ---- 2) 首次进入会话锚定到底（保护逻辑不变：等行挂齐 + 落地校验 + 重试）----
     LaunchedEffect(sessionKey, settledIme, nodes.size) {
@@ -1113,7 +1107,6 @@ private fun MessageList(
         while (listState.layoutInfo.totalItemsCount != nodes.size + 2 && wait++ < 50) {
             kotlinx.coroutines.delay(20)
         }
-        anchored = true
         var tries = 0
         while (tries++ < 10) {
             listState.scrollToItem(index)
@@ -1122,60 +1115,77 @@ private fun MessageList(
             val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
             if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
         }
+        anchored = true
     }
     // ---- 3) 内容增长跟随（原生 viewport ResizeObserver → reading.onResize → followTail）----
     // 布局一变就检查：只要意图仍是跟随且不在底部，立即贴底（instant，同原生 followTail 默认）。
     // 这一步覆盖"同一节点内文本变长"——旧实现只盯节点数与流式块长度，恰好漏掉最常见的情况。
-    LaunchedEffect(sessionKey, following) {
-        if (!following) return@LaunchedEffect
-        var stalled = 0
+    LaunchedEffect(sessionKey, following, anchored) {
+        if (!following || !anchored) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
-            info.totalItemsCount to info.visibleItemsInfo.map { it.index to (it.offset to it.size) }
-        }.collect {
-            if (nearBottomNow()) {
-                stalled = 0
-            } else if (stalled < 8) {
-                stalled++
-                scrollToBottomInstant()
+            Triple(
+                listState.isScrollInProgress,
+                info.viewportEndOffset,
+                info.totalItemsCount to info.visibleItemsInfo.map { Triple(it.index, it.offset, it.size) },
+            )
+        }.collect { (scrolling) ->
+            if (!scrolling && listState.canScrollForward) {
+                val lastIndex = listState.layoutInfo.totalItemsCount - 1
+                if (lastIndex >= 0) {
+                    listState.scrollToItem(lastIndex)
+                    val layout = listState.layoutInfo
+                    val last = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+                    if (last != null && listState.canScrollForward) {
+                        val remaining = last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset
+                        listState.scrollBy(remaining.coerceAtLeast(0).toFloat())
+                    }
+                }
             }
         }
     }
     // 自动加载更早（原生 useChatNavigation：滚到历史边缘就 loadOlder，没有"点按钮"这一步）。
     // 头插会改变索引，加载前记下当前首个可见项（key+偏移），落地后按 key 还原阅读位置。
     var olderAnchor by remember(sessionKey) { mutableStateOf<Pair<String, Int>?>(null) }
-    // 到顶自动加载：**每次 items 变化都重新判一次**，不用 snapshotFlow 的单值观察——
-    // 一次加载后如果仍在顶部（一页没填满屏，或还原锚点后又回顶），canScrollBackward
-    // 的真假值没有变化，snapshotFlow 不会再发一次，于是第二页永远不加载
-    // （真机：某些会话翻到顶只出来一页，再往上就不动了）。
-    var lastAutoLoadSize by remember(sessionKey) { mutableStateOf(-1) }
-    LaunchedEffect(listState, sessionKey, items.size, olderState, olderAvailable) {
-        // Done = 上一页成功且还有更多；只放行 Idle 会让第二页之后永久卡死
-        //（ChatStore 加载完置 Done，不是 Idle）——真机「翻页翻不出」的根因。
-        if (!olderAvailable || (olderState != OlderState.Idle && olderState != OlderState.Done)) {
+    // Observe the viewport itself: an items-only effect cannot see a reader scrolling to the top.
+    // Restart when beforeSeq advances even if the page has no renderable items.
+    var lastAutoLoadCursor by remember(sessionKey) { mutableStateOf(-1L) }
+    LaunchedEffect(listState, sessionKey, olderCursor, olderState, olderAvailable, anchored, olderAnchor) {
+        if (!olderAvailable || (olderState != OlderState.Idle && olderState != OlderState.Done) || !anchored) {
             return@LaunchedEffect
         }
-        if (items.size == lastAutoLoadSize) return@LaunchedEffect // 上一页没带回新内容，别反复打
-        if (listState.canScrollBackward) return@LaunchedEffect
-        lastAutoLoadSize = items.size
-        olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-            ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
-        vm.loadOlder()
+        snapshotFlow { !listState.canScrollBackward }.collect { atTop ->
+            if (!atTop) {
+                // A fresh reader return to the top may retry a failed request at the same cursor.
+                lastAutoLoadCursor = -1L
+                return@collect
+            }
+            if (!shouldRequestOlder(olderAvailable, olderState, anchored, atTop,
+                    olderAnchor != null, olderCursor, lastAutoLoadCursor)) return@collect
+            lastAutoLoadCursor = olderCursor
+            olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
+                ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
+            vm.loadOlder()
+        }
     }
     // 重连会把 items 重建：锚定标记复位，否则新内容到齐后不再定位，表现为"滚动不稳"。
     LaunchedEffect(items.isEmpty(), sessionKey) {
         if (items.isEmpty()) {
             anchored = false
             olderAnchor = null
+            lastAutoLoadCursor = -1L
         }
     }
-    LaunchedEffect(nodes.size) {
+    LaunchedEffect(nodes.size, olderCursor) {
         val anchor = olderAnchor ?: return@LaunchedEffect
         val index = nodes.indexOfFirst { it.key == anchor.first }
         if (index >= 0) {
-            listState.scrollToItem(index + 1, anchor.second)
-            olderAnchor = null
+            listState.scrollToItem(index + 1, -anchor.second)
         }
+        olderAnchor = null
+    }
+    LaunchedEffect(olderState) {
+        if (olderState == OlderState.Idle || olderState == OlderState.Exhausted) olderAnchor = null
     }
     // 任务 A2.2：JOB 卡的 job/follow / job/kill 宿主口实现（复用 JobsPanel.JobsFolder 纯逻辑；
     // 卡展开才拉流、收起即断；离开本组合随 remember 丢弃并断流，AppViewModel 零改动）
@@ -1226,7 +1236,7 @@ private fun MessageList(
     CompositionLocalProvider(LocalChatNodeHost provides host) {
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().nestedScroll(readerScroll),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DshLayout.CONTENT_HORIZONTAL, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

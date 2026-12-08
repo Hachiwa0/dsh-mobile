@@ -14,6 +14,7 @@ import cloud.chii.dshmobile.domain.processGroupTitle
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.domain.triggerLabel
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.toolItems
 import cloud.chii.dshmobile.model.ToolStatus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -521,9 +522,9 @@ class SessionReducerTest {
         assertEquals("已完成，用时 4秒", group.title)
         assertEquals(4000L, group.durationMs)
         assertFalse(group.autoExpand)
-        assertEquals(2, group.items.size)
-        assertEquals(ToolStatus.Done, group.items[0].status)
-        assertEquals("c2", group.items[1].callId)
+        assertEquals(2, group.toolItems().size)
+        assertEquals(ToolStatus.Done, group.toolItems()[0].status)
+        assertEquals("c2", group.toolItems()[1].callId)
     }
 
     /** B3：aborted/interrupted → 「已停止」且默认展开；error → 「处理失败」；无工具行的回合不折叠。 */
@@ -712,7 +713,7 @@ class SessionReducerTest {
         assertEquals(1, r.items().size)
         val again = r.items().single() as ChatItem.ProcessGroup
         assertEquals("pg9", again.key)
-        assertEquals(1, again.items.size) // 首次折叠结果原样保留，未被二次重建
+        assertEquals(1, again.toolItems().size) // 首次折叠结果原样保留，未被二次重建
     }
 
     // ==================== B5：trigger 行 ====================

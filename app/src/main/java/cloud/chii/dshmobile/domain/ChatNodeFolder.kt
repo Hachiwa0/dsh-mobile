@@ -115,9 +115,14 @@ object ChatNodeFolder {
     /** 运行中合成的暂态组（尚未有 turn/end 结算）的累计器。 */
     private class Run {
         var turn: Long? = null
-        val tools = ArrayList<ChatItem.ToolResult>()
-        val reasoning = ArrayList<ChatItem.ReasoningMember>()
-        fun isEmpty(): Boolean = tools.isEmpty() && reasoning.isEmpty()
+        /** 成员按**发生顺序**累计（推理与工具交错），与原生 GroupSnapshot.members 同构。 */
+        val members = ArrayList<ChatItem.ProcessMember>()
+        fun isEmpty(): Boolean = members.isEmpty()
+        fun firstKey(): String = when (val m = members.firstOrNull()) {
+            is ChatItem.ProcessMember.Tool -> m.item.key
+            is ChatItem.ProcessMember.Reasoning -> "r${m.text.hashCode()}"
+            null -> "unknown"
+        }
     }
 
     /**
@@ -140,7 +145,7 @@ object ChatNodeFolder {
             if (run.isEmpty()) return
             val turn = run.turn
             val key = if (turn == null) {
-                "pgr${run.tools.firstOrNull()?.key ?: run.reasoning.firstOrNull()?.text?.hashCode()}"
+                "pgr${run.firstKey()}"
             } else {
                 val n = perTurnRuns[turn] ?: 0
                 perTurnRuns[turn] = n + 1
@@ -157,8 +162,7 @@ object ChatNodeFolder {
                     turn = turn ?: -1L,
                     title = "",
                     durationMs = null,
-                    items = run.tools.toList(),
-                    reasoning = run.reasoning.toList(),
+                    members = run.members.toList(),
                     // 运行中的组：原生 turn-process 节点自身不渲染，组头一行实时活动语，
                     // 组体按 stepGrouping 收起（compact/standard），点击才展开。
                     autoExpand = false,
@@ -178,7 +182,7 @@ object ChatNodeFolder {
             // 空行：LazyColumn 的 12dp 间距照样占位，屏幕上就是一整块莫名其妙的白。
             if (run.turn != null && item.turn != null && run.turn != item.turn) flush()
             if (run.turn == null) run.turn = item.turn
-            run.tools += item
+            run.members += ChatItem.ProcessMember.Tool(item)
         }
 
         fun admitAssistant(item: ChatItem.Assistant) {
@@ -211,7 +215,7 @@ object ChatNodeFolder {
                 }
                 else -> {
                     if (run.turn == null) run.turn = item.turn
-                    reasoningBlocks.forEach { run.reasoning += ChatItem.ReasoningMember(it.text) }
+                    reasoningBlocks.forEach { run.members += ChatItem.ProcessMember.Reasoning(it.text) }
                     if (emitReply) {
                         flush()
                         out += ChatNode(

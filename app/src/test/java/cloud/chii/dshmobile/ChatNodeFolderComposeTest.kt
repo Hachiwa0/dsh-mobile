@@ -6,6 +6,8 @@ import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ContentBlock
 import cloud.chii.dshmobile.model.NodeKeys
 import cloud.chii.dshmobile.model.ToolStatus
+import cloud.chii.dshmobile.model.reasoningTexts
+import cloud.chii.dshmobile.model.toolItems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,8 +62,14 @@ class ChatNodeFolderComposeTest {
         // 被后续回复挤出去的段是「已结算」段——组头出活动摘要而不是实时活动语
         assertTrue("已结算段", payload.closed)
         assertFalse("不是回合级控制行", payload.control)
-        assertEquals(listOf("想一想"), payload.reasoning.map { it.text })
-        assertEquals(listOf("tc1"), payload.items.map { it.key })
+        // 成员按发生顺序：先工具（tc1 在推理之前入组），再推理——顺序必须与输入行序一致
+        assertEquals(
+            listOf("tool:tc1", "reason:想一想"),
+            payload.members.map { m -> when (m) {
+                is ChatItem.ProcessMember.Tool -> "tool:" + m.item.key
+                is ChatItem.ProcessMember.Reasoning -> "reason:" + m.text
+            } },
+        )
 
         val reply = nodes[1]
         assertEquals(NodeKeys.ASSISTANT_STEP, reply.kind)
@@ -81,8 +89,13 @@ class ChatNodeFolderComposeTest {
         )
         assertEquals(1, nodes.size)
         val payload = nodes[0].payload as ChatItem.ProcessGroup
-        assertEquals(listOf("先看看"), payload.reasoning.map { it.text })
-        assertEquals(listOf("tc1", "tc2"), payload.items.map { it.key })
+        assertEquals(
+            listOf("reason:先看看", "tool:tc1", "tool:tc2"),
+            payload.members.map { m -> when (m) {
+                is ChatItem.ProcessMember.Tool -> "tool:" + m.item.key
+                is ChatItem.ProcessMember.Reasoning -> "reason:" + m.text
+            } },
+        )
     }
 
     /** 规则 2：回复行是分界——工具→回复→工具产生两个组，第二组键带序号，避免 LazyColumn 键冲突。 */
@@ -103,8 +116,10 @@ class ChatNodeFolderComposeTest {
             turn = 1L,
             title = "已完成，用时 3秒",
             durationMs = 3000L,
-            items = listOf(tool("tc1")),
-            reasoning = listOf(ChatItem.ReasoningMember("想一想")),
+            members = listOf(
+                ChatItem.ProcessMember.Tool(tool("tc1")),
+                ChatItem.ProcessMember.Reasoning("想一想"),
+            ),
             closed = true,
         )
         val nodes = ChatNodeFolder.project(
@@ -117,7 +132,7 @@ class ChatNodeFolderComposeTest {
         val group = nodes[1].payload as ChatItem.ProcessGroup
         assertEquals("已完成，用时 3秒", group.title)
         // 只出现一次推理成员
-        assertEquals(1, group.reasoning.size)
+        assertEquals(1, group.reasoningTexts().size)
     }
 
     /** 轨迹末尾那一段：会话仍在跑 → 未结算（组头实时活动语）。 */
@@ -129,7 +144,7 @@ class ChatNodeFolderComposeTest {
             running = true,
         )
         val last = nodes.last().payload as ChatItem.ProcessGroup
-        assertEquals(listOf("tc2"), last.items.map { it.key })
+        assertEquals(listOf("tc2"), last.toolItems().map { it.callId })
         assertFalse("末尾段未结算", last.closed)
         val first = nodes.first().payload as ChatItem.ProcessGroup
         assertTrue("被回复挤出的段已结算", first.closed)
@@ -163,7 +178,7 @@ class ChatNodeFolderComposeTest {
         )
         assertEquals(1, nodes.size)
         val payload = nodes[0].payload as ChatItem.ProcessGroup
-        assertEquals(listOf("tc0", "tc1", "tc2"), payload.items.map { it.key })
+        assertEquals(listOf("tc0", "tc1", "tc2"), payload.toolItems().map { it.callId })
     }
 
     /** job 记录不渲染，也就不该留在节点流里占间距（真机空白来源之一）。 */

@@ -5,6 +5,7 @@ import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ContentBlock
+import cloud.chii.dshmobile.model.toolItems
 import kotlinx.collections.immutable.mutate
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -132,11 +133,34 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
     // 推理进组（对标 process-groups.ts:157-158「One Node, two rows: reasoning joins the
     // step run」）：本回合所有助手行的推理块都是组成员，回复段留在组外。不这么做时，
     // 简洁档把推理块留在回复上方——就是「简洁模式还有推理」的漏点。
-    val reasoning = replyItems.flatMap { item ->
-        item.blocks.filterIsInstance<ContentBlock.Reasoning>().map { ChatItem.ReasoningMember(it.text) }
-    }.filter { it.text.isNotBlank() }
-    if (idxs.isEmpty() && existing == null && reasoning.isEmpty()) return false
-    val folded = if (idxs.isEmpty()) existing?.items.orEmpty() else idxs.map { _items[it] as ChatItem.ToolResult }
+    //
+    // 组成员按**原始行序**合并（工具行与推理行交错），不能分成两个列表——
+    // 原生 members 就是步骤串本身，按类型分桶会把推理全排到工具前面。
+    val reasoningCount = replyItems.sumOf { item ->
+        item.blocks.count { it is ContentBlock.Reasoning && it.text.isNotBlank() }
+    }
+    if (idxs.isEmpty() && existing == null && reasoningCount == 0) return false
+    val folded = if (idxs.isEmpty()) existing?.toolItems().orEmpty() else idxs.map { _items[it] as ChatItem.ToolResult }
+    // 成员顺序：把工具行下标与助手行下标并起来排序，逐个转成成员
+    val assistantIdxByKey = replyItems.associateBy { it.key }.let { byKey ->
+        _items.withIndex().filter { (_, it) -> byKey.containsKey(it.key) }.associate { (i, it) -> it.key to i }
+    }
+    val memberSlots = (idxs.map { it to Unit } + assistantIdxByKey.values.map { it to Unit })
+        .sortedBy { it.first }
+        .map { it.first }
+    // 步进折叠（Immediate 档）后回合末会再折一次：此时工具行已不在 _items 里，
+    // 成员要从既有组原样沿用，否则重折一次就把成员清空（golden「立即档每步完成即收进组」抓到的就是这个）。
+    val members: List<ChatItem.ProcessMember> = if (idxs.isEmpty() && existing != null) existing.members else buildList<ChatItem.ProcessMember> {
+        for (slot in memberSlots) {
+            when (val it = _items[slot]) {
+                is ChatItem.ToolResult -> add(ChatItem.ProcessMember.Tool(it))
+                is ChatItem.Assistant -> it.blocks.filterIsInstance<ContentBlock.Reasoning>()
+                    .filter { r -> r.text.isNotBlank() }
+                    .forEach { r -> add(ChatItem.ProcessMember.Reasoning(r.text)) }
+                else -> Unit
+            }
+        }
+    }
     val toFold = when (replyFilter) {
         ReplyFilterMode.All -> emptyList()
         ReplyFilterMode.FinalOnly -> replyItems.dropLast(1) // 最终回复（最后一条）留在组外
@@ -147,7 +171,6 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         turn = turnNo,
         title = processGroupTitle(folded.map { it.name }, reason, durationMs),
         durationMs = durationMs,
-        items = folded,
         replies = toFold,
         // Manual 档回合末折叠保留展开（组头=手动折叠按钮）；Immediate 档步进折叠收组；
         // 反馈修复卡 3：foldCompletedTurns=true（简洁/标准/详细档）时已完成回合强制收起
@@ -156,7 +179,7 @@ internal fun SessionReducer.foldTurn(turnNo: Long, reason: String?, durationMs: 
         autoExpand = (reason == "aborted" || reason == "interrupted" || reason == "error") ||
             (reason != null && collapseMode == CollapseMode.Manual && !foldCompletedTurns),
         expandable = replyFilter != ReplyFilterMode.Summary,
-        reasoning = reasoning,
+        members = members,
         closed = true,
         // 回合级控制行（原生 turn-process）：标题是「已完成，用时 X秒」，
         // 与运行段组头（活动摘要）不是同一个东西

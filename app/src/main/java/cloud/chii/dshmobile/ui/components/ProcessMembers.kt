@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cloud.chii.dshmobile.R
 import cloud.chii.dshmobile.design.DshTheme
 
 /** 与 ProcessRail 同值（原生 --dsw-radius-sm 的移动端取值）。 */
@@ -102,7 +103,14 @@ internal fun ProcessMemberDisclosure(
                 .clickable(enabled = body.isNotBlank()) { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(iconRes), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
+            // 前导位同样只有一个字形（原生 DisclosureRow / ReasoningRow 同一规则）：
+            // 收起 = 该行自己的图标；展开 = 向上箭头顶替图标（图标让位，两个不同时出现）。
+            Icon(
+                painter = painterResource(if (open) R.drawable.ic_dsh_chevron_up else iconRes),
+                contentDescription = if (open) "收起" else null,
+                tint = if (open) c.labelTertiary else c.labelSecondary,
+                modifier = Modifier.size(14.dp),
+            )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = title,
@@ -127,6 +135,7 @@ internal fun ProcessMemberDisclosure(
             MarkdownText(
                 text = body,
                 modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
+                dense = true, // 次要字号：展开体不该按正文 bodyLarge 渲染
             )
         }
     }

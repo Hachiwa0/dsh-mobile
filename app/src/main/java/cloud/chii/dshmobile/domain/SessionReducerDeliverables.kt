@@ -3,6 +3,7 @@ package cloud.chii.dshmobile.domain
 import cloud.chii.dshmobile.data.obj
 import cloud.chii.dshmobile.data.str
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.toolItems
 import cloud.chii.dshmobile.model.ToolStatus
 import kotlinx.collections.immutable.mutate
 import kotlinx.serialization.json.JsonElement
@@ -76,7 +77,7 @@ fun turnMutationPaths(items: List<ChatItem>, turn: Long): List<String> {
         // 直接工具行与已折叠进回合组的工具行都算本回合产出
         val candidates = when (item) {
             is ChatItem.ToolResult -> listOf(item)
-            is ChatItem.ProcessGroup -> item.items
+            is ChatItem.ProcessGroup -> item.toolItems()
             else -> emptyList()
         }
         for (tr in candidates) {

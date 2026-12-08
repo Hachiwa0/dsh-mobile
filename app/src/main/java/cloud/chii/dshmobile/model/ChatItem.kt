@@ -67,7 +67,19 @@ data class SessionRef(val label: String, val sessionId: String) : UserRef
 sealed interface ChatItem {
     val key: String
 
-    /** 组内推理成员行（标尺同裸 Reasoning 块：图标 + 「思考」 + 首行预览）。 */
+    /**
+     * 过程组成员（**顺序即发生顺序**：原生组的 members 就是步骤串本身，
+     * 推理行与工具行按时序交错，不能按类型分桶渲染）。
+     */
+    @Immutable
+    sealed interface ProcessMember {
+        @Immutable
+        data class Tool(val item: ToolResult) : ProcessMember
+        @Immutable
+        data class Reasoning(val text: String, val streaming: Boolean = false) : ProcessMember
+    }
+
+    /** 兼容旧调用点的推理成员构造（= [ProcessMember.Reasoning]）。 */
     @Immutable
     data class ReasoningMember(val text: String, val streaming: Boolean = false)
 
@@ -129,7 +141,12 @@ sealed interface ChatItem {
         val turn: Long,
         val title: String,
         val durationMs: Long?,
-        val items: List<ToolResult>,
+        /**
+         * 组成员，**按发生顺序**排列（推理与工具交错）。原生 `GroupSnapshot.members`
+         * 就是这条序列；此前拆成 `items` + `reasoning` 两个列表，渲染时必然把推理全
+         * 排到工具前面——真机上就是"一屏「思考」堆在上面"。
+         */
+        val members: List<ProcessMember> = emptyList(),
         val autoExpand: Boolean = false,
         /**
          * 卡4（p92-steps）：折叠进组的助手回复（ui_step_reply_filter 接线）。原生
@@ -143,12 +160,7 @@ sealed interface ChatItem {
          * 只剩 done-title 行（任务口径「仅摘要=只有 done-title 行」）。
          */
         val expandable: Boolean = true,
-        /**
-         * 本回合的推理成员（对标原生 process-groups.ts:158「推理进组」）：
-         * 原生一条 assistant-step 拆两行，推理行是组成员、回复行留在组外；本端由
-         * 投影层把推理段收进组，避免简洁档把推理块漏在回复上方。
-         */
-        val reasoning: List<ReasoningMember> = emptyList(),
+
         /**
          * 组是否已结算。false = 仍在积累的最后一个运行段（原生 `flush(followed)` 的
          * followed=false），此刻组头显示实时活动语；true 时组头显示活动摘要
@@ -397,3 +409,11 @@ sealed interface ChatItem {
         val bytes: Long = 0,
     ) : ChatItem
 }
+
+/** 组内工具成员（只用于摘要/计数；渲染必须走 [ChatItem.ProcessGroup.members] 的原始顺序）。 */
+fun ChatItem.ProcessGroup.toolItems(): List<ChatItem.ToolResult> =
+    members.filterIsInstance<ChatItem.ProcessMember.Tool>().map { it.item }
+
+/** 组内推理成员文本（按发生顺序）。 */
+fun ChatItem.ProcessGroup.reasoningTexts(): List<String> =
+    members.filterIsInstance<ChatItem.ProcessMember.Reasoning>().map { it.text }

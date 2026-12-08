@@ -3,6 +3,7 @@ package cloud.chii.dshmobile
 import cloud.chii.dshmobile.domain.ChatNodeFolder
 import cloud.chii.dshmobile.domain.SessionReducer
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.toolItems
 import cloud.chii.dshmobile.model.ChatNode
 import cloud.chii.dshmobile.model.ChatNodeRenderers
 import cloud.chii.dshmobile.model.NodeRenderer
@@ -233,7 +234,7 @@ class GoldenReplayTest {
             // ui_step_reply_filter 折叠决策入组（默认 All 档恒 r0#open，既有 golden 期望
             // 相应更新一次，此后锁住新字段不漂移）
             is ChatItem.ProcessGroup -> "${it.key}|ProcessGroup|${it.title}#turn${it.turn}#" +
-                it.items.joinToString("§") { t -> "${t.key}|${t.name}|${t.status}" } +
+                it.toolItems().joinToString("§") { t -> "${t.key}|${t.name}|${t.status}" } +
                 "#r${it.replies.size}#" + if (it.expandable) "open" else "sealed"
             is ChatItem.CommandRow -> "${it.key}|CommandRow|${it.name}"
             is ChatItem.CompactionMarker -> "${it.key}|CompactionMarker|${it.compactionId}"
@@ -343,7 +344,7 @@ class GoldenReplayTest {
     fun `public-deflate 工具行的 output 与 arguments 已回填`() {
         val rp = replay("public-deflate-tool-follow.jsonl")
         val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
-        val tool = group.items.single() as ChatItem.ToolResult
+        val tool = group.toolItems().single()
         assertEquals(ToolStatus.Done, tool.status)
         // arguments：tool/call 的原始入参 JSON（非截断摘要）
         assertNotNull("arguments 应被填充（0.1 字段链路）", tool.arguments)
@@ -388,7 +389,7 @@ class GoldenReplayTest {
         val rp = replay("public-deflate-tool-follow.jsonl", collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Manual)
         val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
         assertFalse("foldCompletedTurns=true → 已完成组应收起", group.autoExpand)
-        assertEquals("组内工具行不变", 1, group.items.size)
+        assertEquals("组内工具行不变", 1, group.toolItems().size)
         // foldCompletedTurns=false（原生 verbose 口径，安卓暂无对应档）→ Manual 保留展开
         val rpKeep = replay(
             "public-deflate-tool-follow.jsonl",
@@ -407,7 +408,7 @@ class GoldenReplayTest {
     fun `立即档每步完成即收进组`() {
         val rp = replay("public-deflate-tool-follow.jsonl", collapseMode = cloud.chii.dshmobile.domain.CollapseMode.Immediate)
         val group = rp.items.filterIsInstance<ChatItem.ProcessGroup>().single()
-        assertEquals("组内工具行不变", 1, group.items.size)
+        assertEquals("组内工具行不变", 1, group.toolItems().size)
         assertFalse("回合已结束 → 组应收起", group.autoExpand)
     }
 

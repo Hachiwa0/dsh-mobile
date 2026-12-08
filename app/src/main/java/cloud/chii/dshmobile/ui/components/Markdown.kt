@@ -219,6 +219,12 @@ fun MarkdownText(
     text: String,
     modifier: Modifier = Modifier,
     maxChars: Int = MD_DEFAULT_MAX_CHARS,
+    /**
+     * 次要字号（对标原生 reasoning 展开体的 secondary tier：`--dsh-content-font-size-secondary`
+     * = 正文 −1~2px，13px/20px 行高）。过程组成员展开的正文用它，否则按正文 bodyLarge
+     * 渲染会明显偏大。
+     */
+    dense: Boolean = false,
 ) {
     // 审查条目4：展开态不再以 text 为 remember key——流式增长（text 每帧变长）不得重置用户已展开状态
     var expanded by remember { mutableStateOf(false) }
@@ -231,7 +237,7 @@ fun MarkdownText(
     val remainder = if (truncated) "" else shown.substring(parsed.parsedLen.coerceAtMost(shown.length))
     // §1 字号大小：会话内容字号 = 基准 * (设置值/14f)，经 LocalChatFontScale 下发给正文 Text
     val fontScale by UiPrefs.fontSize.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalChatFontScale provides (fontScale / 14f)) {
+    CompositionLocalProvider(LocalChatFontScale provides (fontScale / 14f) * if (dense) 0.86f else 1f) {
         MarkdownBlocks(
             parsed = parsed,
             remainder = remainder,

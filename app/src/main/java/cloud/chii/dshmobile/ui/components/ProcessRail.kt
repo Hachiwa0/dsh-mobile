@@ -46,6 +46,7 @@ import cloud.chii.dshmobile.domain.processRunningLabel
 import cloud.chii.dshmobile.domain.reasoningFirstLine
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
+import cloud.chii.dshmobile.model.toolItems
 import cloud.chii.dshmobile.store.UiPrefs
 import cloud.chii.dshmobile.store.presentationPolicyOf
 import kotlinx.coroutines.delay
@@ -200,15 +201,16 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
     var expanded by remember(group.turn) { mutableStateOf(group.autoExpand) }
     val c = DshTheme.colors
     val policy = presentationPolicyOf(UiPrefs.stepDetail.collectAsStateWithLifecycle().value)
-    val activity = remember(group.turn, group.items) { topProcessActivity(group.items.map { it.name }) }
+    val tools = remember(group.members) { group.toolItems() }
+    val activity = remember(tools) { topProcessActivity(tools.map { it.name }) }
     // 组头文案（逐条对齐原生两层揭示）：
     //  - 运行中（closed=false）：原生 turn-process 节点此时**自身不渲染**，屏上只有组头一行
     //    实时活动语 message.stepProcess.<activity>，detail 紧随 liveProcessDetail（ChatGroupSeat.tsx:103-114）；
     //  - 已结束折叠态：原生 TurnProcessNodeView 的标签只有「已完成 / 已完成，用时 X秒」；
     //  - 已结束展开态：原生组头 processTitle(summary)——「已读取文件并执行了命令」这类活动摘要
     //    （step-process.ts:12-30；共用前缀合并成「…并…」）。
-    val liveDetail = if (policy.liveProcessDetail) liveToolDetail(group.items.lastOrNull()?.arguments) else ""
-    val summary = remember(group.items) { processDoneTitle(group.items.map { it.name }) }
+    val liveDetail = if (policy.liveProcessDetail) liveToolDetail(tools.lastOrNull()?.arguments) else ""
+    val summary = remember(tools) { processDoneTitle(tools.map { it.name }) }
     // 组头文案严格分两类（原生 ChatGroupSeat.tsx:110-114 + TurnProcessNodeView.tsx:27-30）：
     //  - 回合级控制行（control）：只有回合结束后出现，标题「已完成 / 已完成，用时 X秒」；
     //  - 运行段组头：已结算 → 活动摘要（「修改了文件并执行了命令」）；未结算 → 实时活动语。
@@ -226,18 +228,20 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                 .clickable(enabled = group.expandable) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(processActivityIcon(activity)), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
-            if (group.expandable) {
-                Icon(
-                    // 卡4：原生 chevron 方向——收起向下 / 展开向上（ChatGroupSeat.tsx:121-123）
-                    painter = painterResource(if (expanded) R.drawable.ic_dsh_chevron_up else R.drawable.ic_dsh_chevron_down),
-                    contentDescription = if (expanded) "收起" else "展开",
-                    tint = c.labelTertiary,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-            }
+            // 前导位只有一个字形（对标原生 ChatGroupSeat.module.css:52-94）：
+            //  默认 = 活动图标（opacity 1）；hover/focus 或展开 = 同一个位置换成 chevron
+            //  （图标 opacity 0）。触屏没有 hover，所以实际规则是：
+            //  收起 → 活动图标；展开 → 向上箭头（图标让位）。两个箭头不同时出现。
+            val leadingChevron = expanded && group.expandable
+            Icon(
+                painter = painterResource(
+                    if (leadingChevron) R.drawable.ic_dsh_chevron_up else processActivityIcon(activity),
+                ),
+                contentDescription = if (leadingChevron) "收起" else null,
+                tint = if (leadingChevron) c.labelTertiary else c.labelSecondary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             // 运行中的组头套扫光（原生 ChatGroupSeat.tsx:125-127 `<TextShimmer active={!data.closed}>`）
             if (group.closed) {
                 Text(
@@ -260,48 +264,26 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
             }
         }
         if (expanded) {
-            // 组成员逐层展开（对标原生：组体里的成员行本身就是可展开行）
-            //  推理成员 = ReasoningRow 的折叠态（think 图标 + 「思考」 + 首行摘要，
-            //  settledReasoningPreview 关时不显示摘要），点开是完整推理正文；
-            //  工具成员 = tool.title.<name> + 参数摘要，点开是完整入参/输出。
-            group.reasoning.forEach { r ->
-                ProcessMemberDisclosure(
-                    iconRes = R.drawable.ic_dsh_think,
-                    title = "思考",
-                    preview = if (policy.settledReasoningPreview) reasoningFirstLine(r.text) else "",
-                    body = r.text,
-                )
-            }
-            // 卡4：折进组的助手回复——推理块同上，Text 块保持 Markdown 补显
-            group.replies.forEach { reply ->
-                reply.blocks.forEach { block ->
-                    when (block) {
-                        is cloud.chii.dshmobile.model.ContentBlock.Reasoning ->
-                            ProcessMemberDisclosure(
-                                iconRes = R.drawable.ic_dsh_think,
-                                title = "思考",
-                                preview = if (policy.settledReasoningPreview) reasoningFirstLine(block.text) else "",
-                                body = block.text,
-                            )
-                        is cloud.chii.dshmobile.model.ContentBlock.Text ->
-                            MarkdownText(
-                                text = block.text,
-                                modifier = Modifier.padding(start = 2.dp, top = 4.dp),
-                            )
-                        else -> Unit
+            // 组成员按**发生顺序**渲染（原生 members 就是步骤串本身）：推理行与工具行交错，
+            // 不是先排推理再排工具。此前按类型分两段渲染，真机上就是一屏「思考」堆在最上面。
+            group.members.forEach { m ->
+                when (m) {
+                    is ChatItem.ProcessMember.Reasoning -> ProcessMemberDisclosure(
+                        iconRes = R.drawable.ic_dsh_think,
+                        title = "思考",
+                        preview = if (policy.settledReasoningPreview) reasoningFirstLine(m.text) else "",
+                        body = m.text,
+                    )
+                    is ChatItem.ProcessMember.Tool -> {
+                        val act = processActivityOf(m.item.name)
+                        ProcessMemberDisclosure(
+                            iconRes = processActivityIcon(act),
+                            title = toolTitle(m.item.name),
+                            preview = liveToolDetail(m.item.arguments),
+                            body = m.item.output?.takeIf { it.isNotBlank() } ?: m.item.arguments.orEmpty(),
+                        )
                     }
                 }
-            }
-            // 工具成员：原生成员行是工具行本体——标题 tool.title.<name>，副标题是本次调用的
-            // 关键参数摘要（不受 liveProcessDetail 门控，那个开关只管组头 detail）；点开看完整入参/输出。
-            group.items.forEach { tr ->
-                val act = processActivityOf(tr.name)
-                ProcessMemberDisclosure(
-                    iconRes = processActivityIcon(act),
-                    title = toolTitle(tr.name),
-                    preview = liveToolDetail(tr.arguments),
-                    body = tr.output?.takeIf { it.isNotBlank() } ?: tr.arguments.orEmpty(),
-                )
             }
         }
     }

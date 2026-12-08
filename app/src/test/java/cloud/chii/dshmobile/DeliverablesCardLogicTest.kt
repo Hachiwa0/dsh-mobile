@@ -100,7 +100,7 @@ class DeliverablesCardLogicTest {
     fun `折叠进回合组的工具行同样参与聚合`() {
         val group = ChatItem.ProcessGroup(
             key = "pg1", turn = 1, title = "t", durationMs = null,
-            items = listOf(tool("2", "write", 1, arguments = """{"file_path":"/ws/w.txt","content":"x"}""")),
+            members = listOf(ChatItem.ProcessMember.Tool(tool("2", "write", 1, arguments = """{"file_path":"/ws/w.txt","content":"x"}"""))),
         )
         assertEquals(listOf("/ws/w.txt"), turnMutationPaths(listOf(group), 1))
     }

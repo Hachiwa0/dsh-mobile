@@ -43,6 +43,7 @@ import cloud.chii.dshmobile.domain.processDoneLabel
 import cloud.chii.dshmobile.domain.processDoneTitle
 import cloud.chii.dshmobile.domain.toolTitle
 import cloud.chii.dshmobile.domain.processRunningLabel
+import cloud.chii.dshmobile.domain.reasoningFirstLine
 import cloud.chii.dshmobile.domain.reasoningTailDetail
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.store.UiPrefs
@@ -182,50 +183,6 @@ internal fun topProcessActivity(toolNames: List<String>): ProcessActivity {
 }
 
 /**
- * 组内成员行（反馈修复卡 B，对标原生 turn-process 展开态成员行）：
- * 图标 14dp + 标题 + 「 · 」（locale message.turnProcess.separator，空格·空格）+
- * 次要色 detail（labelTertiary）。简洁档（liveProcessDetail=false 口径）不显示 detail。
- */
-@Composable
-internal fun ProcessMemberRow(
-    @androidx.annotation.DrawableRes iconRes: Int,
-    title: String,
-    detail: String,
-    /** 是否显示 detail——由调用方按展示策略决定（工具行=liveProcessDetail，推理行=settledReasoningPreview）。 */
-    detailVisible: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val c = DshTheme.colors
-    val detailOn = detailVisible
-    Row(modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(iconRes), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = c.labelPrimary,
-            maxLines = 1,
-        )
-        if (detailOn && detail.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = " · ",
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.labelTertiary,
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.labelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-/**
  * 回合完成折叠组（B3 + 卡4）：折叠行=图标+chevron+标题（「已停止/处理失败/已读取文件并执行了
  * 命令，用时 X秒」式），点行展开/收起原工具行；aborted/interrupted/error 回合默认展开
  * （对标 ChatGroupSeat alwaysOpen）。展开态按 turn 号 remember，不以内容为键。
@@ -303,30 +260,28 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
             }
         }
         if (expanded) {
-            // 推理成员（原生 process-groups.ts:158「推理进组」）：think 图标 + 「思考」，
-            // detail 跟 settledReasoningPreview（简洁档关闭首行预览）。
+            // 组成员逐层展开（对标原生：组体里的成员行本身就是可展开行）
+            //  推理成员 = ReasoningRow 的折叠态（think 图标 + 「思考」 + 首行摘要，
+            //  settledReasoningPreview 关时不显示摘要），点开是完整推理正文；
+            //  工具成员 = tool.title.<name> + 参数摘要，点开是完整入参/输出。
             group.reasoning.forEach { r ->
-                ProcessMemberRow(
+                ProcessMemberDisclosure(
                     iconRes = R.drawable.ic_dsh_think,
                     title = "思考",
-                    detail = reasoningTailDetail(r.text),
-                    detailVisible = policy.settledReasoningPreview,
-                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                    preview = if (policy.settledReasoningPreview) reasoningFirstLine(r.text) else "",
+                    body = r.text,
                 )
             }
-            // 卡4：折进组的助手回复——推理块呈成员行（think 图标+「思考」，locale
-            // message.think；detail=尾段摘要），Text 块保持 Markdown 补显；
+            // 卡4：折进组的助手回复——推理块同上，Text 块保持 Markdown 补显
             group.replies.forEach { reply ->
                 reply.blocks.forEach { block ->
                     when (block) {
                         is cloud.chii.dshmobile.model.ContentBlock.Reasoning ->
-                            ProcessMemberRow(
+                            ProcessMemberDisclosure(
                                 iconRes = R.drawable.ic_dsh_think,
                                 title = "思考",
-                                // 原生 settledReasoningPreview：简洁档不显示首行预览
-                                detail = reasoningTailDetail(block.text),
-                                detailVisible = policy.settledReasoningPreview,
-                                modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                                preview = if (policy.settledReasoningPreview) reasoningFirstLine(block.text) else "",
+                                body = block.text,
                             )
                         is cloud.chii.dshmobile.model.ContentBlock.Text ->
                             MarkdownText(
@@ -337,19 +292,15 @@ fun ProcessGroupRow(group: ChatItem.ProcessGroup, modifier: Modifier = Modifier)
                     }
                 }
             }
-            // 工具行成员：活动图标 + 完成语 + 「 · 」+ arguments detail（次要色；
-            // 简洁档 detail 关闭——liveProcessDetail 口径）
+            // 工具成员：原生成员行是工具行本体——标题 tool.title.<name>，副标题是本次调用的
+            // 关键参数摘要（不受 liveProcessDetail 门控，那个开关只管组头 detail）；点开看完整入参/输出。
             group.items.forEach { tr ->
                 val act = processActivityOf(tr.name)
-                ProcessMemberRow(
+                ProcessMemberDisclosure(
                     iconRes = processActivityIcon(act),
-                    // 原生成员行是工具行本体：标题 tool.title.<name>（「运行命令」），
-                    // 副标题是本次调用的关键参数摘要——不受 liveProcessDetail 门控
-                    //（那个开关只管组头 detail，ChatGroupSeat.tsx:103）。
                     title = toolTitle(tr.name),
-                    detail = liveToolDetail(tr.arguments),
-                    detailVisible = true,
-                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                    preview = liveToolDetail(tr.arguments),
+                    body = tr.output?.takeIf { it.isNotBlank() } ?: tr.arguments.orEmpty(),
                 )
             }
         }

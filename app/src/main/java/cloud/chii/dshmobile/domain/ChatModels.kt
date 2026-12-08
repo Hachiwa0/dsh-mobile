@@ -228,6 +228,16 @@ fun liveToolDetail(argsSoFar: String?): String {
 }
 
 /** 无运行工具时：最后一段 reasoning 的最后一个非空段落（去掉 **），对标 liveReasoningDetail。 */
+/**
+ * 已结算推理行的折叠摘要（对标原生 ReasoningRow.tsx:63-66）：
+ * 取**首行**并去掉 `**` 标记；运行中取最后一段已完成段的首行。空结果 → 不显示摘要。
+ */
+fun reasoningFirstLine(text: String?): String {
+    if (text.isNullOrBlank()) return ""
+    val line = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    return line.replace("**", "").trim()
+}
+
 fun reasoningTailDetail(reasoningTail: String?): String {
     if (reasoningTail.isNullOrBlank()) return ""
     val paragraphs = reasoningTail.split(Regex("\\r?\\n[\\t ]*\\r?\\n"))

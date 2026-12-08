@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -254,24 +256,32 @@ fun ComposerCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween, // §4：SpaceBetween
             ) {
                 // 左组：+ 命令/附件菜单 + 权限 pill（§2/§4）。用户反馈修复卡 1：计划 pill 从控制行
                 // 移除（窄屏挤开发送按钮）；计划模式入口收敛为斜杠 /plan，开启态由 ComposerZone
                 // 里 composer 卡紧上方的 PlanActiveBar 独立状态条表达（间距 12→8dp 收敛）
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                //
+                // 真机反馈（v0.9.8）：选中权限后文字变长，把发送键挤扁。原因是左组没有宽度约束，
+                // 空间不足时 Row 只能压缩右组。现在左组吃掉剩余宽度，权限 pill 自己按权重
+                // 省略（fill=false 表示不强行撑满），右组尺寸固定不再被压。
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     AddCommandButton(onPickImage = onPickImage, onOpenCommands = { slashForced = true })
                     if (permission != null) {
                         PermissionPill(
                             state = permission,
                             onSelect = onPermissionSelect,
                             onOpen = onPermissionOpen,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }
                 // 右组：模型 pill（模型 · effort）+ 发送（§5/§4）
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ModelChip(modelLabel, onModelClick)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModelChip(modelLabel, onModelClick, modifier = Modifier.widthIn(max = 148.dp))
                     // §4 发送 34dp 圆形品牌色；四态：发送/停止/重试/发送中
                     SendButtonQuad(
                         running = running,

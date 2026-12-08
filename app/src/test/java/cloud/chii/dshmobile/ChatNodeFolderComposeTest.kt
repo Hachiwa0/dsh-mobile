@@ -149,13 +149,38 @@ class ChatNodeFolderComposeTest {
         assertEquals(listOf("想一想", "答案"), item.blocks.map { (it as? ContentBlock.Reasoning)?.text ?: (it as ContentBlock.Text).text })
     }
 
-    /** 无回合归属的历史工具行不并组（原生 processStart 之前的内容不是组成员）。 */
+    /**
+     * 无回合归属的工具行照样入组。
+     *
+     * 曾经把 turn==null 的行原样放出——而组外的非运行工具行不渲染任何内容，
+     * 于是每条这样的行都变成"只占 12dp 间距的空白"，真机上就是消息之间的大片留白。
+     */
     @Test
-    fun `无回合归属的工具行不并组`() {
+    fun `无回合归属的工具行照样入组`() {
         val nodes = ChatNodeFolder.project(
             listOf(tool("tc0", turn = null), tool("tc1"), tool("tc2", turn = null)),
             groupProcess = true,
         )
-        assertEquals(listOf("tc0", "pg1", "tc2"), nodes.map { it.key })
+        assertEquals(1, nodes.size)
+        val payload = nodes[0].payload as ChatItem.ProcessGroup
+        assertEquals(listOf("tc0", "tc1", "tc2"), payload.items.map { it.key })
+    }
+
+    /** job 记录不渲染，也就不该留在节点流里占间距（真机空白来源之一）。 */
+    @Test
+    fun `job 记录不产生节点`() {
+        val job = ChatItem.JobCard(
+            key = "job1",
+            jobId = "job1",
+            label = "ls",
+            kind = "bash",
+            status = "completed",
+            startedAt = 0L,
+            finishedAt = 10L,
+            detail = "exit code: 0",
+        )
+        val nodes = ChatNodeFolder.project(listOf(job, tool("tc1")), groupProcess = true)
+        assertEquals(1, nodes.size)
+        assertEquals(NodeKeys.PROCESS_GROUP, nodes[0].kind)
     }
 }

@@ -132,6 +132,10 @@ fun PermissionPill(
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 color = c.labelSecondary,
                 maxLines = 1,
+                // 真机反馈：权限名较长（如"自动审查"组合档）时按权重压缩并省略，
+                // 不要靠压缩右侧发送键来腾地方（Modifier.weight 由调用方传入）
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
             Icon(
                 Icons.Filled.ArrowDropDown,

@@ -173,15 +173,11 @@ object ChatNodeFolder {
         }
 
         fun admitTool(item: ChatItem.ToolResult) {
-            val turn = item.turn
-            if (turn == null) {
-                // 无回合归属的历史行不并组（原生 processStart 之前的内容不是成员）
-                flush()
-                out += ChatNode(item.key, NodeKeys.TOOL_CALL, item)
-                return
-            }
-            if (run.turn != null && run.turn != turn) flush()
-            run.turn = turn
+            // 回合号只用来切断"跨回合"的合并；缺 turn（历史分页行 / 旧版 wire）时照常入组——
+            // 否则这些行会落成独立节点，而成组外的非运行工具行是一条**不渲染任何内容**的
+            // 空行：LazyColumn 的 12dp 间距照样占位，屏幕上就是一整块莫名其妙的白。
+            if (run.turn != null && item.turn != null && run.turn != item.turn) flush()
+            if (run.turn == null) run.turn = item.turn
             run.tools += item
         }
 
@@ -228,6 +224,9 @@ object ChatNodeFolder {
         }
 
         for (row in rows) {
+            // job 事件在 transcript 里没有对应渲染（原生同样不渲染，见 NodeRenderers 注释），
+            // 若留在节点流里会变成一条空行，只贡献 12dp 间距 → 屏上一块空白。
+            if (row is ChatItem.JobCard) continue
             when (row) {
                 is ChatItem.ToolResult -> admitTool(row)
                 is ChatItem.Assistant -> admitAssistant(row)

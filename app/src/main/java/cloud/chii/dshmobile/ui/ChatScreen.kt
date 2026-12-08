@@ -1126,6 +1126,29 @@ private fun MessageList(
             }
         }
     }
+    // 自动加载更早（原生 useChatNavigation：滚到历史边缘就 loadOlder，没有"点按钮"这一步）。
+    // 头插会改变索引，加载前记下当前首个可见项（key+偏移），落地后按 key 还原阅读位置。
+    var olderAnchor by remember(sessionKey) { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(listState, sessionKey, olderAvailable) {
+        if (!olderAvailable) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                val idle = vm.olderState.value == OlderState.Idle
+                if (idx <= 2 && off == 0 && idle) {
+                    olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+                        ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
+                    vm.loadOlder()
+                }
+            }
+    }
+    LaunchedEffect(nodes.size) {
+        val anchor = olderAnchor ?: return@LaunchedEffect
+        val index = nodes.indexOfFirst { it.key == anchor.first }
+        if (index >= 0) {
+            listState.scrollToItem(index + 1, anchor.second)
+            olderAnchor = null
+        }
+    }
     // 任务 A2.2：JOB 卡的 job/follow / job/kill 宿主口实现（复用 JobsPanel.JobsFolder 纯逻辑；
     // 卡展开才拉流、收起即断；离开本组合随 remember 丢弃并断流，AppViewModel 零改动）
     val listScope = rememberCoroutineScope()

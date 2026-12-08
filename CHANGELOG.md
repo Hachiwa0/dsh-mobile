@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.12（2026-12-08）
+
+### 修
+
+- **上下文圆环消失**：`ComposerDock` 根节点是 `fillMaxWidth` 的 `BoxWithConstraints`，把 `ContextMeter`
+  放在同一个 `Row` 里会被挤成 0 宽。改为 Dock 自己的 `trailing` 槽（在行内、最右）。
+- **翻页只出一页**：`snapshotFlow { canScrollBackward }` 只在值变化时发射；加载完仍停在顶部时真假没变，
+  第二页永远不触发（真机：某些会话翻到顶只出来一页）。改为 keyed 在 `items.size` / `olderState` 上判定 + 去重。
+- **「新消息」胶囊**：贴到输入卡外侧右上角，不再是卡片内部。
+
+### 明确未做（需要从 dsh 包里抽真实素材，不再用 Material 近似）
+
+- 四个权限图标（read-only / workspace-write / full-access / auto-review）
+- 发送键图标
+- 侧栏「新会话」图标
+- 「会话统计」面板数据改为向宿主机取数（当前是本端本地累加，与桌面端不一致）
+
+上一版用 Material 图标顶替是错的：原生这几枚是自绘 SVG（`PermissionIconFullAccessRegular` 等，
+在 `@deepseek-ai/dsh-client-ui-primitives` 里），形状与 Material 任何一枚都对不上。下一轮从
+`dsh-web-frontend/dist` 的图标注册表里取 path 转制 VectorDrawable，并在文档里附 path 出处。
+
 ## 0.9.11（2026-12-08）
 
 真机十条反馈里的 1/2(部分)/3(部分)/5(部分)/7/8/10。

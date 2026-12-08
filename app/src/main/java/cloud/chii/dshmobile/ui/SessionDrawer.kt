@@ -133,10 +133,22 @@ fun SessionDrawer(
                 onClear = { query = "" },
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onNewSession, modifier = Modifier.size(28.dp)) {
-                DshIcon(DshIcons.NewChat, contentDescription = "新会话", tint = c.labelPrimary, size = 16.dp)
-            }
+        }
+        // 原生侧栏是「整宽的新会话按钮」（带 ＋ 图标），不是一个孤立的小图标钮。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .height(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.bgLayer)
+                .clickable { onNewSession() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            DshIcon(DshIcons.NewChat, contentDescription = null, tint = c.labelPrimary, size = 16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("新会话", style = MaterialTheme.typography.labelLarge, color = c.labelPrimary)
         }
 
         Box(Modifier.weight(1f)) {

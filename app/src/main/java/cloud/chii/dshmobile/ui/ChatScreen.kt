@@ -211,8 +211,10 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(error) {
         error?.let { snackbar.showSnackbar(it.userMessage); vm.chatError.value = null }
     }
+    // 真机反馈：改完权限等操作会弹一条 snackbar —— 原生没有这类提示，全部取消。
+    // notice 通道保留（供其它非提示用途读取），但不再自动弹出。
     LaunchedEffect(notice) {
-        notice?.let { snackbar.showSnackbar(it); vm.chatNotice.value = null }
+        if (notice != null) vm.chatNotice.value = null
     }
     LaunchedEffect(showModelSheet) { if (showModelSheet) vm.loadCatalog() }
 
@@ -348,7 +350,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     visible = !following.value,
                     enter = scaleIn(initialScale = 0.8f) + fadeIn(),
                     exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 76.dp),
+                    // 真机反馈：胶囊应在输入框右上方，不是屏幕底部居中
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 88.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -664,11 +667,7 @@ private fun ComposerZone(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ContextMeter(
-                contextUsed = usage.used,
-                contextWindow = usage.window,
-                breakdown = null,
-            )
+            // 真机反馈：上下文圆环应在**最右边**，且与另两个胶囊同尺（原实现排在最左且偏大）。
             if (capsule != cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Hidden) {
                 ComposerDock(
                     usage = usage.usage,
@@ -680,6 +679,11 @@ private fun ComposerZone(
                     capsule = capsule,
                 )
             }
+            ContextMeter(
+                contextUsed = usage.used,
+                contextWindow = usage.window,
+                breakdown = null,
+            )
         }
     }
 }
@@ -1131,15 +1135,25 @@ private fun MessageList(
     var olderAnchor by remember(sessionKey) { mutableStateOf<Pair<String, Int>?>(null) }
     LaunchedEffect(listState, sessionKey, olderAvailable) {
         if (!olderAvailable) return@LaunchedEffect
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (idx, off) ->
+        // 判据用 canScrollBackward（是否已经到顶），不再用「index<=2 且 offset==0」——
+        // 后者要求像素级完全对齐，实际滚动停不到 offset==0，所以永远不触发（真机：
+        // 还是得点按钮）。到顶就加载，加载期间由 olderState 去重。
+        snapshotFlow { listState.canScrollBackward }
+            .collect { canScrollUp ->
                 val idle = vm.olderState.value == OlderState.Idle
-                if (idx <= 2 && off == 0 && idle) {
+                if (!canScrollUp && idle) {
                     olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull()
                         ?.let { v -> (v.key as? String)?.let { k -> k to v.offset } }
                     vm.loadOlder()
                 }
             }
+    }
+    // 重连会把 items 重建：锚定标记复位，否则新内容到齐后不再定位，表现为"滚动不稳"。
+    LaunchedEffect(items.isEmpty(), sessionKey) {
+        if (items.isEmpty()) {
+            anchored = false
+            olderAnchor = null
+        }
     }
     LaunchedEffect(nodes.size) {
         val anchor = olderAnchor ?: return@LaunchedEffect
@@ -1237,6 +1251,8 @@ private fun MessageList(
 @Composable
 private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) {
     val c = DshTheme.colors
+    // 真机反馈：不要「加载更早」按钮——滚到顶自动加载（见 MessageList 的 canScrollBackward 观察器）。
+    // 这一行只保留两件事：加载中转圈、彻底没有更早时一行灰字。
     when {
         state == OlderState.Loading -> Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1254,12 +1270,8 @@ private fun OlderRow(available: Boolean, state: OlderState, onLoad: () -> Unit) 
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        available && (state == OlderState.Idle || state == OlderState.Done) -> TextButton(
-            onClick = onLoad,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("加载更早", style = MaterialTheme.typography.labelMedium, color = c.accent)
-        }
+        // 自动加载态：Idle/Done 且还有更早 → 什么都不显示（滚动到底部边缘即触发）
+        else -> Unit
     }
 }
 

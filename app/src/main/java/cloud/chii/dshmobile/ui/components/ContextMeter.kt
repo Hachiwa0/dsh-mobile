@@ -40,6 +40,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import cloud.chii.dshmobile.design.DshRadius
@@ -104,13 +105,14 @@ fun ContextMeter(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Canvas(Modifier.size(14.dp)) {
+            // 与 dock 胶囊的图标同尺（原生 dock 的圆环 = 12px，随胶囊一起缩小）
+            Canvas(Modifier.size(12.dp)) {
                 // 审查修复 D-m3：原生 .fill stroke = label-tertiary（灰），不是品牌蓝
                 drawOccupancyRing(percent, track = c.border, fill = c.labelTertiary)
             }
             Text(
                 "$percent%",
-                style = MaterialTheme.typography.labelSmall.num(),
+                style = MaterialTheme.typography.labelSmall.num().copy(fontSize = 12.sp),
                 color = c.labelTertiary,
                 maxLines = 1,
             )

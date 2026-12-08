@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -357,7 +358,14 @@ fun ModelChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier)
             modifier = Modifier.padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, fontSize = 13.sp, color = c.labelSecondary, maxLines = 1)
+            // 原生 model chip：模型名走正文色、effort（如 Max）走次要色，两者不同层级；
+            // 本端 label 形如「模型 · effort」，按分隔符拆开分别着色。
+            val parts = label.split(" · ")
+            Text(parts.first(), fontSize = 13.sp, color = c.labelPrimary, maxLines = 1)
+            if (parts.size > 1) {
+                Spacer(Modifier.width(4.dp))
+                Text(parts[1], fontSize = 13.sp, color = c.labelTertiary, maxLines = 1)
+            }
             Icon(
                 imageVector = Icons.Filled.ArrowDropDown,
                 contentDescription = null,
@@ -448,11 +456,12 @@ private fun SendVisual(enabled: Boolean) {
     val c = DshTheme.colors
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .then(
                 if (enabled) {
-                    Modifier.background(c.brandPrimary)
+                    // 原生发送键是品牌蓝实心圆 + 白色向上箭头（不是近黑底 + 纸飞机）
+                    Modifier.background(c.accent)
                 } else {
                     // disabled：透明底 + tertiary 描边样式（不做整体 alpha 0.4）
                     Modifier.background(Color.Transparent).border(1.dp, c.labelTertiary, CircleShape)
@@ -461,12 +470,11 @@ private fun SendVisual(enabled: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            // 原生发送键图标 = send-outline（@deepseek-ai/dsh-client-ui-primitives 转制
-            // ic_dsh_send，16dp viewport，原生使用 14dp）；不再用 Material Send 近似
-            painter = painterResource(R.drawable.ic_dsh_send),
+            // 向上箭头（原生 composer 发送键形状）
+            imageVector = Icons.Filled.ArrowUpward,
             contentDescription = null,
             tint = if (enabled) c.onBrandPrimary else c.labelTertiary,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(16.dp),
         )
     }
 }

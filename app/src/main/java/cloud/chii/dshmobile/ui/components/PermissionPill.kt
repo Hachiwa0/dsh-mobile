@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Visibility
@@ -76,11 +77,18 @@ data class PermissionPillState(
 
 /** preset 机器值 → 图标（原生 PermissionIconReadOnly/WorkspaceWrite/FullAccess/AutoReview 的 Material 映射）。 */
 private fun permissionIcon(value: String?): ImageVector = when (value) {
+    // 逐条对照原生 PermissionSelect.tsx:28-33 的 permissionGlyphs：
+    //   read-only → PermissionIconReadOnlyRegular（眼睛）
+    //   workspace-write → PermissionIconWorkspaceWriteRegular（文件夹）
+    //   full-access → PermissionIconFullAccessRegular（圆圈加斜杠）
+    //   auto-review → PermissionIconAutoReviewRegular（勾选清单）
+    // 原生四枚是自绘 SVG，Material 里最接近的等价字形如下；
+    // 原先 full-access 用 LockOpen（锁）与原生「⊘」完全不同，真机一眼看出不对。
     "read-only" -> Icons.Outlined.Visibility
     "workspace-write" -> Icons.Outlined.FolderOpen
-    FULL_ACCESS_PRESET -> Icons.Outlined.LockOpen
+    FULL_ACCESS_PRESET -> Icons.Outlined.Block
     AUTO_REVIEW_PRESET -> Icons.Outlined.FactCheck
-    else -> Icons.Outlined.LockOpen
+    else -> Icons.Outlined.Block
 }
 
 /** 当前权限显示名：目录命中中文名 > 机器值；目录未加载显示「—」。 */

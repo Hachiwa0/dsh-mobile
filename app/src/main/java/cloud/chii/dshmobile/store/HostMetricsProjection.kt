@@ -8,6 +8,28 @@ import cloud.chii.dshmobile.domain.SessionStatsView
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+/**
+ * U7 统计来源显式化：dock 里的统计数字到底来自谁。
+ *  - [Host]：宿主 sessionStats 投影已接通（权威值，含 TTFT/decodeMs 精确口径）。
+ *  - [LocalFallback]：宿主投影为空，走 SessionReducer 本地累加（ttft 恒 0 不建模、
+ *    decodeMs 以 llmMs 近似，见 SessionReducer.stats() 注释）——UI 必须表达这一差异，
+ *    不许把兜底值伪装成宿主值。
+ */
+enum class StatsSource { Host, LocalFallback }
+
+/**
+ * 来源结算纯函数（不改变数值口径，只是把既有 `host ?: local` 链路的来源暴露出来）：
+ * 宿主非空 → Host；否则 → LocalFallback（两者皆空时 stats 为 null，来源无意义也返回 null）。
+ */
+internal fun resolvedStats(
+    host: SessionStatsView?,
+    local: SessionStatsView?,
+): Pair<SessionStatsView?, StatsSource?> = when {
+    host != null -> host to StatsSource.Host
+    local != null -> local to StatsSource.LocalFallback
+    else -> null to null
+}
+
 /** Session projections excluded from session/list summaries; follow and control carry exact values. */
 internal class HostMetricsProjection {
     var stats: SessionStatsView? = null

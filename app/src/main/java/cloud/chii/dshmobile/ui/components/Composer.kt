@@ -112,6 +112,11 @@ fun ComposerCard(
     showModel: Boolean = true,
 ) {
     val c = DshTheme.colors
+    // U6 字号 delta：composer 输入随设置值联动（ChatScreen 经 LocalDshFontDelta provide）。
+    // 下限守住 16sp/26sp（既有决策：手机端字号过小会触发系统输入框自动缩放）
+    val fontDelta = cloud.chii.dshmobile.design.LocalDshFontDelta.current
+    val inputFontSp = (16 + fontDelta).coerceAtLeast(16)
+    val inputLineSp = (26 + fontDelta * cloud.chii.dshmobile.design.DshFontDelta.LINE_RATIO).coerceAtLeast(26f)
     var slashForced by remember { mutableStateOf(false) } // "+" 强制展开（query 视为空）
     var slashHighlight by remember { mutableStateOf(0) }
     val slashQuery = slashQueryOf(value)
@@ -143,7 +148,7 @@ fun ComposerCard(
                 BasicTextField(
                     value = value,
                     onValueChange = { onValueChange(it); slashHighlight = 0; mentionHighlight = 0; mentionDismissed = false },
-                    textStyle = TextStyle(fontSize = 16.sp, lineHeight = 26.sp, color = c.labelPrimary), // §6.2 正文 16/26
+                    textStyle = TextStyle(fontSize = inputFontSp.sp, lineHeight = inputLineSp.sp, color = c.labelPrimary), // §6.2 正文 16/26 基准 + U6 delta
                     cursorBrush = SolidColor(c.brand),
                     maxLines = 8,
                     modifier = Modifier
@@ -200,8 +205,8 @@ fun ComposerCard(
                             // 任务 3.4：计划模式开启 → placeholder 换「描述要执行的计划…」
                             Text(
                                 if (planActive) "描述要执行的计划…" else "给 DSH 发送消息",
-                                fontSize = 16.sp,
-                                lineHeight = 26.sp,
+                                fontSize = inputFontSp.sp,
+                                lineHeight = inputLineSp.sp,
                                 color = c.caption,
                             )
                         }
@@ -440,7 +445,7 @@ private fun SendButtonQuad(
     }
     Box(
         modifier = Modifier
-            .size(44.dp) // 视觉 30dp → 44dp 触控热区（≥44dp）
+            .size(48.dp) // 视觉 30–34dp → 48dp 触控热区（U6 无障碍 ≥48dp；视觉尺寸不变）
             .pressScale(interaction)
             .clickable(
                 interactionSource = interaction,

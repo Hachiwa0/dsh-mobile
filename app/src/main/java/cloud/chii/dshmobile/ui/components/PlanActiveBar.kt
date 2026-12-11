@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.design.pressScale
 
 /**
@@ -91,7 +92,7 @@ fun PlanActiveBar(
                 val angle by spin.animateFloat(
                     initialValue = 0f,
                     targetValue = 360f,
-                    animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                    animationSpec = infiniteRepeatable(tween(Motion.planSpin, easing = LinearEasing), RepeatMode.Restart),
                     label = "planPendingAngle",
                 )
                 CircularProgressIndicator(

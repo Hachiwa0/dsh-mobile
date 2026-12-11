@@ -95,6 +95,7 @@ class AppViewModel(
     val subagentView get() = sessionStore.subagent.subagentView
     val chatItems get() = chatStore.chatItems; val chatTail get() = chatStore.chatTail; val chatMeta get() = chatStore.chatMeta; val chatUsage get() = chatStore.chatUsage; val chatStats get() = chatStore.chatStats
     val chatBreakdown get() = chatStore.chatBreakdown
+    val chatStatsSource get() = chatStore.chatStatsSource // U7：统计来源（宿主/本地兜底）
     val sendPhase get() = chatStore.sendPhase // composer 发送四态相位（§4）
     val chatError get() = chatStore.chatError; val chatNotice get() = chatStore.chatNotice
     val connState get() = chatStore.connState

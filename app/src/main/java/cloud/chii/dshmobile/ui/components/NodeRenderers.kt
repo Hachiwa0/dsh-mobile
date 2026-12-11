@@ -135,7 +135,7 @@ fun installChatNodeRenderers() {
         val item = payloadOf(node) as ChatItem.System
         Text(
             text = item.text,
-            style = MaterialTheme.typography.labelSmall,
+            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
             color = DshTheme.colors.labelTertiary,
         )
     }
@@ -225,7 +225,7 @@ internal fun UserNode(item: ChatItem.User, onRetryById: (String) -> Unit) {
 private fun StatusLine(text: String, color: androidx.compose.ui.graphics.Color) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
         color = color,
         modifier = Modifier.padding(top = 2.dp, end = 4.dp),
     )
@@ -292,7 +292,7 @@ internal fun SteeringRowView(item: ChatItem.SteeringRow) {
     Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "插话",
-            style = MaterialTheme.typography.labelSmall,
+            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
             color = DshTheme.colors.labelTertiary,
             modifier = Modifier.padding(end = 4.dp),
         )
@@ -494,11 +494,12 @@ private fun ActionIcon(@androidx.annotation.DrawableRes icon: Int, desc: String,
     val c = DshTheme.colors
     androidx.compose.material3.IconButton(
         onClick = onClick,
-        modifier = Modifier.size(28.dp), // 16dp 图标 + 紧凑可点区（触控下限内最紧）
+        // U6 无障碍：不再 .size(28.dp) 压缩触区——IconButton 默认含 minimumInteractiveComponentSize
+        // 48dp 点击区；视觉尺寸不变（图标仍 16dp），触区从 28dp 扩到 48dp。
     ) {
         DshIcon(
             icon,
-            contentDescription = desc,
+            contentDescription = desc, // 中文用途语义（复制全文/赞/踩/分支），TalkBack 可读
             tint = if (active) c.accent else c.labelTertiary,
             size = cloud.chii.dshmobile.ui.icons.IconSize.title, // 16dp
         )

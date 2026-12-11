@@ -100,7 +100,7 @@ internal fun RetryCardView(card: ChatItem.RetryCard) {
             DshIcon(DshIcons.RetryLoop, contentDescription = "模型重试", tint = c.labelTertiary)
             Text(
                 headline,
-                style = MaterialTheme.typography.labelSmall,
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                 color = c.labelSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -110,7 +110,7 @@ internal fun RetryCardView(card: ChatItem.RetryCard) {
             card.attempts.forEachIndexed { i, a ->
                 Text(
                     "· ${retryAttemptLabel(i, a)}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = c.labelTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -186,14 +186,14 @@ internal fun JobCardView(card: ChatItem.JobCard) {
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(
                     listOfNotNull(card.label, card.kind?.let { "[$it]" }).joinToString(" "),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelMedium),
                     color = c.labelPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     if (live) "运行中" else "$terminal$duration",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = c.labelTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -203,7 +203,7 @@ internal fun JobCardView(card: ChatItem.JobCard) {
                 // 行尾停止：首击武装（红 + 「再点一次停止」），3s 内再击才 job/kill
                 Text(
                     if (stopArmed) "再点一次停止" else "停止",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = if (stopArmed) c.error else c.labelSecondary,
                     modifier = Modifier
                         .clickable {
@@ -222,7 +222,7 @@ internal fun JobCardView(card: ChatItem.JobCard) {
         if (expanded) {
             Text(
                 outputText?.text?.ifBlank { "（暂无输出）" } ?: "（暂无输出）",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall).copy(fontFamily = FontFamily.Monospace),
                 color = c.labelSecondary,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -232,7 +232,7 @@ internal fun JobCardView(card: ChatItem.JobCard) {
             )
             Text(
                 "收起输出",
-                style = MaterialTheme.typography.labelSmall,
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                 color = c.accent,
                 modifier = Modifier
                     .padding(top = 2.dp)
@@ -241,7 +241,7 @@ internal fun JobCardView(card: ChatItem.JobCard) {
         } else {
             Text(
                 "展开输出",
-                style = MaterialTheme.typography.labelSmall,
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                 color = c.accent,
                 modifier = Modifier
                     .padding(top = 2.dp)
@@ -291,13 +291,13 @@ internal fun SubagentCatalogCardView(card: ChatItem.SubagentCatalogCard) {
             DshIcon(DshIcons.Subagents, contentDescription = "子智能体", tint = c.labelTertiary)
             Text(
                 if (expanded) "子智能体 · ${card.children.size}" else "${card.children.size} 个子智能体",
-                style = MaterialTheme.typography.labelMedium,
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelMedium),
                 color = c.labelSecondary,
             )
             if (collapsed) {
                 Text(
                     if (expanded) "收起" else "展开",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = c.accent,
                     modifier = Modifier.clickable { expanded = !expanded },
                 )
@@ -318,18 +318,18 @@ internal fun SubagentCatalogCardView(card: ChatItem.SubagentCatalogCard) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.6f)))
                     Text(
                         title,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.labelPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     child.mode?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = c.labelTertiary)
+                        Text(it, style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall), color = c.labelTertiary)
                     }
                     Text(
                         relativeTime(child.childCreatedAt, System.currentTimeMillis()),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.labelTertiary,
                     )
                 }
@@ -363,7 +363,7 @@ internal fun ScheduleCardView(card: ChatItem.ScheduleCard) {
                     task != null -> {
                         Text(
                             "定时任务：${task.title}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelMedium),
                             color = c.labelPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -377,7 +377,7 @@ internal fun ScheduleCardView(card: ChatItem.ScheduleCard) {
                         }
                         Text(
                             "${ScheduleRules.summary(task)} · $status · 下次 ${ScheduleRules.nextRunLabel(task.scheduledAt)}",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                             color = c.labelTertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -390,7 +390,7 @@ internal fun ScheduleCardView(card: ChatItem.ScheduleCard) {
             }
             Text(
                 "查看",
-                style = MaterialTheme.typography.labelSmall,
+                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                 color = c.accent,
             )
         }
@@ -401,7 +401,7 @@ internal fun ScheduleCardView(card: ChatItem.ScheduleCard) {
 private fun SmallCardText(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
+        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
         color = DshTheme.colors.labelSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -420,14 +420,14 @@ internal fun ApprovalRecordsView(item: ChatItem) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     if (expanded) "审批记录 · ${item.rows.size} 条（收起）" else "审批记录 ${item.rows.size} 条",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = c.accent,
                     modifier = Modifier.clickable { expanded = !expanded },
                 )
                 if (expanded) item.rows.forEach { row ->
                     Text(
                         row.text,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.labelTertiary,
                         modifier = Modifier.padding(start = 12.dp, top = 2.dp),
                     )
@@ -436,7 +436,7 @@ internal fun ApprovalRecordsView(item: ChatItem) {
         }
         is ChatItem.NoteRow -> Text(
             item.text,
-            style = MaterialTheme.typography.labelSmall,
+            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
             color = c.labelTertiary,
         )
         else -> {}
@@ -453,14 +453,14 @@ internal fun GoalHistoryView(item: ChatItem) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     if (expanded) "目标变更 · ${item.rows.size} 次（收起）" else "目标变更 ${item.rows.size} 次",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = c.accent,
                     modifier = Modifier.clickable { expanded = !expanded },
                 )
                 if (expanded) item.rows.forEach { row ->
                     Text(
                         goalNoteText(row),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.labelTertiary,
                         modifier = Modifier.padding(start = 12.dp, top = 2.dp),
                     )
@@ -469,7 +469,7 @@ internal fun GoalHistoryView(item: ChatItem) {
         }
         is ChatItem.GoalRow -> Text(
             goalNoteText(item),
-            style = MaterialTheme.typography.labelSmall,
+            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
             color = c.labelTertiary,
         )
         else -> {}

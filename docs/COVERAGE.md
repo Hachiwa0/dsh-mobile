@@ -1,5 +1,16 @@
 # COVERAGE — 行数门禁白名单 + 覆盖矩阵登记表（审计方案 §5 / 任务 1.5、5.2、5.3）
 
+## 已知限制登记（UI原生度拉满方案 2026-12-11）
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 回合计时壁钟兜底 | 已知限制 | turn/start 权威 `time` 已接线（E4 修掉，HostTurnClockTest 锁定）；仅 wire 事件完全缺 `time` 字段时回落本地壁钟（SessionReducer statTime 链路绝不壁钟伪造）。契约：DSH 0.2.2-rc.5 实测 turn/start 均带 time |
+| 代码块分享 | 待接线 | 交付文件卡已接 ACTION_SHARE（NativeIntegrations.shareText）；Markdown 代码块分享待接线（U11 登记） |
+| Widget（Glance） | 待定案 | 技术可行；运行状态可直读 session-cache.json，未读数未持久化；是否引入 glance-appwidget 依赖待作者定案 |
+| U8 性能基线 | 待真机 | Macrobenchmark/Baseline Profile 需真机出数，本机无设备；重启条件见方案文档 §U8/附录 C.5 |
+| 暗色实机校对 | 待真机 | U1 暗色 token 已按 design-platform.css 重抄；真机并排校对（U6）待办 |
+| caption 对比度 | 待定案 | U1 后亮色 caption ≈2.6:1 / tertiary ≈3.3:1（对白底），小字不达 WCAG AA 4.5:1，需人工取舍（调档即违“以原生为唯一来源”） |
+
 ## 行数门禁白名单（人工维护）
 
 单文件 ≤600 行红线由 `scripts/check.sh` 段 [d] 强制。以下超标文件已登记拆分排期，

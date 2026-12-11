@@ -22,4 +22,4 @@
 
 ## 明确不做（边界）
 
-见 `docs/plans/整改方案-20261205.md` §1.3：不加功能、不重写 reducer/Markdown/ChatScreen 交互、不引新三方库、不做 i18n/平板/F-Droid。
+见 `docs/plans/整改方案-20261205.md` §1.3：不加功能、不重写 reducer/Markdown/ChatScreen 交互、不引新三方库、不做 i18n/F-Droid。（平板/折叠屏：2026-12-11 经作者定案改为**做完整两栏**，见 `docs/plans/UI原生度拉满方案-20261211.md` §U10，推翻本文早期“不做平板”。）

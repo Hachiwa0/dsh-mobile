@@ -123,6 +123,8 @@ internal fun PermissionPresetContent(
     onSelect: (String) -> Unit,
 ) {
     val c = DshTheme.colors
+    // 触感分级（design/Motion.kt 表）：切换权限 = LongPress 确认类
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     // 确认层目标（仅完全权限会进入；PermissionSelect.tsx:133-137 的 confirmation state）
     var confirming by remember { mutableStateOf<PresetOptionUi?>(null) }
     var acknowledged by remember { mutableStateOf(false) }
@@ -140,6 +142,7 @@ internal fun PermissionPresetContent(
             onConfirm = {
                 acknowledged = false
                 confirming = null
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 onSelect(confirmTarget.value)
             },
         )
@@ -177,6 +180,8 @@ internal fun PermissionPresetContent(
                                 acknowledged = false
                                 confirming = option
                             } else {
+                                // 触感分级（design/Motion.kt 表）：切换权限 = LongPress
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 onSelect(option.value)
                             }
                         },

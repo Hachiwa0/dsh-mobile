@@ -69,7 +69,7 @@ fun QueueDock(
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = error,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier
                         .clickable { onDismissError() }
@@ -93,12 +93,12 @@ fun QueueDock(
                 ) {
                     Text(
                         text = "${items.size} 条排队消息", // queue.count
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.labelSecondary,
                     )
                     Text(
                         text = if (expanded) "收起" else "管理",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
                         color = c.accent,
                     )
                 }
@@ -121,7 +121,7 @@ fun QueueDock(
                             }
                             Text(
                                 text = item.content.ifBlank { "包含非文本内容" }, // queue.edit.unsupported 口径
-                                style = MaterialTheme.typography.bodySmall,
+                                style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.bodySmall),
                                 color = c.labelPrimary,
                                 maxLines = 3, // 最多 3 行省略
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -133,11 +133,11 @@ fun QueueDock(
                                     onClick = { editing = item; editDraft = item.content },
                                 ) {
                                     Icon(painterResource(DshIcons.Edit), null, Modifier.size(14.dp))
-                                    Text("编辑", style = MaterialTheme.typography.labelSmall)
+                                    Text("编辑", style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall))
                                 }
                                 // 插话发送：placement 改 steering
                                 TextButton(onClick = { onSteer(item.id) }) {
-                                    Text("插话发送", style = MaterialTheme.typography.labelSmall)
+                                    Text("插话发送", style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall))
                                 }
                                 // 删除排队消息
                                 IconButton(onClick = { onRemove(item.id) }, modifier = Modifier.size(28.dp)) {
@@ -197,7 +197,7 @@ private fun PlacementBadge(item: QueuedItem) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = cloud.chii.dshmobile.design.dshContentStyle(MaterialTheme.typography.labelSmall),
             color = color,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )

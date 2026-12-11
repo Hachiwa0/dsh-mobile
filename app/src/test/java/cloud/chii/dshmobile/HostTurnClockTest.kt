@@ -17,4 +17,11 @@ class HostTurnClockTest {
         r.applyFrame(frame("""{"type":"event","event":{"seq":2,"type":"turn/end","time":1733655203000,"data":{"turn":7}}}"""))
         assertNull(r.meta().runningSinceMs)
     }
+
+    /** U7/E4：(a) 契约锁定——turn/start 事件级 time 即权威计时起点，壁钟只在缺 time 时兜底。 */
+    @Test fun `turn start data level time is also honored as authoritative clock`() {
+        val r = SessionReducer("s")
+        r.applyFrame(frame("""{"type":"event","event":{"seq":1,"type":"turn/start","data":{"turn":3,"time":1733655199000}}}"""))
+        assertEquals(1733655199000L, r.meta().runningSinceMs)
+    }
 }

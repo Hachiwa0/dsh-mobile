@@ -25,15 +25,42 @@ import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.data.PairResult
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.share.NativeIntegrations
 
-/** 配对页：网关地址 + 令牌 → GET /?t= 换 dg_token 并验证。 */
+/**
+ * 配对页：网关地址 + 令牌 → GET /?t= 换 dg_token 并验证。
+ * U11 深链：`dsh://pair?t=…`（或带 ?u= 完整直连 URL）冷启动未配对时自动填入并触发配对；
+ * 手动粘贴保留为兜底（地址缺失时只回填令牌并提示）。
+ */
 @Composable
-fun PairScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
+fun PairScreen(
+    vm: AppViewModel,
+    deepLink: NativeIntegrations.PairDeepLink? = null,
+    modifier: Modifier = Modifier,
+) {
     val c = DshTheme.colors
     var url by remember { mutableStateOf(vm.gateway?.baseUrl ?: "") }
     var token by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<PairResult?>(null) }
     var busy by remember { mutableStateOf(false) }
+
+    // U11：深链自动填入并配对；拿不到网关地址时仅回填令牌，手动补地址（旧粘贴流程）兜底
+    androidx.compose.runtime.LaunchedEffect(deepLink) {
+        if (deepLink == null) return@LaunchedEffect
+        deepLink.url?.let { url = it }
+        deepLink.token?.let { token = it }
+        if (busy) return@LaunchedEffect
+        if (url.isNotBlank() && (token.isNotBlank() || url.contains("t="))) {
+            busy = true
+            result = null
+            vm.pair(url, token) { r ->
+                result = r
+                busy = false
+            }
+        } else if (token.isNotBlank()) {
+            result = PairResult(false, "已自动填入令牌，请补 DSH 地址后点击配对")
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize().padding(20.dp),

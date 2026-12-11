@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,8 +45,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -248,38 +246,54 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         scope.launch { drawerState.close() }
     }
 
-    ModalNavigationDrawer(
+    // U6 字号 delta：整个会话宿主（消息流/composer/dock/抽屉）按同一 delta 联动缩放。
+    // 数据源复用 UiPrefs.fontSize（与 Markdown.kt 的 LocalChatFontScale 同源，不加新数据流），
+    // 此处统一 provide；消费方只读 design.LocalDshFontDelta。
+    val fontSizeSetting by cloud.chii.dshmobile.store.UiPrefs.fontSize.collectAsStateWithLifecycle()
+    val fontDelta = cloud.chii.dshmobile.design.DshFontDelta.of(fontSizeSetting)
+    // U10 两栏判定（唯一分界点，见 design/WindowSizeClass.kt）：Expanded → 常驻栏两栏；
+    // Compact/Medium → 现状单栏 + Modal 抽屉。UI 代码里不出现任何两栏相关 dp 阈值。
+    val twoPane = cloud.chii.dshmobile.design.isTwoPaneWidth(
+        cloud.chii.dshmobile.design.rememberWindowWidthSizeClass(),
+    )
+    // U10 状态保留策略（与 TwoPaneChatLayout 头注释同口径）：跨布局形态要保留的状态全部
+    // 提升到布局分界（TwoPaneChatLayout）之外，形态切换时子树重建也不丢——
+    //  1) 输入草稿：rememberSaveable(sessionId)，切会话重置、折叠形态切换/进程重建保留；
+    //  2) 滚动位置：下方 listState（rememberLazyListState，带 Saver）；
+    //  3) 首屏锚定标记：anchoredForSession（rememberSaveable），避免形态切换后 MessageList
+    //     子树重建把 anchored 复位回 false 触发"强行回底"、破坏用户当前阅读位置。
+    //  4) 「跟随」意图 following / 待发图片 pendingImages / 各弹层开关本就挂在本层，天然保留。
+    val draftInput = rememberSaveable(sessionId) { mutableStateOf("") }
+    val anchoredForSession = rememberSaveable(sessionId) { mutableStateOf(false) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        cloud.chii.dshmobile.design.LocalDshFontDelta provides fontDelta,
+    ) {
+    // U10：两栏宿主（Expanded 两栏 / 其余单栏 Modal），SessionDrawer 内容 composable 两种形态共用
+    TwoPaneChatLayout(
+        twoPane = twoPane,
         drawerState = drawerState,
         drawerContent = {
-            // C4 半屏抽屉：恒定屏宽 50%（用户要求去掉 320dp 下限与 420dp 上限，小屏同口径）
-            BoxWithConstraints {
-                val drawerWidth = maxWidth * 0.85f // 用户反馈 12-06：侧边栏加宽到 85%
-                ModalDrawerSheet(
-                    modifier = Modifier.width(drawerWidth),
-                    drawerContainerColor = c.bgLayer,
-                ) {
-                    SessionDrawer(
-                        vm = vm,
-                        onOpenSession = { sid ->
-                            scope.launch { drawerState.close() }
-                            vm.openChat(sid)
-                        },
-                        onNewSession = {
-                            scope.launch { drawerState.close() }
-                            vm.newChat()
-                        },
-                    )
-                }
-            }
+            SessionDrawer(
+                vm = vm,
+                onOpenSession = { sid ->
+                    scope.launch { drawerState.close() } // 两栏形态下 drawerState 恒闭，close 为 no-op
+                    vm.openChat(sid)
+                },
+                onNewSession = {
+                    scope.launch { drawerState.close() }
+                    vm.newChat()
+                },
+            )
         },
     ) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = c.bgBase,
-            // 0.9.4 底缘裁切修复：不再依赖 Scaffold 默认 systemBars 注入（部分机型/版本下
-            // 与子级 imePadding 叠加行为不确定，底部小元件/深潜行被手势条区域裁掉）——
-            // contentWindowInsets 清零，底部 inset 由 ComposerZone 显式
-            // navigationBarsPadding().imePadding() 消费（含手势条区域）
+            // U4 定案（原「行为不确定」注释作废）：Scaffold 不注入 systemBars，底部 inset 全部
+            // 由 ComposerZone 一处显式消费——先 navigationBarsPadding() 吃掉手势条区域，
+            // 再 imePadding() 只补 (ime − navbar) 的差值。Compose 的 inset 修饰符消费后，
+            // 子树的 imePadding 自动变为 no-op，因此不会双重叠加；键盘收起时剩余高度 =
+            // 导航条高度，与无键盘时一致。这条行为是确定性的：消费顺序见 ComposerZone。
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
@@ -299,6 +313,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     subagentChip = subagentChip,
                     onOpenSubagents = { vm.openSubagentSheet() },
                     onOpenDrawer = { scope.launch { drawerState.open() } },
+                    // U10：两栏形态下抽屉已常驻，顶栏 menu 入口隐藏（列表入口唯一原则保持）
+                    showDrawerButton = !twoPane,
                     // 任务 4.4：后台任务入口（原生 JobListAction 同在会话头动作槽 slot
                     // 'conversation.session.header.actions'，slot-catalog.ts:2092；方案原定
                     // composer 控制行按「若原生放别处按原生」改为顶栏，composer 区不动）
@@ -324,6 +340,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         onFollowingChange = { following.value = it },
                         // A2.4：SCHEDULE 卡宿主口 → schedule 抽屉（与顶栏入口同一状态/刷新口径）
                         onOpenScheduleDrawer = { showScheduleSheet = true; vm.schedule.refresh() },
+                        // U10 状态保留：锚定标记提升（见 ChatScreen 顶部 U10 注释块）
+                        anchored = anchoredForSession,
                         modifier = Modifier.weight(1f),
                     )
                     // 反馈修复卡 A（0.9.5）：「深度求索中」固定槽位——在消息流之外、
@@ -335,6 +353,8 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     ComposerZone(
                         vm = vm,
                         sessionKey = sessionId,
+                        // U10 状态保留：输入草稿提升到布局分界之外（见顶部 U10 注释块）
+                        input = draftInput,
                         pendingImages = pendingImages,
                         onPickImage = {
                             pickImage.launch(
@@ -454,6 +474,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             onDismiss = { showScheduleSheet = false },
         )
     }
+    } // CompositionLocalProvider(LocalDshFontDelta)
 }
 
 /** §14.4 发送端允许直接透传的图片 mediaType 白名单（审查条目8）；heic/heif 等一律转码。 */
@@ -518,6 +539,9 @@ private fun readPickedImage(
 private fun ComposerZone(
     vm: AppViewModel,
     sessionKey: String?, // 审查条目9：会话 key 透传给 ComposerBar
+    // U10 状态保留：草稿状态由 ChatScreen 主体持有（rememberSaveable），本组件只读写不持有，
+    // 折叠/展开形态切换导致子树重建时草稿不丢
+    input: androidx.compose.runtime.MutableState<String>,
     pendingImages: MutableList<PendingImage>,
     onPickImage: () -> Unit,
     onModelClick: () -> Unit,
@@ -528,6 +552,7 @@ private fun ComposerZone(
     val usage by vm.chatUsage.collectAsStateWithLifecycle()
     val stats by vm.chatStats.collectAsStateWithLifecycle()
     val breakdown by vm.chatBreakdown.collectAsStateWithLifecycle()
+    val statsSource by vm.chatStatsSource.collectAsStateWithLifecycle() // U7：来源标记
     // 任务 3.1 真队列：QueueDock 镜像与失败文案（原 QueuedBar 只读条已删）
     val queueItems by vm.queuedItems.collectAsStateWithLifecycle()
     val queueError by vm.queueError.collectAsStateWithLifecycle()
@@ -535,9 +560,10 @@ private fun ComposerZone(
     val currentTodos by vm.currentTodos.collectAsStateWithLifecycle()
     val currentGoal by vm.currentGoal.collectAsStateWithLifecycle()
 
-    // 0.9.4 底缘裁切修复：composer 区整列显式消费 navigationBars（含手势条区域）后 ime；
-    // navigationBars 先消费 → imePadding 只补 (ime - navbar)，键盘收起只留导航条高度，
-    // 子级既有的 imePadding 因 inset 已消费变为 no-op，不再双重叠加
+    // U4 定案：composer 区底部 inset 的唯一消费点。navigationBars 先消费（含手势条区域）
+    // → imePadding 只补 (ime − navbar) 差值；键盘收起只剩导航条高度，无跳变。
+    // 子级（ComposerBar / PlanActiveBar / dock 行）的 imePadding 因 inset 已被本层消费，
+    // 全部退化为 no-op，不会双重叠加——「新消息」胶囊随 composer 整体上移，不会被键盘遮挡。
     Column(
         Modifier
             .fillMaxWidth()
@@ -644,7 +670,9 @@ private fun ComposerZone(
 
         ComposerBar(
             vm = vm,
-            draftKey = sessionKey, // 审查条目9：草稿以会话为 key，切会话清空/互不串扰
+            // U10 状态保留：草稿为提升状态（ChatScreen 主体 rememberSaveable(sessionId)），
+            // 切会话重置、形态切换保留（原 remember(draftKey) 本地持有的口径由提升键等价承载）
+            input = input,
             images = pendingImages.toList(),
             onImagesSent = { pendingImages.clear() }, // 发送受理后清 rail（S3.6）
             onModelClick = onModelClick,
@@ -675,6 +703,7 @@ private fun ComposerZone(
                 contextUsed = usage.used,
                 contextWindow = usage.window,
                 stats = stats,
+                statsSource = statsSource,
                 breakdown = breakdown,
                 capsule = capsule,
                 showContext = showContext,
@@ -697,7 +726,8 @@ private fun ComposerZone(
 @Composable
 private fun ComposerBar(
     vm: AppViewModel,
-    draftKey: String?,
+    // U10 状态保留：草稿提升（MutableState 来自 ChatScreen 主体，rememberSaveable(sessionId)）
+    input: androidx.compose.runtime.MutableState<String>,
     images: List<PendingImage>,
     onImagesSent: () -> Unit,
     onModelClick: () -> Unit,
@@ -743,8 +773,8 @@ private fun ComposerBar(
         }
         if (effortName == null) model else "$model · $effortName"
     }
-    // 审查条目9：输入草稿以会话为 key remember——换会话重置为新草稿，返回时互不串扰
-    val input = remember(draftKey) { mutableStateOf("") }
+    // 审查条目9：草稿状态已提升（U10，见 ChatScreen 顶部注释块）——以会话为 key 的
+    // rememberSaveable 在 ChatScreen 主体持有，切会话重置、折叠形态切换/进程重建均保留
     // 任务 4.2「@ 引用」：草稿尾 @token 触发菜单；query 变化经 VM 调 fileReferences/list
     // （300ms 防抖在 FileReferenceStore.request，连续输入只发末次 rpc）。候选流随重组刷新。
     val mentionCandidates by vm.fileRefCandidates.collectAsStateWithLifecycle()
@@ -871,6 +901,8 @@ private fun ChatTopBar(
     subagentChip: cloud.chii.dshmobile.domain.SubagentChipState? = null,
     onOpenSubagents: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
+    // U10：两栏形态下抽屉常驻，menu 入口不渲染（false → navigationIcon 为空）
+    showDrawerButton: Boolean = true,
     jobsRunning: Int = 0, // 任务 4.4：运行中后台任务数（>0 入口点染品牌色）
     onOpenJobs: () -> Unit = {},
     onOpenSchedule: () -> Unit = {}, // 任务 4.5：定时任务入口（原生 ScheduleCatalogAction 同槽位）
@@ -878,13 +910,15 @@ private fun ChatTopBar(
     val c = DshTheme.colors
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onOpenDrawer) {
-                Icon(
-                    painter = androidx.compose.ui.res.painterResource(cloud.chii.dshmobile.R.drawable.ic_dsh_panel_left),
-                    contentDescription = "打开会话列表",
-                    tint = c.labelPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
+            if (showDrawerButton) {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(cloud.chii.dshmobile.R.drawable.ic_dsh_panel_left),
+                        contentDescription = "打开会话列表",
+                        tint = c.labelPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         },
         title = {
@@ -1020,6 +1054,9 @@ private fun MessageList(
     sessionKey: String?, // 审查条目10：会话标识，用于重置「已定位」标记
     running: Boolean,
     following: Boolean,
+    // U10 状态保留：首屏锚定标记提升到 ChatScreen 主体（rememberSaveable(sessionId)），
+    // 形态切换重建本子树时不会复位回 false 而强行回底（否则破坏用户当前滚动位置）
+    anchored: androidx.compose.runtime.MutableState<Boolean>,
     onFollowingChange: (Boolean) -> Unit = {}, // 滚动落地时回报跟随意图（读者移动才改）
     onOpenScheduleDrawer: () -> Unit = {}, // A2.4：SCHEDULE 卡「查看」→ schedule 抽屉（宿主口）
     modifier: Modifier = Modifier,
@@ -1049,7 +1086,7 @@ private fun MessageList(
     val olderCursor by vm.olderCursor.collectAsStateWithLifecycle()
     val tail by tailFlow.collectAsStateWithLifecycle()
     // 0.9.5：「深度求索中」状态已上提至会话宿主层（固定槽位），本组件不再 collect running
-    var anchored by remember(sessionKey) { mutableStateOf(false) }
+    // U10：anchored 提升为参数（原 `remember(sessionKey)` 本地标记已移到 ChatScreen 主体）
     // C7：IME inset 动画期间跳过锚定（列表被压缩会瞬时抖动 → 跳顶），动画稳定后补一次定位到底
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     var settledIme by remember { mutableStateOf(-1) }
@@ -1097,7 +1134,7 @@ private fun MessageList(
     // ---- 2) 首次进入会话锚定到底（保护逻辑不变：等行挂齐 + 落地校验 + 重试）----
     LaunchedEffect(sessionKey, settledIme, nodes.size) {
         // nodes.size 入键：会话历史晚到（先空后到）时锚定仍能触发；anchored 后本 effect 立即返回
-        if (anchored || nodes.isEmpty() || imeBottom != settledIme) return@LaunchedEffect
+        if (anchored.value || nodes.isEmpty() || imeBottom != settledIme) return@LaunchedEffect
         val index = nodes.size + 1
         var wait = 0
         while (listState.layoutInfo.totalItemsCount != nodes.size + 2 && wait++ < 50) {
@@ -1111,13 +1148,13 @@ private fun MessageList(
             val lastVisible = li.visibleItemsInfo.lastOrNull()?.index ?: -1
             if (li.totalItemsCount > 0 && index < li.totalItemsCount && lastVisible >= li.totalItemsCount - 1) break
         }
-        anchored = true
+        anchored.value = true
     }
     // ---- 3) 内容增长跟随（原生 viewport ResizeObserver → reading.onResize → followTail）----
     // 布局一变就检查：只要意图仍是跟随且不在底部，立即贴底（instant，同原生 followTail 默认）。
     // 这一步覆盖"同一节点内文本变长"——旧实现只盯节点数与流式块长度，恰好漏掉最常见的情况。
-    LaunchedEffect(sessionKey, following, anchored) {
-        if (!following || !anchored) return@LaunchedEffect
+    LaunchedEffect(sessionKey, following, anchored.value) {
+        if (!following || !anchored.value) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             Triple(
@@ -1146,8 +1183,8 @@ private fun MessageList(
     // Observe the viewport itself: an items-only effect cannot see a reader scrolling to the top.
     // Restart when beforeSeq advances even if the page has no renderable items.
     var lastAutoLoadCursor by remember(sessionKey) { mutableStateOf(-1L) }
-    LaunchedEffect(listState, sessionKey, olderCursor, olderState, olderAvailable, anchored, olderAnchor) {
-        if (!olderAvailable || (olderState != OlderState.Idle && olderState != OlderState.Done) || !anchored) {
+    LaunchedEffect(listState, sessionKey, olderCursor, olderState, olderAvailable, anchored.value, olderAnchor) {
+        if (!olderAvailable || (olderState != OlderState.Idle && olderState != OlderState.Done) || !anchored.value) {
             return@LaunchedEffect
         }
         snapshotFlow { !listState.canScrollBackward }.collect { atTop ->
@@ -1156,7 +1193,7 @@ private fun MessageList(
                 lastAutoLoadCursor = -1L
                 return@collect
             }
-            if (!shouldRequestOlder(olderAvailable, olderState, anchored, atTop,
+            if (!shouldRequestOlder(olderAvailable, olderState, anchored.value, atTop,
                     olderAnchor != null, olderCursor, lastAutoLoadCursor)) return@collect
             lastAutoLoadCursor = olderCursor
             olderAnchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
@@ -1167,7 +1204,7 @@ private fun MessageList(
     // 重连会把 items 重建：锚定标记复位，否则新内容到齐后不再定位，表现为"滚动不稳"。
     LaunchedEffect(items.isEmpty(), sessionKey) {
         if (items.isEmpty()) {
-            anchored = false
+            anchored.value = false
             olderAnchor = null
             lastAutoLoadCursor = -1L
         }

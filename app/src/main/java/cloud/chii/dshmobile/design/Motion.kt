@@ -29,6 +29,35 @@ object Motion {
     /** §7.2 #11 数字滚动专用时长 */
     const val counter = 220
 
+    // ---- 有意例外（U4 动效收敛豁免登记）----
+    // 以下三个时长不属于转场动效，是氛围/循环动画，原生出处如下；就地 tween 只允许引用这里的 token。
+
+    /** ShimmerText 扫光：1.5s 一个周期从左外扫到右外。有意例外 + 出处：原生骨架屏
+     *  shimmer `animation: 1.5s`（dsh-web-frontend skeleton 样式，见 ShimmerText.kt 注释）。 */
+    const val shimmer = 1500
+
+    /** PlanActiveBar pending 转圈 spinner：900ms/圈 线性旋转。有意例外 + 出处：
+     *  无 Motion 专用 token，弱循环指示（≤1s 圈速，§7 时长上限内），见 PlanActiveBar.kt。 */
+    const val planSpin = 900
+
+    /** Messages.kt 过程行 Running 状态点呼吸脉冲：650ms 出 / 650ms 回。有意例外 + 出处：
+     *  原生 running 状态点 alpha 脉冲节奏（Messages.kt StatusDot，S3 定档）。 */
+    const val breath = 650
+
+    /**
+     * 触感分级表（U4，全仓统一；按平台语义选型，不许全用一种）：
+     *
+     * | 场景                     | HapticFeedbackType | 说明 |
+     * |--------------------------|--------------------|------|
+     * | 轻点确认（一般点击）     | TextOnly（或不动效）| 轻量确认，不打扰 |
+     * | 发送 / 停止 / 重试       | LongPress          | Composer.SendButtonQuad（既有） |
+     * | 审批通过 / 拒绝          | LongPress          | ApprovalCard 两动词（确认类） |
+     * | 切换权限模式             | LongPress          | PermissionPill / PermissionPresetSheet |
+     * | 置顶 / 归档会话          | LongPress          | SessionDrawer 长按菜单项 |
+     * | 错误 / 拒绝性反馈        | Reject             | 平台语义：操作被拒（暂无消费点，落点登记真机清单） |
+     * | **发送成功**             | **不震**           | 既有决策（C5），保留——成功是常态路径，震动会过噪 |
+     */
+
     /** 标准缓动 cubic-bezier(0.2, 0, 0, 1) */
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 

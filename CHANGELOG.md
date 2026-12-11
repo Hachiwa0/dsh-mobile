@@ -17,6 +17,22 @@
   Composer.kt 实测 589 行已回线，移出白名单。
 - U3 截图门禁：本批跳过（理由与重启条件见方案文档附录 C）。
 
+- **U4 平台行为（代码侧）**：动效例外 token 化（shimmer/planSpin/breath 进 Motion.kt，裸 tween 清零）；
+  触感分级表落地审批/权限切换/置顶归档（发送成功不震保留）；composer insets 叠加注释改确定性定案；
+  预测返回核实 11 个 sheet 均走默认处理。
+- **U6 字号 delta + 无障碍（代码侧）**：`DshFontDelta`（设置值−14）驱动过程行/composer/dock 胶囊/
+  抽屉行字号+行高(1.714)+控件高联动；消息动作栏/发送键/权限 pill 触区补 48dp。
+- **U7 统计可信度**：`StatsSource`（host/local-fallback）显式化，详情面板兜底弱提示「宿主统计未接通，
+  本地估算」，breakdown 未接通不渲染假三段；**E4 修掉**（turn/start 权威 time 接线 + HostTurnClockTest
+  锁定）；HostMetricsProjection seq 去重/来源切换测试补全。
+- **U11 系统集成**：App Shortcuts（静态新会话 + 动态最近 2 会话）；交付文件卡分享（ACTION_SEND）；
+  `dsh://pair?t=…` 深链配对（手动粘贴保留兜底）。Widget 待依赖定案（Glance 可行性已评）。
+- **U10 两栏布局（定案 B）**：WindowSizeClass 唯一分界，Expanded(≥840dp) 双栏：360dp 常驻抽屉栏 +
+  右区 720dp 上限；手机单栏行为不变；折叠/展开切换草稿与滚动位置保留。
+- U8 性能基线：跳过（Macrobenchmark/Baseline Profile 需真机出数，已登记 COVERAGE/方案附录 C.5）。
+- 真机待办清单（无法代码化项）：预测返回逐 sheet、键盘升降、触感强度、TalkBack 走查、字号 12/20 两档
+  折叠屏实测、暗色并排校对、caption 对比度取舍，均登记方案附录 C.5 / COVERAGE 已知限制表。
+
 ## 0.9.16（2026-12-08）
 
 - 任务卡支持就地展开，目标卡支持就地编辑，两张卡可从宿主快照恢复。

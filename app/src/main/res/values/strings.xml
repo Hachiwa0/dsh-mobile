@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- U11：快捷方式/分享入口文案（app_name 仍留在 colors.xml，不动既有文件）。 -->
+<resources>
+    <string name="shortcut_new_chat_short">新会话</string>
+    <string name="shortcut_new_chat_long">新建会话</string>
+    <string name="share">分享</string>
+</resources>

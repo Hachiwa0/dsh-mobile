@@ -71,6 +71,7 @@ import cloud.chii.dshmobile.ui.components.toolviews.WebToolViewBody
 import cloud.chii.dshmobile.ui.components.toolviews.toolView
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.design.Motion
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.model.ContentBlock
 import cloud.chii.dshmobile.model.ToolStatus
@@ -562,8 +563,8 @@ private fun StatusDot(status: ToolStatus, size: Dp) {
     LaunchedEffect(status) {
         if (status == ToolStatus.Running) {
             while (true) {
-                alpha.animateTo(0.35f, tween(durationMillis = 650, easing = LinearEasing))
-                alpha.animateTo(1f, tween(durationMillis = 650, easing = LinearEasing))
+                alpha.animateTo(0.35f, tween(durationMillis = Motion.breath, easing = LinearEasing))
+                alpha.animateTo(1f, tween(durationMillis = Motion.breath, easing = LinearEasing))
             }
         } else {
             alpha.snapTo(1f)

@@ -229,6 +229,15 @@ private fun ContextPanel(
                         )
                     }
                 }
+            } else {
+                // U7：breakdown 为 null（宿主投影未接通）时显式说明「未接通」，
+                // 不伪装成真实三段（上方分段条此时为单色，只表达总量占比）。
+                Text(
+                    "上下文构成未接通（宿主统计未同步）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.labelTertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }

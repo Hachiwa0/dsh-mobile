@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -35,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import cloud.chii.dshmobile.R
 import androidx.compose.ui.semantics.contentDescription
@@ -96,21 +99,26 @@ fun PermissionPill(
     var open by remember { mutableStateOf(false) }
     // needsConfirmation（fullAccess/autoReview）选中后先弹确认对话框，确认才 onSelect
     var confirmTarget by remember { mutableStateOf<PresetOptionUi?>(null) }
+    // 触感分级（Motion.kt 表）：切换权限 = LongPress 确认类
+    val haptics = LocalHapticFeedback.current
 
-    Box(modifier) {
+    Box(
+        modifier
+            // U6 无障碍：视觉 28dp 行 → 包 ≥48dp 点击区（不改变视觉尺寸，48dp 区可溢出到相邻空隙）
+            .minimumInteractiveComponentSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                onOpen()
+                open = true
+            }
+            .semantics { contentDescription = "权限模式" },
+    ) {
         Row(
             modifier = Modifier
                 .height(28.dp)
-                .clip(RoundedCornerShape(DshRadius.sm))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    onOpen()
-                    open = true
-                }
-                .padding(start = (8 * scale).dp, end = (4 * scale).dp)
-                .semantics { contentDescription = "权限模式" },
+                .padding(start = (8 * scale).dp, end = (4 * scale).dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy((4 * scale).dp),
         ) {
@@ -182,7 +190,11 @@ fun PermissionPill(
                         onClick = {
                             open = false
                             if (option.value == state.current) return@DropdownMenuItem // 同值 no-op
-                            if (option.needsConfirmation) confirmTarget = option else onSelect(option.value)
+                            if (option.needsConfirmation) confirmTarget = option else {
+                                // 触感分级（Motion.kt 表）：切换权限 = LongPress
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSelect(option.value)
+                            }
                         },
                     )
                 }
@@ -195,6 +207,8 @@ fun PermissionPill(
             option = option,
             onConfirm = {
                 confirmTarget = null
+                // 触感分级（Motion.kt 表）：确认升级权限 = LongPress
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 onSelect(option.value)
             },
             onDismiss = { confirmTarget = null },

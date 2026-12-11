@@ -158,6 +158,7 @@ fun ComposerDock(
     usage: Usage?,                 // 会话累计 token usage
     contextUsed: Long?, contextWindow: Long?,
     stats: SessionStatsView?,      // null 隐藏活动胶囊
+    statsSource: cloud.chii.dshmobile.store.StatsSource? = null, // U7：来源标记（Host/LocalFallback）
     breakdown: ContextBreakdownView?, // 上下文三段构成（由 ContextMeter 消费；本参数保留于集成契约）
     modifier: Modifier = Modifier,
     capsule: cloud.chii.dshmobile.store.UiPrefs.StatsCapsule = cloud.chii.dshmobile.store.UiPrefs.StatsCapsule.Full, // §1 设置：统计胶囊显示
@@ -210,7 +211,7 @@ fun ComposerDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(m.capsuleGapDp.dp, Alignment.CenterHorizontally),
         ) {
-            if (actSegments.isNotEmpty()) ActivityPill(stats, compact, m)
+            if (actSegments.isNotEmpty()) ActivityPill(stats, compact, m, statsSource)
             if (useSegments.isNotEmpty()) UsagePillView(usage, compact, m)
             if (percent != null) {
                 ContextMeter(contextUsed, contextWindow, breakdown, scale = scale)
@@ -248,6 +249,7 @@ private fun ActivityPill(
     stats: SessionStatsView?,
     compact: Boolean = false,
     m: DockMetrics = DockMetrics.of(1f),
+    statsSource: cloud.chii.dshmobile.store.StatsSource? = null, // U7：来源标记
 ) {
     if (stats == null || stats.steps <= 0) return
     val counts = "${stats.turns}轮${stats.steps}步" // 紧排：不留空格（原「N 轮 N 步」空格在等宽字体下产生大间隔）
@@ -266,6 +268,16 @@ private fun ActivityPill(
         title = "会话统计", titleValue = counts,
     ) {
         rows.forEach { DataRow(it.first, it.second) }
+        // U7 来源标记：本地兜底时详情面板追加一行弱提示（弱色 caption，不用刺眼颜色）；
+        // 宿主恢复（Host）后该行消失。宿主值不额外标注——默认即权威口径。
+        if (statsSource == cloud.chii.dshmobile.store.StatsSource.LocalFallback) {
+            Text(
+                "宿主统计未接通，本地估算",
+                style = MaterialTheme.typography.labelSmall,
+                color = DshTheme.colors.labelTertiary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

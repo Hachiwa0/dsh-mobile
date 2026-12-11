@@ -32,6 +32,7 @@ import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.ui.icons.DshIcons
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 
 /**
  * 任务 4.7「turn 尾变更文件卡」渲染（ChatItem.DeliverablesCard，node key = turn-tail）：
@@ -73,6 +74,24 @@ internal fun DeliverablesCardView(item: ChatItem.DeliverablesCard) {
                     text = "${item.paths.size} 个",
                     fontSize = 12.sp,
                     color = c.labelTertiary,
+                )
+                // U11 分享入口：卡片路径清单走系统分享 sheet（text/plain；平台 API，见 share/NativeIntegrations）
+                val shareCtx = androidx.compose.ui.platform.LocalContext.current
+                Text(
+                    text = stringResource(cloud.chii.dshmobile.R.string.share),
+                    fontSize = 12.sp,
+                    color = c.brand,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(DshRadius.sm))
+                        .clickable {
+                            cloud.chii.dshmobile.share.NativeIntegrations.shareText(
+                                shareCtx,
+                                "本轮变更文件（${item.paths.size} 个）：\n" + item.paths.joinToString("\n") { "- $it" },
+                                "DSH 本轮变更文件",
+                            )
+                        }
+                        .padding(horizontal = 8.dp),
                 )
             }
             // A5：来源区分——兜底卡（仅工具入参聚合）加「仅工具调用」小提示，

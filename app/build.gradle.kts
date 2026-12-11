@@ -83,7 +83,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true // U7：debug 构建在统计来源切换时打 log（BuildConfig.DEBUG 判断）
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
@@ -102,6 +105,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // U10 两栏分界：WindowSizeClass 官方分档（600/840dp）由它提供；版本随 BOM 管理
+    implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-extended") // 原生图标对齐（IconGauge/IconDatabase/IconCompress…）
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

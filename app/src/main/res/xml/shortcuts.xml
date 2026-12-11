@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- U11 静态 App Shortcut：新建会话。点按回 MainActivity，由 extra_new_chat 接住（share/NativeIntegrations）。 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_chat_short"
+        android:shortcutLongLabel="@string/shortcut_new_chat_long">
+        <intent
+            android:action="cloud.chii.dshmobile.action.NEW_CHAT"
+            android:targetPackage="cloud.chii.dshmobile"
+            android:targetClass="cloud.chii.dshmobile.MainActivity">
+            <extra
+                android:name="extra_new_chat"
+                android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

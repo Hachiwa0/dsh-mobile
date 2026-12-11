@@ -29,9 +29,11 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.share.NativeIntegrations
 import cloud.chii.dshmobile.ui.ChatScreen
 import cloud.chii.dshmobile.ui.PairScreen
 import cloud.chii.dshmobile.ui.SubagentReadOnlyScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 入口 Activity（结构重构：主页=最近会话，列表=半屏抽屉（对标原生侧栏））：
@@ -57,6 +59,26 @@ class MainActivity : ComponentActivity() {
     /** A1：POST_NOTIFICATIONS 已请求过标记（每进程一次，不持久化）。 */
     private var notifPermRequested = false
 
+    // U11：App Shortcut / 外链点按的待落地导航（paired 且非 booting 后执行，避免与自动打开竞态）
+    private val pendingLaunch = MutableStateFlow<NativeIntegrations.LaunchTarget?>(null)
+    // U11：深链配对载荷（dsh://pair?t=…），未配对时传给 PairScreen 自动填入并触发配对
+    private val pairDeepLink = MutableStateFlow<NativeIntegrations.PairDeepLink?>(null)
+
+    /** U11：解析进入 intent（快捷方式 extra / 深链），onCreate 与 onNewIntent 共用。 */
+    private fun consumeIntent(intent: android.content.Intent?) {
+        if (intent == null) return
+        parsePairDeepLink(intent)
+        pendingLaunch.value = NativeIntegrations.launchTarget(intent) ?: pendingLaunch.value
+    }
+
+    private fun parsePairDeepLink(intent: android.content.Intent) {
+        val dl = NativeIntegrations.parsePairDeepLink(intent) ?: return
+        val url = dl.url
+            ?: getSharedPreferences("dsh_mobile", android.content.Context.MODE_PRIVATE)
+                .getString("base_url", null)
+        pairDeepLink.value = NativeIntegrations.PairDeepLink(url = url, token = dl.token)
+    }
+
     /** A1：回前台清「后台暂停」标记；断线时重新 follow（决策在 KeepAliveController）。 */
     override fun onStart() {
         super.onStart()
@@ -78,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeIntent(intent) // U11：快捷方式/深链进入（singleTask 冷启动与 onNewIntent 共用）
         enableEdgeToEdge()
         setContent {
             // §1 设置「外观」：亮 / 暗 / 跟随系统（UiPrefs 持久化，默认跟随系统）
@@ -93,9 +116,29 @@ class MainActivity : ComponentActivity() {
                     val screen by vm.screen.collectAsStateWithLifecycle()
                     val booting by vm.booting.collectAsStateWithLifecycle()
                     val sessionsError by vm.sessionsError.collectAsStateWithLifecycle()
+                    // U11：会话列表/归档只读投影 → 动态快捷方式（最近 2 个普通会话）
+                    val sessions by vm.sessions.collectAsStateWithLifecycle()
+                    val archivedIds by vm.archivedSessionIds.collectAsStateWithLifecycle()
+
+                    // U11：快捷方式/外链点按落地（等 paired 且非 booting，避免与自动打开竞态）
+                    val pending by pendingLaunch.collectAsStateWithLifecycle()
+                    androidx.compose.runtime.LaunchedEffect(pending, paired, booting) {
+                        if (!paired || booting) return@LaunchedEffect
+                        when (val p = pending) {
+                            is NativeIntegrations.LaunchTarget.OpenSession -> vm.openChat(p.sessionId)
+                            NativeIntegrations.LaunchTarget.NewChat -> vm.newChat()
+                            null -> return@LaunchedEffect
+                        }
+                        pendingLaunch.value = null
+                    }
+                    androidx.compose.runtime.LaunchedEffect(sessions, archivedIds, paired) {
+                        if (paired) {
+                            NativeIntegrations.syncDynamicShortcuts(applicationContext, sessions, archivedIds)
+                        }
+                    }
 
                     when {
-                        !paired -> PairScreen(vm)
+                        !paired -> PairScreen(vm, deepLink = pairDeepLink.value)
                         screen is Screen.Subagent -> {
                             // C1/C2 子智能体只读视图（fix-session 装配）；返回父会话不丢状态
                             BackHandler { vm.closeSubagentView() }
@@ -136,6 +179,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** U11：singleTask 在途点按（快捷方式/深链）经 onNewIntent 进入。 */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
     }
 }
 

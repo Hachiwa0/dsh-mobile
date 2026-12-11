@@ -165,6 +165,7 @@ fun ApprovalCard(
     modifier: Modifier = Modifier, // 兼容旧调用点（行内卡签名）；sheet 形态下不参与布局
 ) {
     val c = DshTheme.colors
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -325,7 +326,10 @@ fun ApprovalCard(
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = onReject,
+                    onClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onReject()
+                    },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -336,7 +340,10 @@ fun ApprovalCard(
                     )
                 }
                 Button(
-                    onClick = onAllow,
+                    onClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onAllow()
+                    },
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = c.brandPrimary, contentColor = c.onBrandPrimary),
                     modifier = Modifier.weight(1f),
@@ -372,6 +379,8 @@ fun GenericApprovalCard(
     modifier: Modifier = Modifier,
 ) {
     val c = DshTheme.colors
+    // 触感分级（Motion.kt 表）：审批通过/拒绝 = LongPress 确认类
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Surface(
         shape = RoundedCornerShape(DshRadius.card),
         color = c.bgLayer,
@@ -415,14 +424,20 @@ fun GenericApprovalCard(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
-                    onClick = onReject,
+                    onClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onReject()
+                    },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(if (busy) "提交中…" else "拒绝", style = MaterialTheme.typography.labelLarge, color = if (busy) c.labelTertiary else c.labelSecondary)
                 }
                 Button(
-                    onClick = onAllow,
+                    onClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onAllow()
+                    },
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = c.brandPrimary, contentColor = c.onBrandPrimary),
                     modifier = Modifier.weight(1f),

@@ -387,6 +387,10 @@ private fun DrawerSessionRow(
     var menuOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    // 触感分级（design/Motion.kt 表）：置顶/归档 = LongPress 确认类
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // U6 字号 delta：抽屉行高与标题字号随设置值联动（design/DshFontDelta.kt）
+    val fontDelta = cloud.chii.dshmobile.design.LocalDshFontDelta.current
 
     // 行状态（Rows.tsx sessionStatuses 优先级）：pending > running/子智能体 > completed > idle
     // 任务 0.2：pending 徽标以 session/state 权威 pendingInput + waterfall 归属合并结果为准
@@ -407,7 +411,7 @@ private fun DrawerSessionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                .height((32 + fontDelta).dp) // 行高随字号 delta 联动（32dp 基准，U6）
                 .clip(RoundedCornerShape(DshRadius.md))
                 .background(if (isCurrent) c.hover else Color.Transparent) // 选中/按压统一 c.hover（§附）
                 .pressScale(interaction) // §7.1 pressScale 0.97
@@ -427,8 +431,8 @@ private fun DrawerSessionRow(
             }
             Text(
                 text = if (s.blank) "新会话" else displayTitle(s), // blank 行本地化（同 Web row.newSession）
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
+                fontSize = (14 + fontDelta).sp, // 字号随 delta 联动（基准 14sp，U6）
+                lineHeight = (20 + fontDelta * 1.714f).sp, // 行高按 1.714 比例跟进，不只缩字号
                 color = c.labelPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -467,7 +471,12 @@ private fun DrawerSessionRow(
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
                 text = { Text(if (pinned) "取消置顶" else "置顶会话", color = c.labelPrimary) },
-                onClick = { menuOpen = false; if (pinned) onUnpin() else onPin() },
+                onClick = {
+                    menuOpen = false
+                    // 触感分级（design/Motion.kt 表）：置顶 = LongPress
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    if (pinned) onUnpin() else onPin()
+                },
             )
             DropdownMenuItem(
                 text = { Text("重命名", color = c.labelPrimary) },
@@ -475,7 +484,12 @@ private fun DrawerSessionRow(
             )
             DropdownMenuItem(
                 text = { Text(if (archived) "取消归档" else "归档会话", color = c.labelPrimary) },
-                onClick = { menuOpen = false; if (archived) onUnarchive() else onArchive() },
+                onClick = {
+                    menuOpen = false
+                    // 触感分级（design/Motion.kt 表）：归档 = LongPress
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    if (archived) onUnarchive() else onArchive()
+                },
             )
             DropdownMenuItem(
                 text = { Text("复制会话 ID", color = c.labelPrimary) },
@@ -541,10 +555,12 @@ private fun DrawerSearchRowItem(
 ) {
     val c = DshTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    // U6 字号 delta：搜索结果行与会话行同口径联动
+    val fontDelta = cloud.chii.dshmobile.design.LocalDshFontDelta.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height((32 + fontDelta).dp)
             .clip(RoundedCornerShape(DshRadius.md))
             .pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
@@ -554,8 +570,8 @@ private fun DrawerSearchRowItem(
         // 用户反馈 12-06：搜索结果行同样不渲染灰色状态点，标题顶到行首与会话行对齐
         Text(
             text = row.title,
-            fontSize = 15.sp, // 用户反馈 12-06：14→15sp，与会话行一致
-            lineHeight = 21.sp,
+            fontSize = (15 + fontDelta).sp, // 与会话行同口径随 delta 联动（U6）
+            lineHeight = (21 + fontDelta * 1.714f).sp,
             color = c.labelPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

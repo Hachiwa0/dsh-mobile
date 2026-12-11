@@ -29,6 +29,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- U11 静态 App Shortcut（新建会话；动态最近会话由 share/NativeIntegrations 运行时注册） -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- U11 深链配对：dsh://pair?t=…（BROWSABLE 可从浏览器/扫码进入；?u= 可带直连完整 URL） -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="pair"
+                    android:scheme="dsh" />
+            </intent-filter>
         </activity>
         <!-- A1 会话保活前台服务：有活跃回合才启停（KeepAliveController 联动），不无条件常驻 -->
         <service

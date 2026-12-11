@@ -1,6 +1,8 @@
 package cloud.chii.dshmobile.store
 
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import android.util.Log
+import cloud.chii.dshmobile.BuildConfig
 import cloud.chii.dshmobile.PendingImage
 import cloud.chii.dshmobile.Screen
 import cloud.chii.dshmobile.StoreContext
@@ -126,6 +128,8 @@ internal class ChatStore(private val ctx: StoreContext) {
     val chatUsage = MutableStateFlow(UsageView())
     /** 会话统计（StatsDock 契约）：publish 时从 reducer.stats() 同步（reducer 由 fix-dock 扩展）。 */
     val chatStats = MutableStateFlow<SessionStatsView?>(null)
+    /** U7 来源显式化：当前统计数字来自宿主投影（Host）还是本地兜底（LocalFallback）；无统计为 null。 */
+    val chatStatsSource = MutableStateFlow<StatsSource?>(null)
     val chatBreakdown = MutableStateFlow<cloud.chii.dshmobile.domain.ContextBreakdownView?>(null)
     private val hostMetrics = HostMetricsProjection()
     /**
@@ -436,11 +440,26 @@ internal class ChatStore(private val ctx: StoreContext) {
         chatTail.value = r.tailState()
         chatMeta.value = r.meta()
         chatUsage.value = r.usageView()
-        chatStats.value = hostMetrics.stats ?: r.stats()
+        publishStats(r)
         chatBreakdown.value = hostMetrics.breakdown
         queuedCount.value = r.queuedCount()
         olderAvailable.value = r.olderAvailable()
         olderCursor.value = r.oldestSeq()
+    }
+
+    /**
+     * U7 来源显式化：宿主优先/本地兜底的统一结算点（数值口径不变，仍 `host ?: local`）。
+     * 来源变化时更新 [chatStatsSource]，debug 构建打一条 log 方便真机排查宿主投影是否接通。
+     */
+    private fun publishStats(r: SessionReducer?) {
+        val (stats, source) = resolvedStats(hostMetrics.stats, r?.stats())
+        if (source != chatStatsSource.value) {
+            if (BuildConfig.DEBUG && stats != null) {
+                Log.d("ChatStats", "stats source -> $source (turns=${stats.turns}, steps=${stats.steps})")
+            }
+            chatStatsSource.value = source
+        }
+        chatStats.value = stats
     }
 
     /**
@@ -547,7 +566,7 @@ internal class ChatStore(private val ctx: StoreContext) {
                         ctx.scope.launch(Dispatchers.Main) {
                             if (gen != streamGen || intentionalClose || reducer?.sessionId != sessionId) return@launch
                             hostMetrics.controlFrame(cur, sessionId)
-                            chatStats.value = hostMetrics.stats ?: reducer?.stats()
+                            publishStats(reducer)
                             chatBreakdown.value = hostMetrics.breakdown
                         }
                     }
@@ -707,6 +726,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         controlWs = null
         queue.items.value = emptyList() // 镜像随会话流关闭清空（重连由新 baseline 重建）
         hostMetrics.reset()
+        chatStatsSource.value = null
         chatBreakdown.value = null
         queue.opError.value = null
         goalTodo.reset() // 任务 3.2/3.3：todo/goal 投影随会话流关闭清空
@@ -731,6 +751,7 @@ internal class ChatStore(private val ctx: StoreContext) {
         chatMeta.value = ChatMeta()
         chatUsage.value = UsageView()
         chatStats.value = null
+        chatStatsSource.value = null
         queuedCount.value = 0
         olderState.value = OlderState.Idle
         olderAvailable.value = false

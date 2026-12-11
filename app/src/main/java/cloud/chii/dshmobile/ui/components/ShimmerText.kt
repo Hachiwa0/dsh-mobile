@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import cloud.chii.dshmobile.design.Motion
 import kotlin.math.sin
 
 /**
@@ -56,7 +57,7 @@ fun ShimmerText(
             kotlinx.coroutines.delay(300) // 原生 animation-delay: 0.3s
             while (true) {
                 progress.snapTo(0f)
-                progress.animateTo(1f, tween(durationMillis = 1500, easing = LinearEasing))
+                progress.animateTo(1f, tween(durationMillis = Motion.shimmer, easing = LinearEasing)) // Motion.shimmer：有意例外 token（原生 shimmer 1.5s）
             }
         }
     }

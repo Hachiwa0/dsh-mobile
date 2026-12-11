@@ -81,7 +81,7 @@ dsh --trusted-host 192.168.1.20:3080
 
 ## 构建
 
-要求：JDK 21、Android SDK 35。
+要求：JDK 21、Android SDK 36。
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:assembleDebug   # 测试 + debug 包

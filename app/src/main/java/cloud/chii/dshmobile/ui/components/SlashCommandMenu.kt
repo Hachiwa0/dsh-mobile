@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +30,8 @@ import androidx.compose.ui.window.PopupProperties
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.store.CommandCatalogLogic
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 斜杠命令菜单（规范 §9 / 原生 PopupSelectView；任务 4.3「动态命令目录」重写）：
@@ -200,7 +200,7 @@ private fun SlashRow(
         if (highlighted) {
             Spacer(Modifier.width(6.dp))
             Icon(
-                Icons.Filled.Check,
+                painterResource(DshIcons.Check),
                 contentDescription = null,
                 tint = c.labelPrimary,
                 modifier = Modifier.size(14.dp),

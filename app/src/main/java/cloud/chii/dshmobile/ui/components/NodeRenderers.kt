@@ -490,7 +490,7 @@ private fun CategoryChips(
 
 // 动作栏单枚小图标钮：16dp 图标、紧凑点按区、tertiary 色、按下涟漪（Interactive ripple）。
 @Composable
-private fun ActionIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean = false, onClick: () -> Unit) {
+private fun ActionIcon(@androidx.annotation.DrawableRes icon: Int, desc: String, active: Boolean = false, onClick: () -> Unit) {
     val c = DshTheme.colors
     androidx.compose.material3.IconButton(
         onClick = onClick,

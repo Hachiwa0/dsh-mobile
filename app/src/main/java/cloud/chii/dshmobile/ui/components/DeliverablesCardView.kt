@@ -31,6 +31,7 @@ import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.model.ChatItem
 import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 任务 4.7「turn 尾变更文件卡」渲染（ChatItem.DeliverablesCard，node key = turn-tail）：
@@ -56,7 +57,7 @@ internal fun DeliverablesCardView(item: ChatItem.DeliverablesCard) {
             // 标题行：「本轮变更文件」+ 数量
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    DshIcons.Deliverable,
+                    painterResource(DshIcons.Deliverable),
                     contentDescription = null,
                     tint = c.labelSecondary,
                     modifier = Modifier.size(14.dp),

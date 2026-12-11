@@ -502,7 +502,7 @@ private fun SendVisual(enabled: Boolean) {
         Icon(
             painter = painterResource(R.drawable.ic_dsh_composer_send),
             contentDescription = null,
-            tint = Color.White,
+            tint = c.onBrandPrimary,
             modifier = Modifier.size(16.dp),
         )
     }
@@ -522,7 +522,7 @@ private fun StopVisual() {
         Icon(
             painter = painterResource(R.drawable.ic_dsh_composer_stop),
             contentDescription = null,
-            tint = Color.White,
+            tint = c.onBrandPrimary,
             modifier = Modifier.size(16.dp),
         )
     }

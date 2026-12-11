@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +33,8 @@ import androidx.compose.ui.window.PopupProperties
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.store.FileRefCandidate
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * @ 文件引用菜单（任务 4.2；复用关系：本文件是 SlashCommandMenu.kt 的精简复制品——
@@ -144,7 +142,7 @@ private fun MentionRow(
     ) {
         // 类型图标：目录 Folder / 文件 Description（原生 fileCandidate icon: 'folder'|'file'）
         Icon(
-            imageVector = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+            painter = painterResource(if (item.isDirectory) DshIcons.Folder else DshIcons.Doc),
             contentDescription = if (item.isDirectory) "目录" else "文件",
             tint = if (item.isDirectory) c.brand else c.labelTertiary,
             modifier = Modifier.size(14.dp),
@@ -170,7 +168,7 @@ private fun MentionRow(
         if (item.isDirectory) {
             // 次级动词「选中此项」：目录行行尾 ✓ 图标（点击注入目录原子引用，不进入）
             Icon(
-                Icons.Filled.Check,
+                painterResource(DshIcons.Check),
                 contentDescription = "选中此项",
                 tint = c.labelSecondary,
                 modifier = Modifier
@@ -182,7 +180,7 @@ private fun MentionRow(
         } else if (highlighted) {
             Spacer(Modifier.width(6.dp))
             Icon(
-                Icons.Filled.Check,
+                painterResource(DshIcons.Check),
                 contentDescription = null,
                 tint = c.labelPrimary,
                 modifier = Modifier.size(14.dp),

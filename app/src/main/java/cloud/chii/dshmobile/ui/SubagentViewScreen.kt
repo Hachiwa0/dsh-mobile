@@ -20,10 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -59,6 +55,8 @@ import cloud.chii.dshmobile.ui.components.ProcessGroupRow
 import cloud.chii.dshmobile.ui.components.ToolResultRow
 import cloud.chii.dshmobile.ui.components.TriggerLine
 import cloud.chii.dshmobile.ui.components.UserBubble
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 子智能体会话视图（任务 4.6「从只读改活」；对标原生 dsh-client-ui-subagent）：
@@ -111,7 +109,7 @@ fun SubagentReadOnlyScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = c.labelPrimary)
+                        Icon(painterResource(DshIcons.Back), contentDescription = "返回", tint = c.labelPrimary)
                     }
                 },
                 title = {
@@ -233,7 +231,7 @@ private fun SubagentComposer(
                 // Stop（session/cancel；两次点击防误触）
                 IconButton(onClick = onStopTap, modifier = Modifier.size(36.dp)) {
                     Icon(
-                        Icons.Filled.Stop,
+                        painterResource(DshIcons.Stop),
                         contentDescription = if (stopArmed) "再点一次确认停止" else "停止",
                         tint = if (stopArmed) c.error else c.labelSecondary,
                     )
@@ -260,7 +258,7 @@ private fun SubagentComposer(
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.Send,
+                    painterResource(DshIcons.Send),
                     contentDescription = "发送",
                     tint = if (text.isNotEmpty()) c.accent else c.labelTertiary,
                 )

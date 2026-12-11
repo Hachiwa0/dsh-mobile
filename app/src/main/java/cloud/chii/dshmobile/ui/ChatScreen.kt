@@ -38,12 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,6 +130,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 聊天页（只读，无业务逻辑；结构重构：主页=最近会话，列表=半屏抽屉（对标原生侧栏））：
@@ -372,7 +368,7 @@ fun ChatScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                         },
                     ) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.KeyboardArrowDown, null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
+                            Icon(painterResource(DshIcons.ChevronDown), null, tint = c.labelSecondary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("新消息", style = MaterialTheme.typography.labelSmall, color = c.labelSecondary)
                         }
@@ -843,7 +839,7 @@ private fun ConnStrip(conn: ConnState) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
             Icon(
-                Icons.Outlined.WarningAmber, // 修复：bare 引用不解析（extension property 需 Icons.Outlined 接收者）
+                painterResource(DshIcons.Warning), // U2：原生警告三角（原 WarningAmber）
                 contentDescription = null,
                 tint = if (conn == ConnState.Reconnecting) c.accent else c.error,
                 modifier = Modifier.size(16.dp),
@@ -911,7 +907,7 @@ private fun ChatTopBar(
             // 运行中 >0 时图标点染品牌色作轻提示）
             IconButton(onClick = onOpenJobs) {
                 Icon(
-                    cloud.chii.dshmobile.ui.icons.DshIcons.Jobs,
+                    painterResource(cloud.chii.dshmobile.ui.icons.DshIcons.Jobs),
                     contentDescription = "后台任务",
                     tint = if (jobsRunning > 0) c.brand else c.labelPrimary,
                     modifier = Modifier.size(20.dp),
@@ -920,7 +916,7 @@ private fun ChatTopBar(
             // 任务 4.5：定时任务入口（时钟图标，原生 SessionScheduleCatalog 同在会话头动作槽）
             IconButton(onClick = onOpenSchedule) {
                 Icon(
-                    cloud.chii.dshmobile.ui.icons.DshIcons.ScheduleClock,
+                    painterResource(cloud.chii.dshmobile.ui.icons.DshIcons.ScheduleClock),
                     contentDescription = "定时任务",
                     tint = c.labelPrimary,
                     modifier = Modifier.size(20.dp),

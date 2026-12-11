@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.chii.dshmobile.AppViewModel
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * T5.1（决策 D-GLM）：实验功能设置对话框（设置入口，替代原 SessionDrawer 底部「GLM Key」行）。
@@ -113,7 +112,7 @@ private fun GlmKeyField(initial: String, onSave: (String) -> Unit) {
             trailingIcon = {
                 IconButton(onClick = { showKey = !showKey }) {
                     Icon(
-                        imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        painter = painterResource(if (showKey) DshIcons.VisibilityOff else DshIcons.Visibility),
                         contentDescription = if (showKey) "隐藏" else "显示",
                         tint = c.labelSecondary,
                         modifier = Modifier.size(18.dp),

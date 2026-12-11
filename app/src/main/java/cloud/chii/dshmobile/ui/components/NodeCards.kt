@@ -42,7 +42,7 @@ import kotlinx.serialization.json.jsonObject
 
 // ============================================================================
 // 任务 A2「transcript 节点卡片化」（深度对齐指导书批 2）+ A8 乙类降噪视图：
-//  - MODEL_RETRY：重试卡（DshIcons.RetryLoop 向量图标 + 第 N 次·原因 ellipsis；
+//  - MODEL_RETRY：重试卡（DshIcons.RetryLoop 原生图标 + 第 N 次·原因 ellipsis；
 //    同 turn 多次 reducer 聚合为一卡，折叠行「重试 N 次后成功/失败」可展开，对标原生
 //    RetryNodeView / conversation-nodes/retry.ts）；
 //  - JOB：状态点 + 任务名/kind + 运行时长 + 终态；运行中行尾停止（StopConfirmGate

@@ -5,16 +5,16 @@
 单文件 ≤600 行红线由 `scripts/check.sh` 段 [d] 强制。以下超标文件已登记拆分排期，
 未到排期阶段前豁免；**新增超标文件必须在此登记，否则 check.sh 失败**。
 行数为登记时现值，check.sh 只按路径精确匹配豁免（行数列仅供参考）。
+2026-12-11（U9 第 1 步）数字更新为基线实测值；数字更新 ≠ 拆分完成。Composer.kt 实测 589 行已回线，移出白名单。
 
 | 文件 | 行数 | 拆分排期 | 到期条件 |
 | --- | --- | --- | --- |
-| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1308 | ChatNode 键控模型 + 渲染器注册表落地时拆分（渲染主干，批2 A2 会大改） | 批2 |
-| `app/src/main/java/cloud/chii/dshmobile/store/ChatStore.kt` | 881 | 真队列落地后拆分（状态主干，批2 A2/A5 会碰它） | 批2 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 708 | 动态命令目录接入后拆分 | 2027-02-28 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 707 | 会话列表实时化收尾后拆分 | 2027-02-28 |
-| `app/src/main/java/cloud/chii/dshmobile/ui/components/Composer.kt` | 605 | composer 上方栈重构后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/ChatScreen.kt` | 1485 | ChatNode 键控模型 + 渲染器注册表落地时拆分（渲染主干，批2 A2 会大改） | 批2 |
+| `app/src/main/java/cloud/chii/dshmobile/store/ChatStore.kt` | 1010 | 真队列落地后拆分（状态主干，批2 A2/A5 会碰它） | 批2 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/SettingsScreen.kt` | 741 | 动态命令目录接入后拆分 | 2027-02-28 |
+| `app/src/main/java/cloud/chii/dshmobile/ui/SessionDrawer.kt` | 724 | 会话列表实时化收尾后拆分 | 2027-02-28 |
 | `app/src/main/java/cloud/chii/dshmobile/store/SessionListStore.kt` | 605 | 会话列表实时化收尾后拆分 | 2027-02-28 |
-| `app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt` | 607 | 批2 A2/A6 reducer 分支收敛：SessionReducerTurn/Events/Stream 子文件已就位，主干 when 瘦身后回线（批2 最后两卡时发现的原有超标，非新增） | 批2 |
+| `app/src/main/java/cloud/chii/dshmobile/domain/SessionReducer.kt` | 637 | 批2 A2/A6 reducer 分支收敛：SessionReducerTurn/Events/Stream 子文件已就位，主干 when 瘦身后回线（批2 最后两卡时发现的原有超标，非新增） | 批2 |
 
 到期条件（check.sh 段 [d] 强制）只接受两种形式：日期 `YYYY-MM-DD`（已过即 FAIL，
 需拆分或重新登记并给理由）或批次名 `批1`/`批2`/`批3`（对应指导书批次；

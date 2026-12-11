@@ -25,8 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -82,6 +80,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 用户消息：右对齐气泡，宽 ≤ 82%（DSH MessageItem.module.css:3-21：userRow align-end，气泡 min(70.2%, 82%)）。
@@ -210,7 +210,7 @@ fun ReasoningDisclosure(text: String, streaming: Boolean, modifier: Modifier = M
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            painter = painterResource(DshIcons.ChevronRight),
             contentDescription = null,
             tint = c.labelSecondary,
             modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),

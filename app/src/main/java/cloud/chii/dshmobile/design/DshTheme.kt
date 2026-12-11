@@ -19,10 +19,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * DSH 语义色板（修改计划-v2 §6.2 Token 表，A 方案：保留 DSH 信息结构，换 DeepSeek 视觉语言）。
- * 旧字段名全部保留（向后兼容），新增字段（brand/brandPressed/surface/surfaceElevated/
- * textPrimary/Secondary/Tertiary/codeBg/danger）补默认映射。
- * 色值来源：Brandfetch #4D6BFE 与 DeepSeek 公开品牌规范（聊天界面 #3964FE）；暗色待实机校对。
+ * DSH 语义色板（UI原生度拉满方案-20261211 U1：以
+ * PKGS/dsh-client-ui-theme/src/styles/design-platform.css 为唯一来源全量重抄，
+ * 每行注释标注原生 token 名；亮色块 :177-322，暗色块（body[data-ds-dark-theme]）:325 起）。
+ * 色值规则：主操作色 = --dsw-alias-brand-primary（近黑/近白），蓝色 = --dsw-static-deepseek-*
+ * 只作 accent/link/info 语义。不做动态取色（方案 §0 显式决策）。
+ * 旧字段名全部保留（向后兼容）。
  */
 data class DshColors(
     val bgBase: Color,
@@ -49,11 +51,17 @@ data class DshColors(
     val warn: Color,
     val done: Color,
     val hover: Color,
-    // ---- §6.2 新增字段（带默认映射，旧构造调用不受影响）----
-    val brand: Color = Color(0xFF4D6BFE),
-    val brandPressed: Color = Color(0xFF3964FE),
-    val surface: Color = Color(0xFFF7F8FA),
-    val surfaceElevated: Color = Color(0xFFFFFFFF),
+    // ---- 描边四档（--dsw-alias-border-l1/l2/l3/l4，亮 rgba(0,0,0,.04/.1/.12/.16)，
+    //      暗 rgba(255,255,255,.06/.12/.16/.2)）；层次靠描边表达（U1 目标 3）----
+    val borderL1: Color = border,
+    val borderL2: Color = border,
+    val borderL3: Color = borderStrong,
+    val borderL4: Color = borderStrong,
+    // ---- §6.2 新增字段 ----
+    val brand: Color = accent,
+    val brandPressed: Color = accent,
+    val surface: Color = bgLayer,
+    val surfaceElevated: Color = bgLayer,
     val textPrimary: Color = labelPrimary,
     val textSecondary: Color = labelSecondary,
     val textTertiary: Color = labelTertiary,
@@ -68,43 +76,68 @@ data class DshColors(
     val labelShimmer: Color = Color(0x4D000000),
 ) {
     companion object {
-        /** 浅色：§6.2 Light 列 */
+        /** 浅色：原生亮色 alias 块（design-platform.css :177 起） */
         val Light = DshColors(
-            bgBase = Color(0xFFFFFFFF), bgLayer = Color(0xFFF7F8FA),
-            labelPrimary = Color(0xFF212327), labelSecondary = Color(0xFF6B7280),
-            labelTertiary = Color(0xFF9CA3AF), caption = Color(0xFF9CA3AF),
-            brandPrimary = Color(0xFF4D6BFE), onBrandPrimary = Color(0xFFFFFFFF),
-            accent = Color(0xFF4D6BFE), link = Color(0xFF4D6BFE),
-            border = Color(0xFFE5E7EB), borderStrong = Color(0xFFD1D5DB),
-            userBubble = Color(0xFFEEF3FF), codeBlockBg = Color(0xFFF6F7F9),
-            inlineCodeBg = Color(0xFFF6F7F9), inputMajor = Color(0xFFFFFFFF),
-            sidebarFill = Color(0xFFF7F8FA), sidebarActive = Color(0xFFE8EDFD),
-            menuSurface = Color(0xF2FFFFFF),
-            error = Color(0xFFEF4444), success = Color(0xFF10B981),
-            warn = Color(0xFFF59E0B), done = Color(0xFF7C3AED), hover = Color(0x0A212327),
-            brand = Color(0xFF4D6BFE), brandPressed = Color(0xFF3964FE),
-            surface = Color(0xFFF7F8FA), surfaceElevated = Color(0xFFFFFFFF),
-            codeBg = Color(0xFFF6F7F9),
+            // bg-base / bg-layer-1 = --dsw-static-neutral-bluish-00（四层全白，层次靠描边）
+            bgBase = Color(0xFFFFFFFF), bgLayer = Color(0xFFFFFFFF),
+            // label-primary/secondary/tertiary/caption = bluish-1000/700/600/400
+            labelPrimary = Color(0xFF0F1115), labelSecondary = Color(0xFF61666B),
+            labelTertiary = Color(0xFF81858C), caption = Color(0xFFADB2B8),
+            // brand-primary = bluish-1000；on-brand = label-on-color = bluish-00
+            brandPrimary = Color(0xFF0F1115), onBrandPrimary = Color(0xFFFFFFFF),
+            // 蓝 = --dsw-static-deepseek-500（accent/link/info 语义，不再作主操作色）
+            accent = Color(0xFF4176E6), link = Color(0xFF4176E6),
+            // border-l2 / border-l4
+            border = Color(0x1A000000), borderStrong = Color(0x29000000),
+            // specific-bubble = deepseek-50；markdown-code-block = bluish-50；inline-code = neutral-50
+            userBubble = Color(0xFFEDF3FE), codeBlockBg = Color(0xFFF9FAFB),
+            inlineCodeBg = Color(0xFFFAFAFA), inputMajor = Color(0xFFFFFFFF),
+            // specific-sidebar-fill = bluish-50；sidebar-nav-item-active = bluish-100
+            sidebarFill = Color(0xFFF9FAFB), sidebarActive = Color(0xFFEBEEF2),
+            // menu-group-header-fill = rgba(248,249,250,.94)
+            menuSurface = Color(0xF0F8F9FA),
+            // state-error-primary = red-600；state-success-primary = green-500
+            error = Color(0xFFEC1313), success = Color(0xFF22C55E),
+            // 原生无 warning/plan-done 通用 token；done 对标 hovercard-state-done = violet-400
+            warn = Color(0xFFF59E0B), done = Color(0xFFA78BFA),
+            // interactive-bg-hover = rgba(38,49,72,.06)
+            hover = Color(0x0F263148),
+            brand = Color(0xFF4176E6), brandPressed = Color(0xFF4868B2), // deepseek-500 / deepseek-600
+            borderL1 = Color(0x0A000000), borderL3 = Color(0x1F000000),
+            surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFFFFFFF), // bg-layer-2/3
+            codeBg = Color(0xFFFAFAFA),
             deepDiving = Color(0xFF345EBA), deepDivingShimmer = Color(0xFF243D80), // 原生亮色 rgb(52,94,186) / rgb(36,61,128)
             labelShimmer = Color(0x4D000000),
         )
-        /** 深色：§6.2 Dark 列（danger/success/warn 同色提亮） */
+        /** 深色：原生暗色 alias 块（body[data-ds-dark-theme]，design-platform.css :325 起） */
         val Dark = DshColors(
-            bgBase = Color(0xFF0F1115), bgLayer = Color(0xFF17191E),
-            labelPrimary = Color(0xFFECEDEE), labelSecondary = Color(0xFF9CA3AF),
-            labelTertiary = Color(0xFF6B7280), caption = Color(0xFF6B7280),
-            brandPrimary = Color(0xFF6799FE), onBrandPrimary = Color(0xFF10131B),
-            accent = Color(0xFF6799FE), link = Color(0xFF6799FE),
-            border = Color(0xFF2A2D34), borderStrong = Color(0xFF3D414A),
-            userBubble = Color(0xFF1C2438), codeBlockBg = Color(0xFF14161A),
-            inlineCodeBg = Color(0xFF14161A), inputMajor = Color(0xFF1E2128),
-            sidebarFill = Color(0xFF17191E), sidebarActive = Color(0xFF24304E),
-            menuSurface = Color(0xF21E2128),
-            error = Color(0xFFF87171), success = Color(0xFF34D399),
-            warn = Color(0xFFFBBF24), done = Color(0xFFA78BFA), hover = Color(0x14FFFFFF),
-            brand = Color(0xFF6799FE), brandPressed = Color(0xFF7FA8FF),
-            surface = Color(0xFF17191E), surfaceElevated = Color(0xFF1E2128),
-            codeBg = Color(0xFF14161A),
+            // bg-base = bluish-950；bg-layer-1/2/3 = bluish-875/850/800
+            bgBase = Color(0xFF151517), bgLayer = Color(0xFF232324),
+            // label-primary/secondary/tertiary/caption = bluish-50/300/400/600
+            labelPrimary = Color(0xFFF9FAFB), labelSecondary = Color(0xFFCFD3D6),
+            labelTertiary = Color(0xFFADB2B8), caption = Color(0xFF81858C),
+            // brand-primary = bluish-50；on-brand = bluish-1000
+            brandPrimary = Color(0xFFF9FAFB), onBrandPrimary = Color(0xFF0F1115),
+            // 蓝 = deepseek-400（暗色 accent/link 语义）
+            accent = Color(0xFF7AAAFF), link = Color(0xFF7AAAFF),
+            // border-l2 / border-l4（暗色白描边）
+            border = Color(0x1FFFFFFF), borderStrong = Color(0x33FFFFFF),
+            // specific-bubble = bluish-850；markdown-code-block = bluish-900；inline-code = neutral-800
+            userBubble = Color(0xFF2C2C2E), codeBlockBg = Color(0xFF1B1B1C),
+            inlineCodeBg = Color(0xFF292929), inputMajor = Color(0xFF2C2C2E),
+            // specific-sidebar-fill = bluish-900；sidebar-nav-item-active = bluish-750
+            sidebarFill = Color(0xFF1B1B1C), sidebarActive = Color(0xFF43454A),
+            // menu-group-header-fill = rgba(48,49,54,.94)
+            menuSurface = Color(0xF0303136),
+            // state-error-primary = red-400；state-success-primary = green-500
+            error = Color(0xFFF25A5A), success = Color(0xFF22C55E),
+            warn = Color(0xFFFBBF24), done = Color(0xFFA78BFA), // hovercard-state-done = violet-400
+            // interactive-bg-hover = rgba(255,255,255,.08)
+            hover = Color(0x14FFFFFF),
+            brand = Color(0xFF7AAAFF), brandPressed = Color(0xFF4176E6), // deepseek-400 / deepseek-500
+            borderL1 = Color(0x0FFFFFFF), borderL3 = Color(0x29FFFFFF),
+            surface = Color(0xFF2C2C2E), surfaceElevated = Color(0xFF353638), // bg-layer-2/3
+            codeBg = Color(0xFF292929),
             deepDiving = Color(0xFF7A9ADE), deepDivingShimmer = Color(0xFF8ABCFF), // 原生暗色 rgb(125,154,222) / rgb(138,188,254)
             labelShimmer = Color(0x73FFFFFF),
         )

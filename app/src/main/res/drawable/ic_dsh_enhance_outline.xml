@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 原生 dsh-web-frontend dist Vw 注册表 enhance-outline-regular（stroke-width 1）转制 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+        <path android:pathData="M1.98486 2.95374H14.0151" android:strokeColor="#FFFFFFFF" android:strokeWidth="1"/>
+        <path android:pathData="M1.98486 6.31787H14.0151" android:strokeColor="#FFFFFFFF" android:strokeWidth="1"/>
+        <path android:pathData="M1.98486 9.68213H14.0151" android:strokeColor="#FFFFFFFF" android:strokeWidth="1"/>
+        <path android:pathData="M1.98486 13.0463H8.4627" android:strokeColor="#FFFFFFFF" android:strokeWidth="1"/>
+</vector>

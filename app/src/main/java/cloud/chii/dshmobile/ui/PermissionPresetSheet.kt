@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -40,13 +38,15 @@ import cloud.chii.dshmobile.data.FULL_ACCESS_PRESET
 import cloud.chii.dshmobile.data.PresetOptionUi
 import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 权限预设选择底部弹层（新；对标 @deepseek-ai/dsh-client-ui-permission-presets 的
  * PermissionSelect.tsx / PermissionRow.tsx / locales.ts zh / presentation.ts）：
  *  - 标题「权限」+ 副标「调整当前会话的权限模式」（/permission 作用于当前会话；审查 A5）；
  *  - radio 行列表 = 内置 preset 中文标签（displayPermissionPreset 映射，presentation.ts）
- *    + description 小字；当前值行尾 brand 色 check（Icons.Filled.Check）；
+ *    + description 小字；当前值行尾 brand 色 check（DshIcons.Check）；
  *  - 确认规则（PermissionSelect.tsx:135-141）：value == FULL_ACCESS_PRESET（'danger-full-access'）
  *    必须先在 sheet 内确认层勾选「我已了解风险，并愿意继续」再提交；
  *    「启用完全权限」未勾选时禁用，「取消」返回列表；确认后才 onSelect(value)；
@@ -234,7 +234,7 @@ private fun PresetRow(option: PresetOptionUi, selected: Boolean, badge: Boolean 
         Spacer(Modifier.width(12.dp))
         if (selected) {
             Icon(
-                Icons.Filled.Check,
+                painterResource(DshIcons.Check),
                 contentDescription = "当前权限",
                 tint = c.brand,
                 modifier = Modifier.size(18.dp),

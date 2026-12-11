@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.18（未发布，工作区）
+
+- **U1 配色全量重抄**（`docs/plans/UI原生度拉满方案-20261211.md`）：以原生
+  `design-platform.css` alias 块为唯一来源重抄 `DshColors` 亮/暗两套。主操作色从
+  Brandfetch 蓝 `#4D6BFE` 改为原生近黑/近白（bluish-1000/50），蓝色降级为 accent/link/info
+  （deepseek-500 `#4176E6` / 400 `#7AAAFF`）；亮色 bg-layer 全白、层次靠描边四档
+  （黑 4%/10%/12%/16%，暗色白 6%/12%/16%/20%）；灰阶恢复四档不再塌档；
+  用户气泡/代码块/行内代码/菜单浮层/错误/成功等一并对齐原生 token。
+  发送四态按钮 `Color.White` 硬编码改 `onBrandPrimary`（暗色主操作色近白时图标改深色）。
+- **U2 图标全量原生化**：从 dsh-web-frontend dist 的 `Vw` 图标注册表转制 31 个新
+  `ic_dsh_*.xml`（check/warning-triangle/eye/like/dislike/pin/trash/copy/checklist/
+  branch/chevron/folder/stop-fill 等）；`DshIcons` 全量改指原生 drawable，
+  `app/src/main/java` 下 Material icons 引用清零，`check.sh` 新增段 [g] 门禁防回流。
+- **U9 第 1 步**：`docs/COVERAGE.md` 行数白名单更新为基线实测值（数字更新 ≠ 拆分完成）；
+  Composer.kt 实测 589 行已回线，移出白名单。
+- U3 截图门禁：本批跳过（理由与重启条件见方案文档附录 C）。
+
 ## 0.9.16（2026-12-08）
 
 - 任务卡支持就地展开，目标卡支持就地编辑，两张卡可从宿主快照恢复。

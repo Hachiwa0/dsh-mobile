@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.store.QueuedItem
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * QueueDock（任务 3.1，原生参照 dsh-client-ui-conversation/src/client/queue/QueueDock.tsx +
@@ -133,7 +132,7 @@ fun QueueDock(
                                     enabled = item.content.isNotBlank(),
                                     onClick = { editing = item; editDraft = item.content },
                                 ) {
-                                    Icon(Icons.Outlined.Edit, null, Modifier.size(14.dp))
+                                    Icon(painterResource(DshIcons.Edit), null, Modifier.size(14.dp))
                                     Text("编辑", style = MaterialTheme.typography.labelSmall)
                                 }
                                 // 插话发送：placement 改 steering
@@ -142,7 +141,7 @@ fun QueueDock(
                                 }
                                 // 删除排队消息
                                 IconButton(onClick = { onRemove(item.id) }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Outlined.Delete, "删除排队消息", Modifier.size(16.dp), tint = c.labelSecondary)
+                                    Icon(painterResource(DshIcons.Delete), "删除排队消息", Modifier.size(16.dp), tint = c.labelSecondary)
                                 }
                             }
                         }

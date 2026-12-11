@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,12 +43,14 @@ import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import cloud.chii.dshmobile.domain.CatalogState
 import cloud.chii.dshmobile.domain.ModelSel
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 模型选择底部弹层（对标 @deepseek-ai/dsh-client-ui-model-selection ModelSelect.tsx + locales.ts zh；
  * 弹窗形态保持移动端 ModalBottomSheet，内容结构对齐原生 model→effort 两 pane）：
  *  - 模型 pane：provider 分组列表（组头 sticky 视觉加底色；'deepseek-account' 组名映射「DeepSeek 账号」，
- *    对标 provider.account），行=模型名+当前选中 check（Icons.Filled.Check，brand 色）+
+ *    对标 provider.account），行=模型名+当前选中 check（DshIcons.Check，brand 色）+
  *    reasoning.efforts 非空时行尾当前推理等级文本；点行有 efforts 进推理等级 pane，无 efforts 直接回传
  *    ModelSel(provider, model, null)；
  *  - 推理等级 pane：顶部返回行「← 模型」；头部「Default」（provider default，仅当模型有 defaultEffort
@@ -252,11 +250,11 @@ private fun ModelSearchField(query: String, enabled: Boolean, onQueryChange: (St
         enabled = enabled,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.labelPrimary),
         placeholder = { Text("搜索模型…", style = MaterialTheme.typography.bodyMedium, color = c.labelTertiary) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = c.labelTertiary, modifier = Modifier.size(18.dp)) },
+        leadingIcon = { Icon(painterResource(DshIcons.Search), contentDescription = null, tint = c.labelTertiary, modifier = Modifier.size(18.dp)) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 Icon(
-                    Icons.Default.Close,
+                    painterResource(DshIcons.Close),
                     contentDescription = "清除搜索",
                     tint = c.labelTertiary,
                     modifier = Modifier.size(18.dp).clickable(enabled = enabled) { onQueryChange("") },
@@ -375,7 +373,7 @@ private fun ModelRow(
                 }
             }
             if (isCurrent) {
-                Icon(Icons.Filled.Check, contentDescription = "当前模型", tint = c.brand, modifier = Modifier.size(18.dp))
+                Icon(painterResource(DshIcons.Check), contentDescription = "当前模型", tint = c.brand, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -530,7 +528,7 @@ private fun EffortRow(
         if (spinning) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
         } else if (checked) {
-            Icon(Icons.Filled.Check, contentDescription = "当前推理等级", tint = c.brand, modifier = Modifier.size(18.dp))
+            Icon(painterResource(DshIcons.Check), contentDescription = "当前推理等级", tint = c.brand, modifier = Modifier.size(18.dp))
         }
     }
 }

@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,6 +36,8 @@ import cloud.chii.dshmobile.design.DshRadius
 import cloud.chii.dshmobile.design.DshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 /**
  * 附件 rail（S3.6 §14.4 手机简化版）：待发送图片缩略图（60dp）+ 移除角标，
@@ -98,7 +98,7 @@ fun AttachmentRail(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Default.Close,
+                        painterResource(DshIcons.Close),
                         contentDescription = null,
                         tint = c.bgBase,
                         modifier = Modifier.size(12.dp),

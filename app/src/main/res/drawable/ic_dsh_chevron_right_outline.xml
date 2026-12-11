@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 原生 dsh-web-frontend dist Vw 注册表 chevron-right-outline-regular（stroke-width 1）转制 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+        <path android:pathData="M6 12L9.29289 8.70711C9.68342 8.31658 9.68342 7.68342 9.29289 7.29289L6 4" android:strokeColor="#FFFFFFFF" android:strokeWidth="1"/>
+</vector>

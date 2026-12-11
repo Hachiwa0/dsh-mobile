@@ -207,6 +207,20 @@ else
   fi
 fi
 
+echo "== [g] 图标原生度门禁（U2：禁止 Material icons 回流） =="
+# 图标唯一来源是 res/drawable/ic_dsh_*.xml（原生 dist Vw 注册表转制）+ ui/icons/IconMap.kt。
+# 注释里出现该字符串不算引用（如 IconMap.kt 头注释），只拦 import 与代码引用。
+mat_refs=$(grep -rn "androidx.compose.material.icons" app/src/main/java --include='*.kt' \
+  | grep -vE '^\S+:[0-9]+:\s*(//|\*|/\*)' || true)
+if [ -n "$mat_refs" ]; then
+  echo "FAIL: app/src/main/java 出现 androidx.compose.material.icons 引用（U2 门禁）："
+  printf '%s\n' "$mat_refs" | sed 's/^/  /'
+  echo "  处理：改走 ui/icons/IconMap.kt 的 ic_dsh_* 原生图标；确需例外先登记 docs/COVERAGE.md。"
+  fail=1
+else
+  echo "OK: 无 Material icons 引用"
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "== check.sh: FAIL =="
   exit 1

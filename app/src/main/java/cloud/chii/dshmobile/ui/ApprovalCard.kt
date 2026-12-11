@@ -17,16 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +43,8 @@ import cloud.chii.dshmobile.design.DshTheme
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import cloud.chii.dshmobile.ui.icons.DshIcons
+import androidx.compose.ui.res.painterResource
 
 // ============================================================================
 // 纯数据层（无 Compose 依赖，可被 JUnit 直接断言）
@@ -107,17 +99,17 @@ internal fun approvalNeedsRiskWarning(toolName: String): Boolean {
  * 原生 subject.icon 是调用方提供的图片 URL（ApprovalCard.tsx:68-71），安卓无此输入，
  * 改为按 toolName 语义映射，未知工具回退 Extension（"插件工具"）。
  */
-internal fun approvalToolIcon(toolName: String): androidx.compose.ui.graphics.vector.ImageVector {
+internal fun approvalToolIcon(toolName: String): Int {
     val n = toolName.lowercase()
     return when {
-        n.contains("bash") || n.contains("terminal") || n.contains("shell") || n.contains("exec") -> Icons.Outlined.Terminal
-        n.contains("write") || n.contains("edit") || n.contains("patch") -> Icons.Outlined.Edit
-        n.contains("read") -> Icons.Outlined.Description
-        n.contains("grep") || n.contains("search") || n.contains("glob") || n.contains("find") -> Icons.Outlined.Search
-        n.contains("web") || n.contains("fetch") || n.contains("http") -> Icons.Outlined.Public
-        n.contains("todo") || n.contains("task") -> Icons.Outlined.Checklist
-        n.contains("question") || n.contains("ask") -> Icons.AutoMirrored.Outlined.HelpOutline
-        else -> Icons.Outlined.Extension
+        n.contains("bash") || n.contains("terminal") || n.contains("shell") || n.contains("exec") -> DshIcons.Terminal
+        n.contains("write") || n.contains("edit") || n.contains("patch") -> DshIcons.Edit
+        n.contains("read") -> DshIcons.Doc
+        n.contains("grep") || n.contains("search") || n.contains("glob") || n.contains("find") -> DshIcons.Search
+        n.contains("web") || n.contains("fetch") || n.contains("http") -> DshIcons.Globe
+        n.contains("todo") || n.contains("task") -> DshIcons.Checklist
+        n.contains("question") || n.contains("ask") -> DshIcons.Help
+        else -> DshIcons.Plugin
     }
 }
 
@@ -242,7 +234,7 @@ fun ApprovalCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = approvalToolIcon(toolName),
+                            painter = painterResource(approvalToolIcon(toolName)),
                             contentDescription = null,
                             tint = c.labelSecondary,
                             modifier = Modifier.size(22.dp),
@@ -272,7 +264,7 @@ fun ApprovalCard(
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.WarningAmber,
+                        painter = painterResource(DshIcons.Warning),
                         contentDescription = null,
                         tint = c.error,
                         modifier = Modifier.size(16.dp),

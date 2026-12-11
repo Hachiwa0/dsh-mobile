@@ -138,7 +138,8 @@ class MainActivity : ComponentActivity() {
                     }
 
                     when {
-                        !paired -> PairScreen(vm, deepLink = pairDeepLink.value)
+                        // U11 深链令牌：collect 观察变化（lint StateFlowValueCalledInComposition）
+                        !paired -> PairScreen(vm, deepLink = pairDeepLink.collectAsStateWithLifecycle().value)
                         screen is Screen.Subagent -> {
                             // C1/C2 子智能体只读视图（fix-session 装配）；返回父会话不丢状态
                             BackHandler { vm.closeSubagentView() }
